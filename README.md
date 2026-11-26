@@ -1,5 +1,16 @@
 # Top Down Dungeon
 
+> **Branch `combat-prototype`: "Pit Fights in the Drop".** An experiment that turns the sandbox into a physics brawler. Waves of hunters (guards, then hounds, then a Gaoler every third wave) pour into the main hall and always know where you are.
+> - **Sword combo** (LMB): three hits, the third a heavy finisher that sends guards flying.
+> - **Kick** (RMB): two charges.
+> - **Parry:** slash in the last moment of a guard's wind-up (or into his lunge) to stagger him.
+> - **Perfect dodge:** dodge an attack that's about to land; time slows and your next hit counts double.
+> - **Scoring:** pit and water kills ×3, crushes ×2, and kills within 3 seconds of each other chain for more. Some hunters drop food.
+> - The original stealth sandbox is still here: set `mode` to `sandbox` on the Main node.
+>
+> Run the automated checks: `godot --headless --path . -s tests/run_tests.gd`
+
+
 A top-down survival dungeon crawler built in Godot 4.7. A prisoner escapes down through a ruined imperial fortress.
 See [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.md) for the full design.
 

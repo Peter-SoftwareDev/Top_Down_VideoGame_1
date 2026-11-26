@@ -72,6 +72,15 @@ const SLASH_ARC := 120.0
 const SLASH_DAMAGE := 1
 const SLASH_KNOCK := 140.0
 const SLASH_COOLDOWN := 0.3
+# Combat branch: a three-hit sword combo. The third hit is a heavy finisher.
+const COMBO_DAMAGE := [1, 1, 2]
+const COMBO_KNOCK := [120.0, 120.0, 560.0]
+const COMBO_ARC := [110.0, 110.0, 150.0]
+const COMBO_COOLDOWN := [0.2, 0.2, 0.45]
+const COMBO_WINDOW := 0.55          # Swing again within this to continue the combo.
+const PERFECT_DODGE_REACH := 80.0   # Dodge this close to an attack about to land: perfect dodge.
+## Combat branch: the blade loadout kicks instead of throwing rocks.
+@export var brawler_kit: bool = true
 # Stun rock
 const ROCK_RANGE := 420.0
 const ROCK_COOLDOWN := 2.5          # Time to refill one charge.
@@ -95,6 +104,9 @@ var knocked := false
 var last_safe := Vector2.ZERO
 var swing_time := 0.0
 var swing_kind := ""
+var combo_step := 0
+var combo_timer := 0.0
+var crit_ready := false
 var swing_dir := Vector2.RIGHT
 var shake := 0.0
 var feet: Area2D
@@ -179,20 +191,22 @@ func _ready() -> void:
 # --- Info for the HUD ------------------------------------------------------------
 
 func loadout_name() -> String:
+	if brawler_kit and loadout == Loadout.BLADE:
+		return "Blade combo + Kick"
 	return "Crossbow + Kick" if loadout == Loadout.CROSSBOW else "Blade + Stun Rock"
 
 func primary_name() -> String:
 	return "Bolt  x%d" % bolts if loadout == Loadout.CROSSBOW else "Slash"
 
 func secondary_name() -> String:
-	return "Kick" if loadout == Loadout.CROSSBOW else "Rock  x%d" % rocks
+	return "Kick" if loadout == Loadout.CROSSBOW or brawler_kit else "Rock  x%d" % rocks
 
 func primary_ready() -> float:
 	var full := RELOAD_TIME if loadout == Loadout.CROSSBOW else SLASH_COOLDOWN
 	return 1.0 - clampf(primary_cd / full, 0.0, 1.0)
 
 func _secondary_cooldown() -> float:
-	return SHOVE_COOLDOWN if loadout == Loadout.CROSSBOW else ROCK_COOLDOWN
+	return SHOVE_COOLDOWN if loadout == Loadout.CROSSBOW or brawler_kit else ROCK_COOLDOWN
 
 ## Progress towards the next charge (1.0 when all charges are full).
 func secondary_ready() -> float:
@@ -216,6 +230,9 @@ func _physics_process(delta: float) -> void:
 	dodge_cd = maxf(dodge_cd - delta, 0.0)
 	invuln = maxf(invuln - delta, 0.0)
 	swing_time = maxf(swing_time - delta, 0.0)
+	combo_timer = maxf(combo_timer - delta, 0.0)
+	if combo_timer <= 0.0:
+		combo_step = 0
 	if charges < secondary_max_charges:
 		charge_cd -= delta
 		if charge_cd <= 0.0:
@@ -236,9 +253,7 @@ func _physics_process(delta: float) -> void:
 		velocity = input * (CROUCH_SPEED if crouching else SPEED) + hurt_velocity
 		hurt_velocity = hurt_velocity.move_toward(Vector2.ZERO, HURT_FRICTION * delta)
 		if Input.is_action_just_pressed("dodge") and dodge_cd <= 0.0:
-			dodge_dir = input if input != Vector2.ZERO else aim
-			dodge_time = DODGE_TIME
-			dodge_cd = DODGE_COOLDOWN + DODGE_TIME
+			start_dodge(input if input != Vector2.ZERO else aim)
 		if Input.is_action_just_pressed("gear_preset"):
 			cycle_gear()
 		if allow_loadout_swap and Input.is_action_just_pressed("swap_loadout"):
@@ -439,13 +454,13 @@ func use_primary() -> void:
 func use_secondary() -> void:
 	if charges <= 0 or is_dead:
 		return
-	if loadout == Loadout.BLADE and rocks <= 0:
+	if loadout == Loadout.BLADE and rocks <= 0 and not brawler_kit:
 		Fx.popup(self, global_position + Vector2(0, -24), "No rocks", Color(0.8, 0.8, 0.8))
 		return
 	if charges >= secondary_max_charges:
 		charge_cd = _secondary_cooldown()
 	charges -= 1
-	if loadout == Loadout.CROSSBOW:
+	if loadout == Loadout.CROSSBOW or brawler_kit:
 		_shove()
 	else:
 		_throw_rock()
@@ -459,6 +474,13 @@ func collect(kind: String, amount: int) -> bool:
 		if rocks >= max_rocks:
 			return false
 		rocks = mini(rocks + amount, max_rocks)
+	elif kind == "food":
+		if health >= max_health:
+			return false
+		health = mini(health + amount, max_health)
+		health_changed.emit(health, max_health)
+		Fx.popup(self, global_position + Vector2(0, -24), "+%d health" % amount, Color(0.7, 1.0, 0.6))
+		return true
 	else:
 		return false
 	Fx.popup(self, global_position + Vector2(0, -24), "+%d %s" % [amount, kind + ("s" if amount > 1 else "")], Color(1.0, 0.95, 0.7))
@@ -494,34 +516,70 @@ func _fire_bolt() -> void:
 	get_parent().add_child(b)
 	add_shake(1.5)
 
+func start_dodge(dir: Vector2) -> void:
+	dodge_dir = dir
+	dodge_time = DODGE_TIME
+	dodge_cd = DODGE_COOLDOWN + DODGE_TIME
+	# Perfect dodge: slipping an attack that's about to land slows time and readies a critical hit.
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if e.has_method("attack_imminent") and e.attack_imminent() and global_position.distance_to(e.global_position) <= PERFECT_DODGE_REACH:
+			crit_ready = true
+			Fx.popup(self, global_position + Vector2(0, -44), "PERFECT DODGE", Color(0.7, 0.95, 1.0))
+			Fx.hitstop(self, 0.5, 0.35)
+			break
+
 func _shove() -> void:
 	_swing("shove")
 	var hit := false
+	var force := SHOVE_FORCE * (1.6 if crit_ready else 1.0)
 	for e in get_tree().get_nodes_in_group("pushable"):
 		if e.is_dying():
 			continue
 		if _in_arc(e, SHOVE_RANGE, SHOVE_ARC):
 			# Push straight along the aim so it's easy to predict where things go.
-			e.apply_knockback(aim * SHOVE_FORCE, SHOVE_STUN)
+			e.apply_knockback(aim * force, SHOVE_STUN)
 			hit = true
 	if hit:
+		crit_ready = false
 		add_shake(4.0)
 		Fx.hitstop(self, 0.06, 0.05)
 
 func _slash() -> void:
-	primary_cd = SLASH_COOLDOWN
+	var step := combo_step if brawler_kit else 0
+	primary_cd = COMBO_COOLDOWN[step] if brawler_kit else SLASH_COOLDOWN
 	_swing("slash")
+	var dmg: int = COMBO_DAMAGE[step] if brawler_kit else SLASH_DAMAGE
+	var knock: float = COMBO_KNOCK[step] if brawler_kit else SLASH_KNOCK
+	var arc: float = COMBO_ARC[step] if brawler_kit else SLASH_ARC
+	if crit_ready:
+		dmg *= 2
+		knock *= 1.5
 	var hit := false
+	var parried := false
 	for e in get_tree().get_nodes_in_group("pushable"):
 		if e.is_dying():
 			continue
-		if _in_arc(e, SLASH_RANGE, SLASH_ARC):
-			e.take_damage(SLASH_DAMAGE, "blade")
-			e.apply_knockback(aim * SLASH_KNOCK, 0.0)
+		if _in_arc(e, SLASH_RANGE, arc):
+			# Parry: a slash in the last moment of a guard's wind-up (or into his lunge) staggers him.
+			if brawler_kit and e.has_method("can_be_parried") and e.can_be_parried():
+				e.parry(aim)
+				parried = true
+				continue
+			e.take_damage(dmg, "blade")
+			e.apply_knockback(aim * knock, 0.0)
 			hit = true
+	if parried:
+		Fx.popup(self, global_position + Vector2(0, -44), "PARRY", Color(1.0, 0.95, 0.6))
+		Fx.hitstop(self, 0.12, 0.05)
+		add_shake(5.0)
 	if hit:
-		add_shake(2.0)
-		Fx.hitstop(self, 0.04, 0.05)
+		crit_ready = false
+		var finisher := brawler_kit and step == 2
+		add_shake(6.0 if finisher else 2.0)
+		Fx.hitstop(self, 0.09 if finisher else 0.04, 0.05)
+	if brawler_kit:
+		combo_step = (step + 1) % 3
+		combo_timer = COMBO_WINDOW
 
 func _rock_target() -> Vector2:
 	var to := (get_global_mouse_position() - global_position) if mouse_aim else aim * ROCK_RANGE

@@ -87,6 +87,10 @@ var close_sense := CLOSE_SENSE
 var close_sense_through_walls := false   # Hounds smell you behind cover.
 ## Can a disguise fool this enemy? (Hounds go by smell.)
 var fooled_by_looks := true
+## Combat mode: always knows where the player is, never needs to notice or shout.
+var hunting := false
+const PARRY_WINDOW := 0.22   # The last part of a wind-up that a slash can parry.
+const PARRY_STAGGER := 1.3
 var body_alarm_pending := false
 var _body_look_t := 0.0
 var attack_range := ATTACK_RANGE
@@ -364,6 +368,8 @@ func _sight_range(alerted: bool) -> float:
 func _can_see_player(alerted: bool) -> bool:
 	if not _player_alive():
 		return false
+	if hunting:
+		return true
 	var to := player.global_position - global_position
 	var dist := to.length()
 	if dist > close_sense and dist > _sight_range(alerted) * _light_factor(alerted):
@@ -381,6 +387,28 @@ func _light_factor(alerted: bool) -> float:
 	if l == null:
 		return 1.0
 	return lerpf(DARK_SIGHT_MULT_ALERTED if alerted else DARK_SIGHT_MULT, 1.0, l)
+
+## Combat mode: start hunting the player straight away.
+func start_hunting() -> void:
+	hunting = true
+	wary = true
+	has_shouted = true
+	_wake_alert()
+
+## Can a slash right now parry this enemy's attack?
+func can_be_parried() -> bool:
+	if state == State.WINDUP:
+		return windup_duration - state_time <= PARRY_WINDOW
+	return state == State.LUNGE and not lunge_landed
+
+## Staggered by a parry: knocked back a little and left open.
+func parry(from_dir: Vector2) -> void:
+	_apply_push(from_dir * 180.0, PARRY_STAGGER)
+	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 6), "STAGGERED", Color(0.75, 0.8, 1.0))
+
+## Is an attack about to land (used for perfect dodges)?
+func attack_imminent() -> bool:
+	return can_be_parried() or state == State.CHARGE
 
 ## Unaware guards notice bodies in their vision cone. Bodies in darkness are only spotted up close.
 func _look_for_bodies(delta: float) -> bool:
@@ -730,6 +758,8 @@ func _die(cause: String) -> void:
 		_:
 			# Bolts stuck in the guard drop where it falls. In a pit or water they're lost.
 			Fx.drop(self, global_position, "bolt", embedded_bolts)
+			if hunting and randf() < 0.3:
+				Fx.drop(self, global_position + Vector2(8, 4), "food", 1)
 			if cause == "sneak":
 				Fx.popup(self, above, "SNEAK KILL", Color(0.75, 1.0, 0.6))
 			Fx.hitstop(self, 0.09, 0.05)

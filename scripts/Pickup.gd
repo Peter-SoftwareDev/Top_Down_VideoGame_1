@@ -4,7 +4,7 @@ extends Area2D
 const L = preload("res://scripts/Layers.gd")
 const PickupMarker = preload("res://scripts/fx/PickupMarker.gd")
 
-@export_enum("bolt", "rock") var kind: String = "bolt"
+@export_enum("bolt", "rock", "food") var kind: String = "bolt"
 @export var amount: int = 1
 
 var _t := 0.0
@@ -43,7 +43,9 @@ func _draw() -> void:
 	draw_arc(Vector2.ZERO, 11.0, 0.0, TAU, 20, Color(1.0, 0.95, 0.7, glow), 1.5)
 	for i in mini(amount, 4):
 		var off := Vector2(-4.0 + i * 3.0, -2.0 + i * 1.5)
-		if kind == "bolt":
+		if kind == "food":
+			draw_circle(off, 5.0, Color(0.62, 0.45, 0.25)); draw_circle(off + Vector2(-1, -1), 3.0, Color(0.78, 0.6, 0.35))
+		elif kind == "bolt":
 			draw_line(off + Vector2(-6, 2), off + Vector2(6, -2), Color(0.85, 0.7, 0.45), 2.0)
 		else:
 			draw_circle(off, 4.0, Color(0.68, 0.66, 0.6))

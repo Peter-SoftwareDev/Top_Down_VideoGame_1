@@ -106,15 +106,25 @@ func _draw_hud() -> void:
 		"Bolt %d   Blade %d   Sneak %d" % [k.bolt, k.blade, k.sneak],
 		"Pit %d   Water %d   Crush %d" % [k.pit, k.water, k.crush],
 	]
+	if main.mode == "combat":
+		lines = [
+			"Wave %d   (%d left)" % [main.wave, maxi(main.wave_alive, 0)],
+			"Score %d   Best %d" % [main.score, maxi(main.best_score, main.score)],
+			"Chain x%d" % main.chain if main.chain > 1 else "Pit / water kills x3, crush x2",
+		]
 	var box_w := 250.0
 	canvas.draw_rect(Rect2(vp.x - box_w - 12, 12, box_w, 74), Color(0, 0, 0, 0.5))
 	for i in lines.size():
 		_text(Vector2(vp.x - box_w, 34 + i * 20), lines[i], 14, light)
+	if main.mode == "combat" and main.chain_timer > 0.0:
+		canvas.draw_rect(Rect2(vp.x - box_w, 82, (box_w - 24) * main.chain_timer / main.CHAIN_TIME, 3), Color(1.0, 0.75, 0.3))
+	if player.crit_ready:
+		_text(Vector2(24, 160), "CRITICAL READY: next hit counts double", 14, Color(0.7, 0.95, 1.0))
 
 	_draw_offscreen_pickups(vp)
 
 	var help := [
-		"WASD move  |  Mouse aim  |  LMB primary  |  RMB secondary",
+		"WASD move  |  Mouse aim  |  LMB slash (combo)  |  RMB kick  |  slash a wind-up to PARRY",
 		"C / Ctrl crouch  |  Space dodge  |  R reset room  |  Esc change weapon  |  G try gear",
 	]
 	for i in help.size():
