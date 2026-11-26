@@ -19,7 +19,7 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	var c: Color = {"bolt": Color(1.0, 0.78, 0.4), "rock": Color(0.75, 0.82, 0.95), "gear": Color(0.6, 1.0, 0.8)}.get(kind, Color.WHITE)
+	var c: Color = {"bolt": Color(1.0, 0.78, 0.4), "rock": Color(0.75, 0.82, 0.95), "gear": Color(0.6, 1.0, 0.8), "key": Color(1.0, 0.85, 0.4)}.get(kind, Color.WHITE)
 	var bob := sin(_t * 3.0) * 3.0
 	# Ground ring where it actually lies.
 	draw_arc(Vector2.ZERO, 9.0, 0.0, TAU, 20, Color(c.r, c.g, c.b, 0.55), 1.5)

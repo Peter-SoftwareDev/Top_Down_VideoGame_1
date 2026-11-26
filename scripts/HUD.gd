@@ -45,6 +45,8 @@ func _draw_offscreen_pickups(vp: Vector2) -> void:
 	for p in get_tree().get_nodes_in_group("pickup"):
 		if p.kind == "gear":
 			continue   # Gear stays where it was placed; arrows are for ammo you dropped.
+		if p.kind == "key":
+			continue
 		if player.global_position.distance_to(p.global_position) > 1400.0:
 			continue
 		var sp: Vector2 = xf * p.global_position
@@ -106,7 +108,14 @@ func _draw_hud() -> void:
 		"Bolt %d   Blade %d   Sneak %d" % [k.bolt, k.blade, k.sneak],
 		"Pit %d   Water %d   Crush %d" % [k.pit, k.water, k.crush],
 	]
-	var box_w := 250.0
+	if main.mode == "stealth":
+		var goal := "Reach the door past the Bridge" if player.has_key else "Steal the Warden's key (Dark Hall)"
+		lines = [
+			"Goal: " + goal,
+			"Spotted %d   Caught %d   Time %d:%02d" % [main.times_spotted, main.times_caught, int(main.run_time) / 60, int(main.run_time) % 60],
+			"Takedowns %d   Kills %d   Bodies found %d" % [main.takedowns, main.kills_count(), main.bodies_found],
+		]
+	var box_w := 310.0 if main.mode == "stealth" else 250.0
 	canvas.draw_rect(Rect2(vp.x - box_w - 12, 12, box_w, 74), Color(0, 0, 0, 0.5))
 	for i in lines.size():
 		_text(Vector2(vp.x - box_w, 34 + i * 20), lines[i], 14, light)
@@ -114,7 +123,7 @@ func _draw_hud() -> void:
 	_draw_offscreen_pickups(vp)
 
 	var help := [
-		"WASD move  |  Mouse aim  |  LMB primary  |  RMB secondary",
+		"WASD move  |  LMB throw rock  |  RMB kick  |  hold E behind a guard: takedown  |  hold V: patrol routes",
 		"C / Ctrl crouch  |  Space dodge  |  R reset room  |  Esc change weapon  |  G try gear",
 	]
 	for i in help.size():

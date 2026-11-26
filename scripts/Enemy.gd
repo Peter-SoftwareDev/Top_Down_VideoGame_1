@@ -17,6 +17,14 @@ const Body = preload("res://scripts/Body.gd")
 const GUARD_GEAR := {"back": 2, "head": 2, "torso": 2, "hands": 2, "feet": 3}
 
 signal died(enemy: Node, cause: String)
+## Saw the player (suspicion filled up).
+signal spotted
+## Found a body.
+signal body_found
+
+## Stealth branch: show where alerted guards think you are, and patrol routes on request.
+static var show_ghosts := false
+static var show_routes := false
 
 ## CHARGE is only used by enemy types that charge (see Gaoler.gd).
 enum State { PATROL, INVESTIGATE, SHOUT, ALERT, WINDUP, LUNGE, RECOVER, KNOCKED, STUNNED, DYING, CHARGE }
@@ -370,7 +378,8 @@ func _can_see_player(alerted: bool) -> bool:
 		return false
 	if dist <= close_sense and close_sense_through_walls:
 		return true
-	if not alerted and dist > close_sense:
+	# Up close a guard senses you even from behind, unless you're crouching (sneaking up for a takedown).
+	if not alerted and (dist > close_sense or player.get("crouching")):
 		if absf(facing.angle_to(to)) > deg_to_rad(vision_angle_degrees) * 0.5:
 			return false
 	return _line_clear(player.global_position, _cover_mask())
@@ -381,6 +390,17 @@ func _light_factor(alerted: bool) -> float:
 	if l == null:
 		return 1.0
 	return lerpf(DARK_SIGHT_MULT_ALERTED if alerted else DARK_SIGHT_MULT, 1.0, l)
+
+## Can the player choke this one out? (The Gaoler is too big.)
+func can_be_taken_down() -> bool:
+	return true
+
+## Choked unconscious: leaves a body like a kill (which can still be found), but nobody died.
+func knock_out() -> void:
+	if state == State.DYING:
+		return
+	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 6), "KNOCKED OUT", Color(0.75, 0.85, 1.0))
+	_die("knockout")
 
 ## Unaware guards notice bodies in their vision cone. Bodies in darkness are only spotted up close.
 func _look_for_bodies(delta: float) -> bool:
@@ -401,6 +421,7 @@ func _look_for_bodies(delta: float) -> bool:
 		if not _line_clear(b.global_position, L.SIGHT_MASK):
 			continue
 		b.discovered = true
+		body_found.emit()
 		body_alarm_pending = true
 		wary = true
 		Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 6), "!?", Color(1.0, 0.6, 0.3))
@@ -453,6 +474,7 @@ func _update_suspicion(delta: float) -> bool:
 	else:
 		suspicion = maxf(suspicion - SUSPICION_DECAY * delta, 0.0)
 	if suspicion >= 1.0:
+		spotted.emit()
 		_wake_alert()
 		return true
 	return false
@@ -829,6 +851,23 @@ func _draw_overlay() -> void:
 	if (state == State.PATROL or state == State.INVESTIGATE) and suspicion > 0.02:
 		o.draw_rect(Rect2(-12, top - 10, 24, 4), Color(0, 0, 0, 0.6))
 		o.draw_rect(Rect2(-12, top - 10, 24 * suspicion, 4), Color(1.0, 0.85, 0.3).lerp(Color(1.0, 0.3, 0.2), suspicion))
+
+	# Where this guard thinks you are (alerted, but you're out of sight): a ghost of you.
+	if show_ghosts and state != State.DYING and (state == State.ALERT and unseen_time > 0.15 or state == State.INVESTIGATE and suspicion > 0.0):
+		var gp := o.to_local(target_point)
+		var gc := Color(1, 1, 1, 0.35) if state == State.ALERT else Color(1.0, 0.85, 0.3, 0.3)
+		o.draw_circle(gp + Vector2(0, -16), 4.0, gc)
+		o.draw_rect(Rect2(gp + Vector2(-4, -12), Vector2(8, 10)), gc)
+		o.draw_line(Vector2(0, -6), gp + Vector2(0, -8), Color(gc.r, gc.g, gc.b, 0.12), 1.0)
+	# Plan view: this guard's patrol route.
+	if show_routes and state != State.DYING and patrol_points.size() >= 2 and _player_alive() and global_position.distance_to(player.global_position) < 700.0:
+		var pts := PackedVector2Array()
+		for pp in patrol_points:
+			pts.append(o.to_local(pp))
+		pts.append(o.to_local(patrol_points[0]))
+		for i in pts.size() - 1:
+			o.draw_dashed_line(pts[i], pts[i + 1], Color(1.0, 0.6, 0.45, 0.55), 1.5, 5.0)
+			o.draw_circle(pts[i], 2.5, Color(1.0, 0.6, 0.45, 0.7))
 
 	var font := ThemeDB.fallback_font
 	if state == State.ALERT or state == State.WINDUP or state == State.LUNGE or state == State.RECOVER or state == State.SHOUT or state == State.CHARGE:

@@ -1,5 +1,17 @@
 # Top Down Dungeon
 
+> **Branch `stealth-prototype`: "Ghost Run".** An experiment that turns the sandbox into a pure infiltration run: **steal the Warden's key** (Dark Hall, south-east) and **reach the iron door** at the far end of the Bridge. You carry **no lethal weapon**.
+> - **LMB** throws a rock (distract, stun, douse torches). **RMB** kicks (the Drop still kills, but it counts against your rank).
+> - **Takedown:** crouch up behind an unaware guard (or next to a stunned one) and **hold E** to choke him unconscious. The body can still be found. The Gaoler can only be taken down while staggered.
+> - **Caught, not killed:** a guard's grab throws you back in your cell and returns the key. The guards who were chasing you search where they last saw you.
+> - **Ghosts:** a pale silhouette shows where an alerted guard *thinks* you are. A yellow one shows where a suspicious guard is heading.
+> - **Plan view:** hold **V** to see the patrol routes of nearby guards.
+> - **Rank** at the exit, from time, times spotted, times caught, takedowns, kills and bodies found: **GHOST** (never seen, no kills, nothing found), **SHADOW**, **THIEF**, **ESCAPEE**.
+> - The original sandbox is still here: set `mode` to `sandbox` on the Main node.
+>
+> Run the automated checks: `godot --headless --path . -s tests/run_tests.gd`
+
+
 A top-down survival dungeon crawler built in Godot 4.7. A prisoner escapes down through a ruined imperial fortress.
 See [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.md) for the full design.
 

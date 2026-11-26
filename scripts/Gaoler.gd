@@ -51,6 +51,9 @@ func _make_sprite() -> Node2D:
 func _sprite_height() -> float:
 	return 40.0
 
+func can_be_taken_down() -> bool:
+	return state == State.STUNNED   # Only when staggered: he's too big otherwise.
+
 func _body_weight() -> float:
 	return 0.4   # A dead Gaoler barely budges.
 

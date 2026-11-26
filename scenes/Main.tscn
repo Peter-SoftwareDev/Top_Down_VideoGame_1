@@ -13,6 +13,8 @@
 [ext_resource type="PackedScene" path="res://scenes/Gaoler.tscn" id="11_gaoler"]
 [ext_resource type="PackedScene" path="res://scenes/Hound.tscn" id="12_hound"]
 [ext_resource type="Script" path="res://scripts/GearPickup.gd" id="13_gear"]
+[ext_resource type="Script" path="res://scripts/WardenKey.gd" id="14_key"]
+[ext_resource type="Script" path="res://scripts/ExitDoor.gd" id="15_exit"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
@@ -394,6 +396,16 @@ position = Vector2(2150, 1360)
 script = ExtResource("13_gear")
 slot = "back"
 tier = 3
+
+[node name="Objective" type="Node2D" parent="."]
+
+[node name="WardenKey" type="Area2D" parent="Objective"]
+position = Vector2(2170, 1250)
+script = ExtResource("14_key")
+
+[node name="ExitDoor" type="Area2D" parent="Objective"]
+position = Vector2(2186, 315)
+script = ExtResource("15_exit")
 
 [node name="Enemies" type="Node2D" parent="."]
 

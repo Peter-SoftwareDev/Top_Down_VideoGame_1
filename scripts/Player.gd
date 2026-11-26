@@ -33,6 +33,10 @@ enum Loadout { CROSSBOW, BLADE }
 @export var max_bolts: int = 10
 @export var rocks: int = 3
 @export var max_rocks: int = 6
+## Stealth branch: no lethal weapon. LMB throws a rock, RMB kicks, hold E for a takedown.
+@export var stealth_kit: bool = false
+## Stealth branch: a guard's hit means you're caught (thrown back in your cell), not hurt.
+@export var caught_mode: bool = false
 ## Testing only: allow swapping loadout mid-run with Q. Normally the loadout is
 ## locked in on the weapon select screen.
 @export var allow_loadout_swap: bool = false
@@ -98,6 +102,13 @@ var swing_kind := ""
 var swing_dir := Vector2.RIGHT
 var shake := 0.0
 var feet: Area2D
+var has_key := false
+var cell_position := Vector2.ZERO
+var takedown_target: Node2D
+var takedown_progress := 0.0
+const TAKEDOWN_TIME := 1.0
+const TAKEDOWN_REACH := 38.0
+const CAUGHT_INVULN := 2.0
 var sprite: Node2D
 var overlay: Node2D
 var gear_preset := 0
@@ -155,6 +166,7 @@ func _ready() -> void:
 	health = max_health
 	charges = secondary_max_charges
 	last_safe = global_position
+	cell_position = global_position
 	_setup_step_sounds()
 	sprite = CharacterSprite.new()
 	sprite.gear = GEAR_PRESETS[0].gear.duplicate()
@@ -179,20 +191,26 @@ func _ready() -> void:
 # --- Info for the HUD ------------------------------------------------------------
 
 func loadout_name() -> String:
+	if stealth_kit:
+		return "Rocks + Kick + Takedown (no lethal weapon)"
 	return "Crossbow + Kick" if loadout == Loadout.CROSSBOW else "Blade + Stun Rock"
 
 func primary_name() -> String:
+	if stealth_kit:
+		return "Rock  x%d" % rocks
 	return "Bolt  x%d" % bolts if loadout == Loadout.CROSSBOW else "Slash"
 
 func secondary_name() -> String:
-	return "Kick" if loadout == Loadout.CROSSBOW else "Rock  x%d" % rocks
+	return "Kick" if loadout == Loadout.CROSSBOW or stealth_kit else "Rock  x%d" % rocks
 
 func primary_ready() -> float:
 	var full := RELOAD_TIME if loadout == Loadout.CROSSBOW else SLASH_COOLDOWN
+	if stealth_kit:
+		full = ROCK_COOLDOWN
 	return 1.0 - clampf(primary_cd / full, 0.0, 1.0)
 
 func _secondary_cooldown() -> float:
-	return SHOVE_COOLDOWN if loadout == Loadout.CROSSBOW else ROCK_COOLDOWN
+	return SHOVE_COOLDOWN if loadout == Loadout.CROSSBOW or stealth_kit else ROCK_COOLDOWN
 
 ## Progress towards the next charge (1.0 when all charges are full).
 func secondary_ready() -> float:
@@ -228,6 +246,8 @@ func _physics_process(delta: float) -> void:
 			aim = to_mouse.normalized()
 
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if stealth_kit and _update_takedown(delta):
+		input = Vector2.ZERO   # Hold still while choking someone out.
 	crouching = (crouch_hold or Input.is_action_pressed("crouch")) and dodge_time <= 0.0 and not knocked
 	if dodge_time > 0.0:
 		dodge_time -= delta
@@ -431,6 +451,14 @@ func add_shake(amount: float) -> void:
 func use_primary() -> void:
 	if primary_cd > 0.0 or is_dead:
 		return
+	if stealth_kit:
+		if rocks <= 0:
+			primary_cd = 0.3
+			Fx.popup(self, global_position + Vector2(0, -24), "No rocks", Color(0.8, 0.8, 0.8))
+			return
+		primary_cd = ROCK_COOLDOWN
+		_throw_rock()
+		return
 	if loadout == Loadout.CROSSBOW:
 		_fire_bolt()
 	else:
@@ -439,13 +467,13 @@ func use_primary() -> void:
 func use_secondary() -> void:
 	if charges <= 0 or is_dead:
 		return
-	if loadout == Loadout.BLADE and rocks <= 0:
+	if loadout == Loadout.BLADE and rocks <= 0 and not stealth_kit:
 		Fx.popup(self, global_position + Vector2(0, -24), "No rocks", Color(0.8, 0.8, 0.8))
 		return
 	if charges >= secondary_max_charges:
 		charge_cd = _secondary_cooldown()
 	charges -= 1
-	if loadout == Loadout.CROSSBOW:
+	if loadout == Loadout.CROSSBOW or stealth_kit:
 		_shove()
 	else:
 		_throw_rock()
@@ -534,8 +562,67 @@ func _throw_rock() -> void:
 	r.setup(global_position + aim * (RADIUS + 4.0), _rock_target())
 	get_parent().add_child(r)
 
+## Takedown: hold E behind an unaware guard (or next to a stunned one) to choke him out.
+## Returns true while a takedown is in progress.
+func _update_takedown(delta: float) -> bool:
+	if not Input.is_action_pressed("interact"):
+		takedown_progress = 0.0
+		takedown_target = null
+		return false
+	if takedown_target == null or not is_instance_valid(takedown_target) or not _can_take_down(takedown_target):
+		takedown_target = _find_takedown_target()
+		takedown_progress = 0.0
+		if takedown_target == null:
+			return false
+	takedown_progress += delta
+	if takedown_progress >= TAKEDOWN_TIME:
+		takedown_target.knock_out()
+		takedown_target = null
+		takedown_progress = 0.0
+	return true
+
+func _find_takedown_target() -> Node2D:
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if _can_take_down(e):
+			return e
+	return null
+
+func _can_take_down(e: Node2D) -> bool:
+	if e.is_dying() or global_position.distance_to(e.global_position) > TAKEDOWN_REACH + e.radius:
+		return false
+	if not e.has_method("can_be_taken_down") or not e.can_be_taken_down():
+		return false
+	if e.state == e.State.STUNNED:
+		return true
+	# From behind: the guard is facing away from you.
+	return e.is_unaware() and e.facing.dot((global_position - e.global_position).normalized()) < -0.2
+
+## Caught: thrown back in your cell, and the key goes back where it was.
+func get_caught() -> void:
+	if is_dead or invuln > 0.0:
+		return
+	Fx.popup(self, global_position + Vector2(0, -44), "CAUGHT!", Color(1.0, 0.4, 0.35))
+	Fx.hitstop(self, 0.25, 0.2)
+	if has_key:
+		has_key = false
+		for k in get_tree().get_nodes_in_group("warden_key"):
+			k.reset()
+	global_position = cell_position
+	last_safe = cell_position
+	hurt_velocity = Vector2.ZERO
+	knocked = false
+	collision_mask = L.PLAYER_MASK
+	invuln = CAUGHT_INVULN
+	if camera != null:
+		camera.reset_smoothing()
+	get_tree().call_group("game", "player_caught")
+	Fx.popup(self, global_position + Vector2(0, -44), "Thrown back in your cell", Color(0.9, 0.8, 0.7))
+
 func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 	if is_dead or invuln > 0.0 or dodge_time > 0.0:
+		return
+	if caught_mode:
+		get_caught()
 		return
 	if armor > 0:
 		var absorbed := mini(armor, amount)
@@ -611,6 +698,14 @@ func _draw_overlay() -> void:
 		var a := swing_dir.angle()
 		for i in 3:
 			o.draw_arc(Vector2.ZERO, reach * (0.55 + 0.2 * i), a - arc * 0.5, a + arc * 0.5, 18, c, 3.0 if is_shove else 2.0)
+	if takedown_progress > 0.0:
+		o.draw_arc(Vector2(0, -10), 16.0, -PI * 0.5, -PI * 0.5 + TAU * takedown_progress / TAKEDOWN_TIME, 24, Color(0.85, 0.95, 1.0, 0.9), 3.0)
+	if stealth_kit:
+		if rocks > 0:
+			var tl := _rock_target() - global_position
+			o.draw_arc(tl, 10.0, 0.0, TAU, 16, Color(0.85, 0.85, 0.85, 0.35 if primary_cd <= 0.0 else 0.12), 1.5)
+			o.draw_dashed_line(aim * (RADIUS + 6.0), tl, Color(1, 1, 1, 0.08), 1.0, 6.0)
+		return
 	if loadout == Loadout.CROSSBOW:
 		var base := hand + aim * 4.0
 		var tip := hand + aim * (RADIUS + 10.0)
