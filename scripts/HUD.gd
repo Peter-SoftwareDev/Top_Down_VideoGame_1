@@ -124,8 +124,8 @@ func _draw_hud() -> void:
 	_draw_offscreen_pickups(vp)
 
 	var help := [
-		"WASD move  |  Mouse aim  |  LMB slash (combo)  |  RMB kick  |  slash a wind-up to PARRY",
-		"C / Ctrl crouch  |  Space dodge  |  R reset room  |  Esc change weapon  |  G try gear",
+		"WASD move  |  Mouse aim  |  LMB attack (combo)  |  RMB kick  |  attack a wind-up to PARRY",
+		"C / Ctrl crouch  |  Space dodge  |  R restart room  |  Esc pause",
 	]
 	for i in help.size():
 		_text(Vector2(16, vp.y - 34 + i * 18), help[i], 13, Color(0.8, 0.78, 0.72, 0.8))

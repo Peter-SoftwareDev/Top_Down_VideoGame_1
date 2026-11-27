@@ -7,16 +7,17 @@ extends Node2D
 ## shades them. Change gear with set_gear() and the look updates immediately.
 ## Non-human characters use one ready-made sheet (sheet_path) instead.
 ##
-## Sheet layout (from tools/pixelart/characters.py): 8 columns x 15 rows. For each direction
-## (down, up, right; left = right mirrored): idle(4), walk(8), crouch(4), strike(3), kick(3).
+## Sheet layout (from tools/pixelart/characters.py): 8 columns x 24 rows. For each direction
+## (down, up, right; left = right mirrored): idle(4), walk(8), crouch(4), strike(3), kick(4),
+## slash(4), thrust(4), smash(4).
 
 const HUMAN_DIR := "res://assets/art/chars/human/"
 const Assets = preload("res://scripts/Assets.gd")
 const COLS := 8
-const ROWS := 15
+const ROWS := 24
 const DIRS := ["down", "up", "right"]
-const ANIMS := ["idle", "walk", "crouch", "strike", "kick"]
-const NFRAMES := {"idle": 4, "walk": 8, "crouch": 4, "strike": 3, "kick": 3}
+const ANIMS := ["idle", "walk", "crouch", "strike", "kick", "slash", "thrust", "smash"]
+const NFRAMES := {"idle": 4, "walk": 8, "crouch": 4, "strike": 3, "kick": 4, "slash": 4, "thrust": 4, "smash": 4}
 const FPS := {"idle": 3.0, "walk": 13.0, "crouch": 7.0}
 const ORDER := {
 	"down": ["back", "body", "feet", "torso", "hands", "head"],

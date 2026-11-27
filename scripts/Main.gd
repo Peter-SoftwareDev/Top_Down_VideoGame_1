@@ -4,7 +4,8 @@ extends Node2D
 const Fx = preload("res://scripts/Fx.gd")
 const LoadoutSelect = preload("res://scripts/LoadoutSelect.gd")
 
-## The loadout picked on the select screen. Survives room resets (R); Esc clears it.
+## The loadout picked on the select screen. Survives room resets (R); the pause menu's
+## "Change loadout" clears it.
 static var chosen_loadout := -1
 
 ## Which game this is. "combat": the Pit Fights prototype (waves, combo, score).
@@ -70,6 +71,10 @@ func _ready() -> void:
 
 	if mode_override != "":
 		mode = mode_override
+	# Esc pauses; R restarts the room any time (the pause menu handles both).
+	var pause_menu := preload("res://scripts/PauseMenu.gd").new()
+	pause_menu.main = self
+	add_child(pause_menu)
 	var nav := preload("res://scripts/NavGrid.gd").new()
 	add_child(nav)
 	player.brawler_kit = mode == "combat"
@@ -203,13 +208,6 @@ func _process(_delta: float) -> void:
 		_slow_until_ms = 0
 		_slow_scale = 1.0
 		Engine.time_scale = 1.0
-	if Input.is_action_just_pressed("restart"):
-		Engine.time_scale = 1.0
-		get_tree().reload_current_scene()
-	elif Input.is_action_just_pressed("menu"):
-		chosen_loadout = -1
-		Engine.time_scale = 1.0
-		get_tree().reload_current_scene()
 
 ## Slow time for `duration` real seconds. Overlapping calls keep the strongest slowdown.
 func hitstop(duration: float, time_scale: float) -> void:

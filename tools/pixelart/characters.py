@@ -13,9 +13,12 @@ builds a normal map, so any combination of gear works.
 Every part is shaded with light from the upper left (a highlight edge, a base tone and a
 shadow edge), and has hand-placed details: faces, belts, patches, rivets, folds, laces.
 
-Sheet layout (every layer, and the full Gaoler/hound sheets): 8 columns x 15 rows.
-  Rows: for each direction (down, up, right; left = right mirrored), five animations:
-    idle (4 frames), walk (8), crouch (4), strike (3), kick (3).
+Sheet layout (every layer, and the full Gaoler/hound sheets): 8 columns x 24 rows.
+  Rows: for each direction (down, up, right; left = right mirrored), eight animations:
+    idle (4 frames), walk (8), crouch (4), strike (3), kick (4),
+    slash (4: wind back, sweep, follow through, recover)    sword and blade
+    thrust (4: draw back, lunge, hold, retract)              pike
+    smash (4: raise, overhead, slam, recover)                maul
   Human frames are 24x32, the Gaoler 32x40, the hound 32x24.
 
 Outputs: assets/art/chars/human/*.png, gaoler.png, hound.png,
@@ -32,8 +35,8 @@ ROOT = st.ROOT
 OUT = os.path.join(ROOT, "assets", "art", "chars")
 PREV = st.OUT
 DIRS = ["down", "up", "right"]
-ANIMS = ["idle", "walk", "crouch", "strike", "kick"]
-NFRAMES = {"idle": 4, "walk": 8, "crouch": 4, "strike": 3, "kick": 3}
+ANIMS = ["idle", "walk", "crouch", "strike", "kick", "slash", "thrust", "smash"]
+NFRAMES = {"idle": 4, "walk": 8, "crouch": 4, "strike": 3, "kick": 4, "slash": 4, "thrust": 4, "smash": 4}
 COLS, ROWS = 8, len(DIRS) * len(ANIMS)
 ORDER = {"down": ["back", "body", "feet", "torso", "hands", "head"],
          "right": ["back", "body", "feet", "torso", "hands", "head"],
@@ -90,7 +93,8 @@ class Canvas:
 
 # --- Poses ---------------------------------------------------------------------------
 def pose(d, anim, f):
-    p = dict(bob=0, cr=0, ll=0, lr=0, al=0, ar=0, swing=0, arm_swing=0, kick=-1, strike=-1, lean=0)
+    p = dict(bob=0, cr=0, ll=0, lr=0, al=0, ar=0, swing=0, arm_swing=0, kick=-1, strike=-1, lean=0,
+             slash=-1, thrust=-1, smash=-1)
     if anim == "idle":
         p["bob"] = [0, 0, 1, 1][f]
     elif anim == "walk":
@@ -113,7 +117,16 @@ def pose(d, anim, f):
     elif anim == "strike":
         p["strike"] = f; p["lean"] = [-1, 1, 1][f]
     elif anim == "kick":
-        p["kick"] = f; p["lean"] = [-1, -1, 0][f]
+        p["kick"] = f; p["lean"] = [-1, -1, -2, 0][f]
+    elif anim == "slash":
+        p["slash"] = f; p["lean"] = [-1, 0, 1, 0][f]
+    elif anim == "thrust":
+        p["thrust"] = f; p["lean"] = [-1, 2, 2, 0][f]
+        if f in (1, 2):
+            p["swing"] = 3 if d == "right" else 0      # step into it
+    elif anim == "smash":
+        p["smash"] = f; p["lean"] = [-1, 0, 2, 1][f]
+        p["cr"] = [0, 0, 2, 1][f]
     return p
 
 def geometry(R, d, p):
@@ -130,7 +143,50 @@ def geometry(R, d, p):
     tx, ty = g["torso"][0], g["torso"][1]
     aw = R["arm_w"]; ah = th - 1
     st_ = p["strike"]
-    if d == "right":
+    g["raised"] = set()
+    sl, tr, sm = p["slash"], p["thrust"], p["smash"]
+    if d == "right" and max(sl, tr, sm) >= 0:
+        far = (cx - aw // 2 - 1 + lean_x, ty + 1, aw, ah)
+        if sl == 0:
+            near = (cx - aw // 2 - 3 + lean_x, ty - 2, aw, ah)                    # blade drawn back
+        elif sl == 1:
+            near = (cx + lean_x, ty + 1, ah, aw); g["horiz"].add("arm_near")       # sweeping across, high
+        elif sl == 2:
+            near = (cx + lean_x, ty + 4, ah - 1, aw); g["horiz"].add("arm_near")   # follow-through, low
+        elif sl == 3:
+            near = (cx - aw // 2 + 2 + lean_x, ty + 1, aw, ah)
+        elif tr == 0:
+            near = (cx - aw // 2 - 4 + lean_x, ty + 2, aw, ah - 2)                # spear drawn back
+        elif tr in (1, 2):
+            near = (cx + lean_x, ty + 3, ah + 5, aw); g["horiz"].add("arm_near")   # full lunge
+            far = (cx - 2 + lean_x, ty + 4, ah, aw); g["horiz"].add("arm_far")
+        elif tr == 3:
+            near = (cx + lean_x, ty + 3, ah - 1, aw); g["horiz"].add("arm_near")
+        elif sm == 0:
+            near = (cx - aw // 2 - 2 + lean_x, ty - ah + 2, aw, ah); g["raised"].add("arm_near")   # maul up behind
+            far = (cx - aw // 2 - 3 + lean_x, ty - ah + 3, aw, ah); g["raised"].add("arm_far")
+        elif sm == 1:
+            near = (cx - aw // 2 + 1 + lean_x, ty - ah + 1, aw, ah); g["raised"].add("arm_near")   # overhead
+            far = (cx - aw // 2 + lean_x, ty - ah + 2, aw, ah); g["raised"].add("arm_far")
+        elif sm == 2:
+            near = (cx + lean_x, ty + 5, ah, aw); g["horiz"].add("arm_near")                        # SLAM
+            far = (cx - 1 + lean_x, ty + 6, ah - 1, aw); g["horiz"].add("arm_far")
+        else:
+            near = (cx + 1 + lean_x, ty + 2, aw, ah)
+        g["arm_far"], g["arm_near"] = far, near
+    elif d != "right" and max(sl, tr, sm) >= 0:
+        # (left arm y, right arm y, how far each comes in towards the middle)
+        if sl >= 0:
+            ly_, ry_, inl, inr = [(0, -3, 0, 0), (0, -1, 0, 2), (1, 1, 1, tw - 1), (0, 0, 0, 0)][sl]
+        elif tr >= 0:
+            ly_, ry_, inl, inr = [(-1, -1, 1, 1), (3, 3, 3, 3), (3, 3, 3, 3), (1, 1, 1, 1)][tr]
+        else:
+            ly_, ry_, inl, inr = [(-5, -5, 1, 1), (-6, -6, 2, 2), (3, 3, 2, 2), (1, 1, 1, 1)][sm]
+            if sm in (0, 1):
+                g["raised"].update({"arm_l", "arm_r"})
+        g["arm_l"] = (tx - aw + inl, ty + 1 + ly_, aw, ah)
+        g["arm_r"] = (tx + tw - inr, ty + 1 + ry_, aw, ah)
+    elif d == "right":
         s = p["arm_swing"]
         g["arm_far"] = (cx - aw // 2 - 1 - s + lean_x, ty + 1, aw, ah)
         if st_ == 0:
@@ -152,9 +208,9 @@ def geometry(R, d, p):
     if d == "right":
         s = p["swing"]
         g["leg_back"] = (cx - lw // 2 - s, ly, lw, lh)
-        if k == 1:
-            g["leg_front"] = (cx, ly + 1, lh + 3, lw); g["horiz"].add("leg_front")       # full kick
-        elif k == 2:
+        if k in (1, 2):
+            g["leg_front"] = (cx, ly + 1 - (k - 1), lh + 3, lw); g["horiz"].add("leg_front")   # full kick, then hold
+        elif k == 3:
             g["leg_front"] = (cx + 1, ly + 2, lh, lw); g["horiz"].add("leg_front")       # pulling back
         elif k == 0:
             g["leg_front"] = (cx + 1, ly - 1, lw, lh - 3)                                # knee up
@@ -162,7 +218,7 @@ def geometry(R, d, p):
             g["leg_front"] = (cx - lw // 2 + s, ly, lw, lh - p["ll"])
     else:
         spread = 1 if p["cr"] else 0
-        kl = {0: 3, 1: 4, 2: 2}.get(k, 0)
+        kl = {0: 3, 1: 4, 2: 4, 3: 2}.get(k, 0)
         g["leg_l"] = (cx - R["leg_gap"] // 2 - lw - spread, ly, lw, lh - p["ll"])
         g["leg_r"] = (cx + R["leg_gap"] // 2 + spread, ly, lw, lh - p["lr"] - kl)
     return g
@@ -176,6 +232,8 @@ def legs(g):
 def limb_end(g, name, n):
     """The last n pixels of a limb (the hand or the foot)."""
     x, y, w, h = g[name]
+    if name in g.get("raised", ()):
+        return (x, y, w, n)          # arms raised overhead: the hands are at the top
     if name in g["horiz"]:
         return (x + w - n, y, n, h)
     return (x, y + h - n, w, n)
@@ -475,7 +533,8 @@ def hound_sheet():
         ph = f / n * math.tau
         gallop = a == "walk"
         low = 3 if a == "crouch" else 0
-        lunge = [0, 4, 2][f] if a in ("strike", "kick") else 0
+        attacking = a in ("strike", "kick", "slash", "thrust", "smash")
+        lunge = ([0, 4, 2] if n == 3 else [0, 4, 4, 2])[f] if attacking else 0
         by = 9 + low + (int(round(math.sin(ph * 2) * 0.8)) if gallop else 0) + ([0, 0, 1, 1][f] if a == "idle" else 0)
         bx = 7 + lunge
         # Body: deep chest, tucked belly, a ridge of spine, ribs showing.
@@ -491,7 +550,7 @@ def hound_sheet():
         c.rect(hx + 5, hy + 2, 4, 2, "wood2"); c.px(hx + 8, hy + 2, "void")
         c.px(hx + 3, hy + 1, "red2"); c.px(hx + 4, hy + 1, "fire4")
         c.rect(hx + 1, hy - 2, 2, 2, "wood1")                                # ear
-        if a in ("strike", "kick") and f >= 1:
+        if attacking and f >= 1:
             c.rect(hx + 5, hy + 4, 4, 1, "red0"); c.px(hx + 6, hy + 4, "rag2"); c.px(hx + 8, hy + 4, "rag2")
         # Tail.
         tw = int(round(math.sin(ph) * 1)) if gallop else 0
@@ -560,6 +619,7 @@ def previews():
     # The prisoner facing right through every animation, one strip per animation.
     sh = sheets[0][1]
     strip = Image.new("RGB", (8 * R["FW"] * s, len(ANIMS) * R["FH"] * s), st.rgb("stone1"))
+    sh = compose(R, "prisoner", PRESETS["Turncoat"])
     for ai, a in enumerate(ANIMS):
         for col in range(NFRAMES[a]):
             fr = frame(sh, R, row_of("right", a), col).resize((R["FW"] * s, R["FH"] * s), Image.NEAREST)

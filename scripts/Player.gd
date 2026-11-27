@@ -106,6 +106,16 @@ var knocked := false
 var last_safe := Vector2.ZERO
 var swing_time := 0.0
 var swing_kind := ""
+## How long the current swing animation lasts, which body animation it plays,
+## which way a slash sweeps (+1 / -1), and whether it's the spinning finisher.
+var swing_dur := SWING_FX_TIME
+var swing_anim := ""
+var swing_side := 1.0
+var swing_spin := false
+## The maul lands a beat after you swing it.
+const MAUL_DELAY := 0.19
+var _smash_timer := 0.0
+var _smash := {}
 var combo_step := 0
 ## Combat branch: the current weapon, and upgrades taken (id -> times taken).
 var weapon := "rusty"
@@ -240,6 +250,10 @@ func _physics_process(delta: float) -> void:
 	dodge_cd = maxf(dodge_cd - delta, 0.0)
 	invuln = maxf(invuln - delta, 0.0)
 	swing_time = maxf(swing_time - delta, 0.0)
+	if _smash_timer > 0.0:
+		_smash_timer -= delta
+		if _smash_timer <= 0.0:
+			_land_smash()
 	combo_timer = maxf(combo_timer - delta, 0.0)
 	if combo_timer <= 0.0:
 		combo_step = 0
@@ -435,8 +449,8 @@ func _update_sprite(delta: float) -> void:
 	var action := ""
 	var phase := 0.0
 	if swing_time > 0.0:
-		action = "kick" if swing_kind == "shove" else "strike"
-		phase = 1.0 - swing_time / SWING_FX_TIME
+		action = swing_anim if swing_anim != "" else ("kick" if swing_kind == "shove" else "strike")
+		phase = 1.0 - swing_time / swing_dur
 	sprite.animate(aim, moving, crouching, action, phase, delta)
 	var a := 1.0
 	if invuln > 0.0 and int(invuln * 20.0) % 2 == 0:
@@ -497,7 +511,9 @@ func collect(kind: String, amount: int) -> bool:
 	Fx.popup(self, global_position + Vector2(0, -24), "+%d %s" % [amount, kind + ("s" if amount > 1 else "")], Color(1.0, 0.95, 0.7))
 	return true
 
-func _in_arc(e: Node2D, reach: float, arc_degrees: float) -> bool:
+func _in_arc(e: Node2D, reach: float, arc_degrees: float, dir: Vector2 = Vector2.ZERO) -> bool:
+	if dir == Vector2.ZERO:
+		dir = aim
 	var to := e.global_position - global_position
 	var d := to.length()
 	var r: float = e.radius if "radius" in e else TARGET_RADIUS
@@ -505,12 +521,15 @@ func _in_arc(e: Node2D, reach: float, arc_degrees: float) -> bool:
 		return false
 	if d < RADIUS + r + 6.0:
 		return true
-	return absf(aim.angle_to(to)) <= deg_to_rad(arc_degrees) * 0.5
+	return absf(dir.angle_to(to)) <= deg_to_rad(arc_degrees) * 0.5
 
-func _swing(kind: String) -> void:
+func _swing(kind: String, dur: float = SWING_FX_TIME, anim: String = "") -> void:
 	swing_kind = kind
 	swing_dir = aim
-	swing_time = SWING_FX_TIME
+	swing_time = dur
+	swing_dur = dur
+	swing_anim = anim
+	swing_spin = false
 
 func _fire_bolt() -> void:
 	if bolts <= 0:
@@ -540,7 +559,9 @@ func start_dodge(dir: Vector2) -> void:
 			break
 
 func _shove() -> void:
-	_swing("shove")
+	_swing("shove", 0.22, "kick")
+	# A scuff of dust where the planted foot pushes off.
+	Fx.ring(self, global_position + aim * 10.0 + Vector2(0, 6), 14.0, Color(0.7, 0.62, 0.5, 0.5))
 	var hit := false
 	var force := kick_force * (1.6 if crit_ready else 1.0)
 	for e in get_tree().get_nodes_in_group("pushable"):
@@ -560,7 +581,18 @@ func _slash() -> void:
 	var hits: int = w.dmg.size() if brawler_kit else 1
 	var step := combo_step % hits if brawler_kit else 0
 	primary_cd = w.cd[step] if brawler_kit else SLASH_COOLDOWN
-	_swing("slash")
+	var finisher_spin := brawler_kit and weapon == "sword" and step == hits - 1 and hits >= 3
+	if brawler_kit and weapon == "maul":
+		_swing("slash", 0.38, "smash")
+	elif brawler_kit and weapon == "pike":
+		_swing("slash", 0.2, "thrust")
+		hurt_velocity += aim * 170.0          # step into the thrust
+	elif finisher_spin:
+		_swing("slash", 0.3, "slash")
+		swing_spin = true
+	else:
+		_swing("slash", 0.17, "slash")
+		swing_side = -1.0 if step % 2 == 1 else 1.0
 	var dmg: int = w.dmg[step] if brawler_kit else SLASH_DAMAGE
 	var knock: float = w.knock[step] if brawler_kit else SLASH_KNOCK
 	_swing_arc = w.arc[step] if brawler_kit else SLASH_ARC
@@ -568,31 +600,54 @@ func _slash() -> void:
 	if crit_ready:
 		dmg *= 2
 		knock *= 1.5
+	if brawler_kit:
+		combo_step = (step + 1) % hits
+		combo_timer = COMBO_WINDOW
+	if brawler_kit and weapon == "maul":
+		# Raise it, bring it down: the blow lands a beat later, where you aimed when you swung.
+		_smash = {"dmg": dmg, "knock": knock, "finisher": true}
+		_smash_timer = MAUL_DELAY
+		return
+	_resolve_blow(dmg, knock, brawler_kit and step == hits - 1 and hits >= 3)
+
+## The maul comes down: shockwave, dust, then the hit itself.
+func _land_smash() -> void:
+	if is_dead:
+		return
+	var at := global_position + swing_dir * (_swing_reach * 0.6)
+	Fx.ring(self, at, _swing_reach * 0.9, Color(0.9, 0.85, 0.7, 0.7))
+	Fx.ring(self, at, 26.0, Color(0.6, 0.55, 0.45, 0.8))
+	add_shake(5.0)
+	_resolve_blow(_smash.dmg, _smash.knock, true)
+
+func _resolve_blow(dmg: int, knock: float, finisher: bool) -> void:
+	var w: Dictionary = WEAPONS.get(weapon, WEAPONS["rusty"]) if brawler_kit else {}
+	var dir := swing_dir
 	var hit := false
 	var parried := false
 	var blocked := false
 	for e in get_tree().get_nodes_in_group("pushable"):
 		if e.is_dying():
 			continue
-		if _in_arc(e, _swing_reach, _swing_arc):
+		if _in_arc(e, _swing_reach, _swing_arc, dir):
 			# Parry: a slash in the last moment of a guard's wind-up (or into his lunge) staggers him.
 			if brawler_kit and e.has_method("can_be_parried") and e.can_be_parried():
-				e.parry(aim, upgrades.has("riposte"))
+				e.parry(dir, upgrades.has("riposte"))
 				parried = true
 				continue
 			# A shield stops blows from the front, unless you're swinging something heavy enough.
 			if e.has_method("blocks") and e.blocks(global_position):
 				if brawler_kit and w.get("breaks_shields", false):
-					e.break_guard(aim)
+					e.break_guard(dir)
 				else:
 					blocked = true
 					continue
 			e.take_damage(dmg, "blade")
-			e.apply_knockback(aim * knock, 0.0)
+			e.apply_knockback(dir * knock, 0.0)
 			hit = true
 	if blocked:
 		Fx.popup(self, global_position + Vector2(0, -44), "BLOCKED", Color(0.8, 0.8, 0.85))
-		hurt_velocity = -aim * 220.0
+		hurt_velocity = -dir * 220.0
 		combo_step = 0
 		add_shake(3.0)
 		Fx.hitstop(self, 0.05, 0.05)
@@ -603,12 +658,8 @@ func _slash() -> void:
 		add_shake(5.0)
 	if hit:
 		crit_ready = false
-		var finisher := (brawler_kit and step == hits - 1 and hits >= 3) or weapon == "maul"
 		add_shake(6.0 if finisher else 2.0)
 		Fx.hitstop(self, 0.09 if finisher else 0.04, 0.05)
-	if brawler_kit:
-		combo_step = (step + 1) % hits
-		combo_timer = COMBO_WINDOW
 
 ## Combat branch: apply an upgrade chosen between waves.
 func apply_upgrade(id: String) -> void:
@@ -713,15 +764,75 @@ func _draw_overlay() -> void:
 	var o := overlay
 	var hand := Vector2(0, -9)   # Weapons are held at chest height.
 	var alpha := 1.0
-	if swing_time > 0.0 and (swing_kind == "shove" or swing_kind == "slash"):
-		var k := swing_time / SWING_FX_TIME
-		var is_shove := swing_kind == "shove"
-		var reach := SHOVE_RANGE if is_shove else _swing_reach
-		var arc := deg_to_rad(SHOVE_ARC if is_shove else _swing_arc)
-		var c := Color(0.8, 0.9, 1.0, 0.5 * k) if is_shove else Color(1.0, 1.0, 1.0, 0.8 * k)
+	# Where the weapon points right now, and how far it's pushed out (the pike's lunge).
+	var wd := aim
+	var ext := 0.0
+	if swing_time > 0.0 and swing_kind == "shove":
+		var k := swing_time / swing_dur
 		var a := swing_dir.angle()
+		var arc := deg_to_rad(SHOVE_ARC)
 		for i in 3:
-			o.draw_arc(Vector2.ZERO, reach * (0.55 + 0.2 * i), a - arc * 0.5, a + arc * 0.5, 18, c, 3.0 if is_shove else 2.0)
+			o.draw_arc(Vector2.ZERO, SHOVE_RANGE * (0.55 + 0.2 * i), a - arc * 0.5, a + arc * 0.5, 18, Color(0.8, 0.9, 1.0, 0.5 * k), 3.0)
+		# Speed lines along the kick.
+		for i in 3:
+			var off := swing_dir.orthogonal() * (i - 1) * 6.0
+			o.draw_line(swing_dir * 10.0 + off, swing_dir * (SHOVE_RANGE * (0.5 + 0.5 * (1.0 - k))) + off, Color(1, 1, 1, 0.35 * k), 2.0)
+	elif swing_time > 0.0 and swing_kind == "slash":
+		var t := 1.0 - swing_time / swing_dur
+		var a0 := swing_dir.angle()
+		var reach := _swing_reach
+		match swing_anim:
+			"thrust":
+				# Draw back, drive it out, hold, pull back.
+				if t < 0.2:
+					ext = -8.0 * t / 0.2
+				elif t < 0.4:
+					ext = lerpf(-8.0, 30.0, (t - 0.2) / 0.2)
+				elif t < 0.7:
+					ext = 30.0
+				else:
+					ext = lerpf(30.0, 0.0, (t - 0.7) / 0.3)
+				wd = swing_dir
+				if t >= 0.2:
+					var fade := 1.0 - t
+					var tip := hand + wd * (RADIUS + 38.0 + ext)
+					for i in 3:
+						var off := wd.orthogonal() * (i - 1) * 3.0
+						o.draw_line(tip - wd * (50.0 + i * 10.0) + off, tip + off, Color(0.85, 0.9, 1.0, 0.45 * fade), 1.5)
+			"smash":
+				# Up and behind, over the head, then down hard in front.
+				var ang: float
+				if t < 0.5:
+					var u := t / 0.5
+					ang = lerpf(-2.7, 0.0, u * u)
+				else:
+					ang = 0.0
+				wd = swing_dir.rotated(ang)
+				ext = (-6.0 if t < 0.5 else 4.0)
+				if t >= 0.5:
+					var fade := 1.0 - (t - 0.5) / 0.5
+					o.draw_arc(swing_dir * reach * 0.6, reach * (0.3 + 0.5 * (1.0 - fade)), 0.0, TAU, 24, Color(0.9, 0.85, 0.7, 0.5 * fade), 3.0)
+				elif t > 0.3:
+					_draw_trail(o, hand, a0 - 1.2, a0 + ang, reach * 0.4, reach * 0.85, 0.35)
+			_:
+				# Slash: wind back, sweep across, follow through. Alternate sides through the combo;
+				# the sword's finisher is a full spin.
+				var u: float = clampf((t - 0.12) / 0.55, 0.0, 1.0)
+				u = 1.0 - (1.0 - u) * (1.0 - u)
+				var start: float
+				var end_: float
+				if swing_spin:
+					start = 0.6
+					end_ = 0.6 - TAU
+				else:
+					var half := deg_to_rad(_swing_arc) * 0.5 + 0.3
+					start = swing_side * half
+					end_ = -swing_side * half
+				var cur := lerpf(start, end_, u)
+				wd = swing_dir.rotated(cur)
+				var fade := 1.0 - maxf(t - 0.6, 0.0) / 0.4
+				if u > 0.0:
+					_draw_trail(o, hand, a0 + start, a0 + cur, reach * 0.4, reach, 0.6 * fade)
 	if loadout == Loadout.CROSSBOW:
 		var base := hand + aim * 4.0
 		var tip := hand + aim * (RADIUS + 10.0)
@@ -733,17 +844,34 @@ func _draw_overlay() -> void:
 		elif bolts > 0:
 			o.draw_line(hand + aim * (RADIUS + 12.0), hand + aim * 160.0, Color(1.0, 0.9, 0.6, 0.12), 1.0)
 	elif brawler_kit and weapon == "maul":
-		o.draw_line(hand + aim * 2.0, hand + aim * (RADIUS + 12.0), Color(0.45, 0.32, 0.2, alpha), 3.0)
-		var head := hand + aim * (RADIUS + 12.0)
-		o.draw_line(head - aim.orthogonal() * 6.0, head + aim.orthogonal() * 6.0, Color(0.5, 0.52, 0.58, alpha), 6.0)
+		o.draw_line(hand + wd * 2.0, hand + wd * (RADIUS + 12.0 + ext), Color(0.45, 0.32, 0.2, alpha), 3.0)
+		var head := hand + wd * (RADIUS + 12.0 + ext)
+		o.draw_line(head - wd.orthogonal() * 6.0, head + wd.orthogonal() * 6.0, Color(0.5, 0.52, 0.58, alpha), 6.0)
 	elif brawler_kit and weapon == "pike":
-		o.draw_line(hand - aim * 8.0, hand + aim * (RADIUS + 30.0), Color(0.45, 0.32, 0.2, alpha), 2.0)
-		o.draw_line(hand + aim * (RADIUS + 30.0), hand + aim * (RADIUS + 38.0), Color(0.82, 0.84, 0.9, alpha), 3.0)
+		o.draw_line(hand + wd * (ext - 8.0), hand + wd * (RADIUS + 30.0 + ext), Color(0.45, 0.32, 0.2, alpha), 2.0)
+		o.draw_line(hand + wd * (RADIUS + 30.0 + ext), hand + wd * (RADIUS + 38.0 + ext), Color(0.82, 0.84, 0.9, alpha), 3.0)
 	else:
 		var blade := Color(0.6, 0.5, 0.4, alpha) if brawler_kit and weapon == "rusty" else Color(0.8, 0.82, 0.86, alpha)
-		o.draw_line(hand + aim * 6.0, hand + aim * (RADIUS + (10.0 if weapon == "rusty" else 13.0)), blade, 3.0)
+		o.draw_line(hand + wd * 6.0, hand + wd * (RADIUS + (10.0 if weapon == "rusty" else 13.0)), blade, 3.0)
 		if rocks > 0:
 			var target_local := _rock_target() - global_position
 			var rc := Color(0.85, 0.85, 0.85, 0.35 if charges > 0 else 0.12)
 			o.draw_arc(target_local, 10.0, 0.0, TAU, 16, rc, 1.5)
 			o.draw_dashed_line(aim * (RADIUS + 6.0), target_local, Color(1, 1, 1, 0.08), 1.0, 6.0)
+
+## A fading crescent from angle a_from to a_to: the path a blade just cut.
+func _draw_trail(o: CanvasItem, c0: Vector2, a_from: float, a_to: float, r_in: float, r_out: float, strength: float) -> void:
+	var n := maxi(int(absf(a_to - a_from) / 0.08), 1)
+	for i in n:
+		var t0 := float(i) / n
+		var t1 := float(i + 1) / n
+		var b0 := lerpf(a_from, a_to, t0)
+		var b1 := lerpf(a_from, a_to, t1)
+		# Brightest at the leading edge, thinner and fainter at the tail.
+		var inner := lerpf(r_out - 4.0, r_in, t1)
+		# The outer (blade tip) edge is bright, the inner edge fades out.
+		var tip0 := Color(1.0, 0.97, 0.9, strength * t0 * t0)
+		var tip1 := Color(1.0, 0.97, 0.9, strength * t1 * t1)
+		var pts := PackedVector2Array([c0 + Vector2.from_angle(b0) * r_out, c0 + Vector2.from_angle(b1) * r_out,
+				c0 + Vector2.from_angle(b1) * inner, c0 + Vector2.from_angle(b0) * lerpf(r_out - 4.0, r_in, t0)])
+		o.draw_primitive(pts, PackedColorArray([tip0, tip1, Color(tip1, tip1.a * 0.15), Color(tip0, tip0.a * 0.15)]), PackedVector2Array())

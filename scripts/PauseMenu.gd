@@ -1,0 +1,93 @@
+extends CanvasLayer
+## Esc pauses: Resume, Restart room, Quit, and the controls. R restarts the room
+## at any time, paused or not (this node keeps running while the game is paused).
+
+var main: Node
+var open := false
+var _panel: Control
+var _resume_button: Button
+
+func _ready() -> void:
+	layer = 60
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_panel = Control.new()
+	_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_panel.visible = false
+	add_child(_panel)
+	var bg := ColorRect.new()
+	bg.color = Color(0.03, 0.03, 0.05, 0.8)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_panel.add_child(bg)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_panel.add_child(center)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 12)
+	center.add_child(column)
+	column.add_child(_label("PAUSED", 32, Color(0.95, 0.92, 0.85)))
+	_resume_button = _button(column, "Resume   (Esc)", resume)
+	_button(column, "Restart room   (R)", restart)
+	if main != null and main.mode != "combat":
+		_button(column, "Change loadout", change_loadout)
+	_button(column, "Quit to desktop", quit)
+	var controls := _label("\n".join([
+		"WASD move   |   Mouse aim",
+		"LMB attack (combo)   |   RMB kick",
+		"Space dodge   |   C / Ctrl crouch",
+		"Attack into a guard's wind-up to PARRY",
+		"Kick guards into pits, water and each other",
+		"G try on gear (sandbox)",
+	]), 14, Color(0.68, 0.66, 0.6))
+	column.add_child(controls)
+
+func _label(text: String, size: int, color: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	return l
+
+func _button(parent: Control, text: String, action: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(280, 40)
+	b.add_theme_font_size_override("font_size", 17)
+	b.pressed.connect(action)
+	parent.add_child(b)
+	return b
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("restart"):
+		get_viewport().set_input_as_handled()
+		restart()
+	elif event.is_action_pressed("menu"):
+		get_viewport().set_input_as_handled()
+		if open:
+			resume()
+		elif not get_tree().paused:   # Don't pause over the upgrade draft or loadout select.
+			pause()
+
+func pause() -> void:
+	open = true
+	_panel.visible = true
+	get_tree().paused = true
+	_resume_button.grab_focus.call_deferred()
+
+func resume() -> void:
+	open = false
+	_panel.visible = false
+	get_tree().paused = false
+
+func restart() -> void:
+	open = false
+	get_tree().paused = false
+	Engine.time_scale = 1.0
+	get_tree().reload_current_scene()
+
+func change_loadout() -> void:
+	main.get_script().chosen_loadout = -1
+	restart()
+
+func quit() -> void:
+	get_tree().quit()

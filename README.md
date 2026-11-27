@@ -15,6 +15,12 @@
 >   - **Shieldbearers:** block slashes from the front, so you need to kick the shield aside, get round them, or bring a maul.
 >   - **Also:** hounds and the Gaoler. From wave 6, hits do 2 damage.
 > - **Your tools:** slash (LMB, a combo with your weapon), kick (RMB), **parry** (slash in the last moment of a wind-up), and **perfect dodge** (dodge an attack about to land: time slows and your next hit counts double).
+> - **Every weapon moves differently:**
+>   - **Blades:** sweep with a crescent trail, alternating sides through the combo; the sword's finisher is a full spin.
+>   - **Pike:** a thrust that steps you forward.
+>   - **Maul:** goes up overhead and lands **a beat later**, with a shockwave.
+>   - **Kick:** a four-frame kick with a dust puff.
+> - **Esc pauses** (resume, restart, quit, controls). **R restarts the room** any time, even while paused.
 > - **Score:** pit and water kills ×3, crushes ×2, **friendly fire** ×2, and quick kills chain. Some hunters drop food.
 > - The original stealth sandbox is still here: set `mode` to `sandbox` on the Main node.
 >
@@ -31,7 +37,7 @@ A gray-box test area for physics combat, before building real floors, keys and p
 - **The Dark Hall** (south-east): unlit, with barricades and crates for stealth, an unlit brazier, guards and a hound.
 - **The Channel** (south): a long deep-water channel with a second Gaoler and a guard patrolling beside it.
 
-- **Weapon select:** pick a loadout at the start. It's locked in for the run; R resets the room with the same loadout, and Esc goes back to the select screen.
+- **Weapon select:** pick a loadout at the start. It's locked in for the run; R resets the room with the same loadout, and "Change loadout" in the Esc pause menu goes back to the select screen.
 - **Two loadouts:**
   - **Crossbow + Kick**: a lethal bolt at range, plus a short-range kick that doesn't kill but sends guards (and crates) sliding.
   - **Blade + Stun Rock**: a lethal slash up close, plus a thrown rock that stuns, knocks back and makes noise.
@@ -72,7 +78,7 @@ A gray-box test area for physics combat, before building real floors, keys and p
 | Secondary (kick / rock) | Right mouse or E |
 | Dodge (brief invulnerability, 1s cooldown) | Space or Shift |
 | Crouch | Hold C or Ctrl |
-| Back to weapon select | Esc |
+| Pause menu (resume, restart, change loadout in the sandbox, quit) | Esc |
 | Cycle whole gear sets (testing) | G |
 | Reset room | R |
 

@@ -919,7 +919,10 @@ func _run() -> void:
 	p.aim = Vector2.RIGHT
 	sb_hp = sb.health
 	p.primary_cd = 0.0
+	sb.set_physics_process(false)   # Hold him still: a guard who starts a wind-up gets parried instead.
 	p.use_primary()
+	_check("the maul lands a beat later, not on the click", sb.health == sb_hp, sb.health)
+	await _step(20)
 	_check("a maul smashes through the shield", sb.health < sb_hp and not sb.guard_up, [sb.health, sb.guard_up])
 
 	# D1. Upgrades: weapons and stats change the player.
@@ -955,6 +958,35 @@ func _run() -> void:
 			n._pick(0)
 	await _step(3)
 	_check("picking an upgrade resumes the fight", not paused and not scene.drafting, paused)
+
+	# P1. Esc pauses the game (not over the draft); the menu resumes it.
+	var pm: Node = null
+	for n in scene.get_children():
+		if n.has_method("resume") and n.has_method("restart"):
+			pm = n
+	_check("the pause menu is in the scene", pm != null)
+	var esc := InputEventAction.new(); esc.action = "menu"; esc.pressed = true
+	pm._unhandled_input(esc)
+	_check("Esc pauses", paused and pm.open, [paused, pm.open])
+	pm._unhandled_input(esc)
+	_check("Esc again resumes", not paused and not pm.open, [paused, pm.open])
+	scene.drafting = true; paused = true
+	pm._unhandled_input(esc)
+	_check("Esc doesn't open the menu over the upgrade draft", not pm.open)
+	paused = false; scene.drafting = false
+
+	# A1. Each weapon plays its own attack animation.
+	var anims := {}
+	for wpn in ["rusty", "sword", "pike", "maul"]:
+		p.weapon = wpn; p.combo_step = 0; p.primary_cd = 0.0
+		p.use_primary()
+		anims[wpn] = p.swing_anim
+		await _step(30)
+	p.charges = 1
+	p.use_secondary()
+	anims["kick"] = p.swing_anim
+	_check("blade slashes, pike thrusts, maul smashes, boot kicks",
+		anims == {"rusty": "slash", "sword": "slash", "pike": "thrust", "maul": "smash", "kick": "kick"}, anims)
 	MainScript.mode_override = "sandbox"
 
 	print("FAILURES: %d" % fails)
