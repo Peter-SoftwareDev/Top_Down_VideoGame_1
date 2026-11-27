@@ -72,11 +72,13 @@ const SLASH_ARC := 120.0
 const SLASH_DAMAGE := 1
 const SLASH_KNOCK := 140.0
 const SLASH_COOLDOWN := 0.3
-# Combat branch: a three-hit sword combo. The third hit is a heavy finisher.
-const COMBO_DAMAGE := [1, 1, 2]
-const COMBO_KNOCK := [120.0, 120.0, 560.0]
-const COMBO_ARC := [110.0, 110.0, 150.0]
-const COMBO_COOLDOWN := [0.2, 0.2, 0.45]
+# Combat branch: weapons. Each is a combo: one entry per hit (damage, knockback, arc, cooldown).
+const WEAPONS := {
+	"rusty": {"name": "Rusty blade", "dmg": [1, 1], "knock": [110.0, 170.0], "arc": [100.0, 100.0], "cd": [0.3, 0.42], "reach": 52.0},
+	"sword": {"name": "Gaolwarden's sword", "dmg": [1, 1, 2], "knock": [120.0, 120.0, 560.0], "arc": [110.0, 110.0, 150.0], "cd": [0.2, 0.2, 0.45], "reach": 58.0},
+	"maul": {"name": "Iron maul", "dmg": [2], "knock": [700.0], "arc": [140.0], "cd": [0.62], "reach": 62.0, "breaks_shields": true},
+	"pike": {"name": "Pike", "dmg": [1, 1], "knock": [300.0, 300.0], "arc": [36.0, 36.0], "cd": [0.32, 0.32], "reach": 98.0},
+}
 const COMBO_WINDOW := 0.55          # Swing again within this to continue the combo.
 const PERFECT_DODGE_REACH := 80.0   # Dodge this close to an attack about to land: perfect dodge.
 ## Combat branch: the blade loadout kicks instead of throwing rocks.
@@ -105,6 +107,14 @@ var last_safe := Vector2.ZERO
 var swing_time := 0.0
 var swing_kind := ""
 var combo_step := 0
+## Combat branch: the current weapon, and upgrades taken (id -> times taken).
+var weapon := "rusty"
+var upgrades := {}
+var kick_force := SHOVE_FORCE
+var bonus_armor := 0
+var dodge_cooldown := DODGE_COOLDOWN
+var _swing_reach := SLASH_RANGE
+var _swing_arc := SLASH_ARC
 var combo_timer := 0.0
 var crit_ready := false
 var swing_dir := Vector2.RIGHT
@@ -192,7 +202,7 @@ func _ready() -> void:
 
 func loadout_name() -> String:
 	if brawler_kit and loadout == Loadout.BLADE:
-		return "Blade combo + Kick"
+		return WEAPONS.get(weapon, WEAPONS["rusty"]).name + " + Kick"
 	return "Crossbow + Kick" if loadout == Loadout.CROSSBOW else "Blade + Stun Rock"
 
 func primary_name() -> String:
@@ -215,7 +225,7 @@ func secondary_ready() -> float:
 	return 1.0 - clampf(charge_cd / _secondary_cooldown(), 0.0, 1.0)
 
 func dodge_ready() -> float:
-	return 1.0 - clampf(dodge_cd / (DODGE_COOLDOWN + DODGE_TIME), 0.0, 1.0)
+	return 1.0 - clampf(dodge_cd / (dodge_cooldown + DODGE_TIME), 0.0, 1.0)
 
 # --- Main loop -------------------------------------------------------------------
 
@@ -362,6 +372,7 @@ func _recalc_gear() -> void:
 		clank += stats.get("clank", 0.0)
 		notice_mult *= stats.get("notice_mult", 1.0)
 		armor_max += stats.get("armor", 0)
+	armor_max += bonus_armor
 	armor = mini(armor, armor_max)
 
 ## 1.0 = full Gaolwarden disguise (helm and tabard), 0.5 = half of it, 0 = none.
@@ -519,7 +530,7 @@ func _fire_bolt() -> void:
 func start_dodge(dir: Vector2) -> void:
 	dodge_dir = dir
 	dodge_time = DODGE_TIME
-	dodge_cd = DODGE_COOLDOWN + DODGE_TIME
+	dodge_cd = dodge_cooldown + DODGE_TIME
 	# Perfect dodge: slipping an attack that's about to land slows time and readies a critical hit.
 	for e in get_tree().get_nodes_in_group("enemy"):
 		if e.has_method("attack_imminent") and e.attack_imminent() and global_position.distance_to(e.global_position) <= PERFECT_DODGE_REACH:
@@ -531,7 +542,7 @@ func start_dodge(dir: Vector2) -> void:
 func _shove() -> void:
 	_swing("shove")
 	var hit := false
-	var force := SHOVE_FORCE * (1.6 if crit_ready else 1.0)
+	var force := kick_force * (1.6 if crit_ready else 1.0)
 	for e in get_tree().get_nodes_in_group("pushable"):
 		if e.is_dying():
 			continue
@@ -545,41 +556,83 @@ func _shove() -> void:
 		Fx.hitstop(self, 0.06, 0.05)
 
 func _slash() -> void:
-	var step := combo_step if brawler_kit else 0
-	primary_cd = COMBO_COOLDOWN[step] if brawler_kit else SLASH_COOLDOWN
+	var w: Dictionary = WEAPONS.get(weapon, WEAPONS["rusty"]) if brawler_kit else {}
+	var hits: int = w.dmg.size() if brawler_kit else 1
+	var step := combo_step % hits if brawler_kit else 0
+	primary_cd = w.cd[step] if brawler_kit else SLASH_COOLDOWN
 	_swing("slash")
-	var dmg: int = COMBO_DAMAGE[step] if brawler_kit else SLASH_DAMAGE
-	var knock: float = COMBO_KNOCK[step] if brawler_kit else SLASH_KNOCK
-	var arc: float = COMBO_ARC[step] if brawler_kit else SLASH_ARC
+	var dmg: int = w.dmg[step] if brawler_kit else SLASH_DAMAGE
+	var knock: float = w.knock[step] if brawler_kit else SLASH_KNOCK
+	_swing_arc = w.arc[step] if brawler_kit else SLASH_ARC
+	_swing_reach = w.reach if brawler_kit else SLASH_RANGE
 	if crit_ready:
 		dmg *= 2
 		knock *= 1.5
 	var hit := false
 	var parried := false
+	var blocked := false
 	for e in get_tree().get_nodes_in_group("pushable"):
 		if e.is_dying():
 			continue
-		if _in_arc(e, SLASH_RANGE, arc):
+		if _in_arc(e, _swing_reach, _swing_arc):
 			# Parry: a slash in the last moment of a guard's wind-up (or into his lunge) staggers him.
 			if brawler_kit and e.has_method("can_be_parried") and e.can_be_parried():
-				e.parry(aim)
+				e.parry(aim, upgrades.has("riposte"))
 				parried = true
 				continue
+			# A shield stops blows from the front, unless you're swinging something heavy enough.
+			if e.has_method("blocks") and e.blocks(global_position):
+				if brawler_kit and w.get("breaks_shields", false):
+					e.break_guard(aim)
+				else:
+					blocked = true
+					continue
 			e.take_damage(dmg, "blade")
 			e.apply_knockback(aim * knock, 0.0)
 			hit = true
+	if blocked:
+		Fx.popup(self, global_position + Vector2(0, -44), "BLOCKED", Color(0.8, 0.8, 0.85))
+		hurt_velocity = -aim * 220.0
+		combo_step = 0
+		add_shake(3.0)
+		Fx.hitstop(self, 0.05, 0.05)
+		return
 	if parried:
 		Fx.popup(self, global_position + Vector2(0, -44), "PARRY", Color(1.0, 0.95, 0.6))
 		Fx.hitstop(self, 0.12, 0.05)
 		add_shake(5.0)
 	if hit:
 		crit_ready = false
-		var finisher := brawler_kit and step == 2
+		var finisher := (brawler_kit and step == hits - 1 and hits >= 3) or weapon == "maul"
 		add_shake(6.0 if finisher else 2.0)
 		Fx.hitstop(self, 0.09 if finisher else 0.04, 0.05)
 	if brawler_kit:
-		combo_step = (step + 1) % 3
+		combo_step = (step + 1) % hits
 		combo_timer = COMBO_WINDOW
+
+## Combat branch: apply an upgrade chosen between waves.
+func apply_upgrade(id: String) -> void:
+	upgrades[id] = upgrades.get(id, 0) + 1
+	match id:
+		"sword", "maul", "pike":
+			weapon = id
+			combo_step = 0
+		"boots":
+			kick_force *= 1.4
+			secondary_max_charges += 1
+			charges = secondary_max_charges
+		"collar":
+			bonus_armor += 1
+			_recalc_gear()
+			armor = armor_max
+		"hearty":
+			max_health += 1
+			health = mini(health + 2, max_health)
+		"step":
+			dodge_cooldown *= 0.6
+		"mend":
+			health = max_health
+	health_changed.emit(health, max_health)
 
 func _rock_target() -> Vector2:
 	var to := (get_global_mouse_position() - global_position) if mouse_aim else aim * ROCK_RANGE
@@ -663,8 +716,8 @@ func _draw_overlay() -> void:
 	if swing_time > 0.0 and (swing_kind == "shove" or swing_kind == "slash"):
 		var k := swing_time / SWING_FX_TIME
 		var is_shove := swing_kind == "shove"
-		var reach := SHOVE_RANGE if is_shove else SLASH_RANGE
-		var arc := deg_to_rad(SHOVE_ARC if is_shove else SLASH_ARC)
+		var reach := SHOVE_RANGE if is_shove else _swing_reach
+		var arc := deg_to_rad(SHOVE_ARC if is_shove else _swing_arc)
 		var c := Color(0.8, 0.9, 1.0, 0.5 * k) if is_shove else Color(1.0, 1.0, 1.0, 0.8 * k)
 		var a := swing_dir.angle()
 		for i in 3:
@@ -679,8 +732,16 @@ func _draw_overlay() -> void:
 			o.draw_arc(Vector2.ZERO, RADIUS + 5.0, -PI * 0.5, -PI * 0.5 + TAU * primary_ready(), 24, Color(1, 1, 1, 0.5), 2.0)
 		elif bolts > 0:
 			o.draw_line(hand + aim * (RADIUS + 12.0), hand + aim * 160.0, Color(1.0, 0.9, 0.6, 0.12), 1.0)
+	elif brawler_kit and weapon == "maul":
+		o.draw_line(hand + aim * 2.0, hand + aim * (RADIUS + 12.0), Color(0.45, 0.32, 0.2, alpha), 3.0)
+		var head := hand + aim * (RADIUS + 12.0)
+		o.draw_line(head - aim.orthogonal() * 6.0, head + aim.orthogonal() * 6.0, Color(0.5, 0.52, 0.58, alpha), 6.0)
+	elif brawler_kit and weapon == "pike":
+		o.draw_line(hand - aim * 8.0, hand + aim * (RADIUS + 30.0), Color(0.45, 0.32, 0.2, alpha), 2.0)
+		o.draw_line(hand + aim * (RADIUS + 30.0), hand + aim * (RADIUS + 38.0), Color(0.82, 0.84, 0.9, alpha), 3.0)
 	else:
-		o.draw_line(hand + aim * 6.0, hand + aim * (RADIUS + 12.0), Color(0.8, 0.82, 0.86, alpha), 3.0)
+		var blade := Color(0.6, 0.5, 0.4, alpha) if brawler_kit and weapon == "rusty" else Color(0.8, 0.82, 0.86, alpha)
+		o.draw_line(hand + aim * 6.0, hand + aim * (RADIUS + (10.0 if weapon == "rusty" else 13.0)), blade, 3.0)
 		if rocks > 0:
 			var target_local := _rock_target() - global_position
 			var rc := Color(0.85, 0.85, 0.85, 0.35 if charges > 0 else 0.12)

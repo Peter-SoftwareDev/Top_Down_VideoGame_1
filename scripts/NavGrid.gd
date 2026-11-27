@@ -1,0 +1,70 @@
+extends Node
+## Pathfinding for enemies: a grid over the room marking which cells a body can stand in.
+##
+## Walls, barricades and pit/water rims are solid, padded by a body's radius so paths keep
+## clear of corners. Enemies ask for a path only when a straight line to their target is
+## blocked. The grid is rebuilt when the room changes shape (a pit crumbling).
+
+const L = preload("res://scripts/Layers.gd")
+const CELL := 16.0
+const PAD := 15.0
+const BLOCKING := L.WORLD | L.LOW_WALL | L.HAZARD_EDGE
+
+## The area to cover, in world coordinates.
+@export var bounds := Rect2(0, 0, 2200, 1400)
+
+var astar := AStarGrid2D.new()
+var ready_to_use := false
+
+func _ready() -> void:
+	add_to_group("nav")
+	# Wait for walls and hazards to register their collision shapes.
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	rebuild()
+
+func rebuild() -> void:
+	var w := int(ceil(bounds.size.x / CELL))
+	var h := int(ceil(bounds.size.y / CELL))
+	astar.region = Rect2i(0, 0, w, h)
+	astar.cell_size = Vector2(CELL, CELL)
+	astar.offset = bounds.position + Vector2(CELL, CELL) * 0.5
+	astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	astar.update()
+	var space := get_viewport().world_2d.direct_space_state
+	var q := PhysicsShapeQueryParameters2D.new()
+	var circle := CircleShape2D.new()
+	circle.radius = PAD
+	q.shape = circle
+	q.collision_mask = BLOCKING
+	q.collide_with_areas = false
+	for y in h:
+		for x in w:
+			q.transform = Transform2D(0.0, astar.offset + Vector2(x, y) * CELL)
+			if not space.intersect_shape(q, 1).is_empty():
+				astar.set_point_solid(Vector2i(x, y), true)
+	ready_to_use = true
+
+func _cell(p: Vector2) -> Vector2i:
+	var c := Vector2i(((p - bounds.position) / CELL).floor())
+	return c.clamp(Vector2i.ZERO, astar.region.size - Vector2i.ONE)
+
+## The nearest open cell to `c` (bodies can stand right next to a wall).
+func _open(c: Vector2i) -> Vector2i:
+	if not astar.is_point_solid(c):
+		return c
+	for r in range(1, 6):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				var n := (c + Vector2i(dx, dy)).clamp(Vector2i.ZERO, astar.region.size - Vector2i.ONE)
+				if not astar.is_point_solid(n):
+					return n
+	return c
+
+## A list of world points from `from` to `to`, walking round obstacles. Empty if none.
+func find_path(from: Vector2, to: Vector2) -> PackedVector2Array:
+	if not ready_to_use:
+		return PackedVector2Array()
+	var a := _open(_cell(from))
+	var b := _open(_cell(to))
+	return astar.get_point_path(a, b, true)

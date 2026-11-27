@@ -1,11 +1,21 @@
 # Top Down Dungeon
 
-> **Branch `combat-prototype`: "Pit Fights in the Drop".** An experiment that turns the sandbox into a physics brawler. Waves of hunters (guards, then hounds, then a Gaoler every third wave) pour into the main hall and always know where you are.
-> - **Sword combo** (LMB): three hits, the third a heavy finisher that sends guards flying.
-> - **Kick** (RMB): two charges.
-> - **Parry:** slash in the last moment of a guard's wind-up (or into his lunge) to stagger him.
-> - **Perfect dodge:** dodge an attack that's about to land; time slows and your next hit counts double.
-> - **Scoring:** pit and water kills ×3, crushes ×2, and kills within 3 seconds of each other chain for more. Some hunters drop food.
+> **Branch `combat-prototype`: "Pit Fights in the Drop".** An experiment that turns the sandbox into a physics brawler. Waves of hunters pour into the main hall and always know where you are.
+> - **You start weak:** a rusty two-hit blade, one kick charge, 4 health. **After every wave you choose 1 of 3 upgrades.** New weapons change how you fight:
+>   - **Gaolwarden's sword:** a three-hit combo with a heavy finisher.
+>   - **Iron maul:** slow, huge knockback, smashes through shields.
+>   - **Pike:** long reach in a narrow line.
+>   - **Other upgrades:** hobnailed boots, iron collar (armour), hearty, riposte, Feed the Drop (pit kills heal), quick step, field dressing.
+> - **Dangerous enemies:**
+>   - **Attack slots:** only the closest few hunters attack at once, while the rest **circle you** and close in. More may attack as the waves go on.
+>   - **Faster attacks:** quicker wind-ups, feints, and two-hit combos.
+>   - **Pathfinding:** enemies path around walls, pillars, barricades and pits.
+> - **Enemy variety:** each wave adds something new, then mixes everything:
+>   - **Crossbowmen:** keep their distance, aim with a visible line that locks just before the shot, and can shoot their own side.
+>   - **Shieldbearers:** block slashes from the front, so you need to kick the shield aside, get round them, or bring a maul.
+>   - **Also:** hounds and the Gaoler. From wave 6, hits do 2 damage.
+> - **Your tools:** slash (LMB, a combo with your weapon), kick (RMB), **parry** (slash in the last moment of a wind-up), and **perfect dodge** (dodge an attack about to land: time slows and your next hit counts double).
+> - **Score:** pit and water kills ×3, crushes ×2, **friendly fire** ×2, and quick kills chain. Some hunters drop food.
 > - The original stealth sandbox is still here: set `mode` to `sandbox` on the Main node.
 >
 > Run the automated checks: `godot --headless --path . -s tests/run_tests.gd`

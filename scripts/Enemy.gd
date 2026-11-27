@@ -89,6 +89,22 @@ var close_sense_through_walls := false   # Hounds smell you behind cover.
 var fooled_by_looks := true
 ## Combat mode: always knows where the player is, never needs to notice or shout.
 var hunting := false
+## Combat mode: only enemies holding an attack slot attack; the rest circle the player.
+var has_token := true
+## Ranged enemies keep their distance and don't need an attack slot.
+var ranged := false
+## Chance to follow a lunge with a quick second strike.
+var combo_chance := 0.0
+const ORBIT_RADIUS := 105.0
+var _orbit_angle := 0.0
+var _orbit_dir := 1.0
+# Pathfinding: follow a grid path when a straight line to the target is blocked.
+const PATH_REFRESH := 0.4
+const SEPARATION_RADIUS := 34.0
+var _path := PackedVector2Array()
+var _path_i := 0
+var _path_goal := Vector2.INF
+var _path_t := 0.0
 const PARRY_WINDOW := 0.22   # The last part of a wind-up that a slash can parry.
 const PARRY_STAGGER := 1.3
 var body_alarm_pending := false
@@ -323,7 +339,7 @@ func _physics_process(delta: float) -> void:
 			State.RECOVER:
 				velocity = velocity.move_toward(Vector2.ZERO, 2500.0 * delta)
 				if state_time >= recover_time:
-					_set_state(State.ALERT)
+					_after_recover()
 			State.STUNNED:
 				velocity = Vector2.ZERO
 				if state_time >= stun_duration:
@@ -393,6 +409,15 @@ func start_hunting() -> void:
 	hunting = true
 	wary = true
 	has_shouted = true
+	# Hunters are faster and meaner than patrolling guards.
+	windup_time *= 0.85
+	recover_time *= 0.7
+	chase_speed *= 1.2
+	lunge_speed *= 1.1
+	feint_chance = maxf(feint_chance, 0.25)
+	combo_chance = 0.35
+	_orbit_angle = randf() * TAU
+	_orbit_dir = 1.0 if randf() < 0.5 else -1.0
 	_wake_alert()
 
 ## Can a slash right now parry this enemy's attack?
@@ -401,9 +426,13 @@ func can_be_parried() -> bool:
 		return windup_duration - state_time <= PARRY_WINDOW
 	return state == State.LUNGE and not lunge_landed
 
-## Staggered by a parry: knocked back a little and left open.
-func parry(from_dir: Vector2) -> void:
-	_apply_push(from_dir * 180.0, PARRY_STAGGER)
+## Staggered by a parry: knocked back a little and left open. A riposte also hurts.
+func parry(from_dir: Vector2, riposte: bool = false) -> void:
+	if riposte:
+		take_damage(2, "blade", false)
+		if state == State.DYING:
+			return
+	_apply_push(from_dir * (420.0 if riposte else 180.0), PARRY_STAGGER)
 	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 6), "STAGGERED", Color(0.75, 0.8, 1.0))
 
 ## Is an attack about to land (used for perfect dodges)?
@@ -487,12 +516,59 @@ func _update_suspicion(delta: float) -> bool:
 
 # --- Behaviours ------------------------------------------------------------------
 
+## Is the way to `p` clear for a body this wide? (Three rays: centre and both shoulders.)
+func _clear_walk(p: Vector2) -> bool:
+	var space := get_world_2d().direct_space_state
+	var to := p - global_position
+	if to.length() < 1.0:
+		return true
+	var side := to.normalized().orthogonal() * (radius - 2.0)
+	for off in [Vector2.ZERO, side, -side]:
+		var q := PhysicsRayQueryParameters2D.create(global_position + off, p + off, L.WORLD | L.LOW_WALL | L.HAZARD_EDGE)
+		q.exclude = [get_rid()]
+		if not space.intersect_ray(q).is_empty():
+			return false
+	return true
+
+## Where to head next on the way to `target`: straight there if the way is clear,
+## otherwise the next point on a path round whatever is in the way.
+func _steer_point(target: Vector2, delta: float) -> Vector2:
+	if _clear_walk(target):
+		_path = PackedVector2Array()
+		return target
+	var nav := get_tree().get_first_node_in_group("nav")
+	if nav == null:
+		return target
+	_path_t -= delta
+	if _path.is_empty() or _path_t <= 0.0 or _path_goal.distance_to(target) > 24.0:
+		_path = nav.find_path(global_position, target)
+		_path_i = 0
+		_path_goal = target
+		_path_t = PATH_REFRESH
+	# Skip waypoints already reached, and any we can cut straight to.
+	while _path_i < _path.size() - 1 and (global_position.distance_to(_path[_path_i]) < 10.0 or _clear_walk(_path[_path_i + 1])):
+		_path_i += 1
+	return _path[_path_i] if _path_i < _path.size() else target
+
+## Keep a little space from other enemies so they don't stack into one blob.
+func _separation() -> Vector2:
+	var push := Vector2.ZERO
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if e == self or e.is_dying():
+			continue
+		var d: Vector2 = global_position - e.global_position
+		var l := d.length()
+		if l > 0.01 and l < SEPARATION_RADIUS:
+			push += d / l * (1.0 - l / SEPARATION_RADIUS)
+	return push
+
 func _move_toward(target: Vector2, speed: float, delta: float) -> void:
 	var to := target - global_position
 	if to.length() < 4.0:
 		velocity = Vector2.ZERO
 		return
-	var dir := to.normalized()
+	var dir := (_steer_point(target, delta) - global_position).normalized()
+	dir = (dir + _separation() * 0.8).normalized()
 	if detour_time > 0.0:
 		detour_time -= delta
 		dir = (dir + detour_dir * 1.5).normalized()
@@ -622,6 +698,9 @@ func _do_chase(delta: float) -> void:
 			velocity = Vector2.ZERO
 			_set_state(State.SHOUT)
 			return
+		if hunting and not ranged and not has_token and global_position.distance_to(player.global_position) > attack_range * 0.8:
+			_orbit(delta)
+			return
 		if _choose_attack():
 			return
 	else:
@@ -630,6 +709,23 @@ func _do_chase(delta: float) -> void:
 			_investigate(target_point)
 			return
 	_move_toward(target_point, chase_speed, delta)
+
+## Waiting for an attack slot: circle the player at a distance, closing in like a pack.
+func _orbit(delta: float) -> void:
+	_orbit_angle += _orbit_dir * 0.6 * delta
+	var spot := player.global_position + Vector2.RIGHT.rotated(_orbit_angle) * ORBIT_RADIUS
+	_move_toward(spot, chase_speed * 0.8, delta)
+	_face_dir((player.global_position - global_position).normalized(), delta, 8.0)
+
+## After an attack: sometimes straight into a quick second strike.
+func _after_recover() -> void:
+	if hunting and has_token and _player_alive() and randf() < combo_chance \
+			and global_position.distance_to(player.global_position) <= attack_range + 12.0:
+		velocity = Vector2.ZERO
+		windup_duration = windup_time * 0.6
+		_set_state(State.WINDUP)
+		return
+	_set_state(State.ALERT)
 
 func _try_land_lunge() -> void:
 	if lunge_landed or not _player_alive():
@@ -786,6 +882,10 @@ func _update_cone() -> void:
 			end = hit.position
 		cone_points.append(end - global_position)
 
+## Extra things enemy types draw above the sprite (a shield, an aiming line).
+func _draw_overlay_extra(_o: Node2D) -> void:
+	pass
+
 ## How tall the sprite is above the feet (for placing icons above the head).
 func _sprite_height() -> float:
 	return 30.0 if sprite != null else radius + 4.0
@@ -860,6 +960,7 @@ func _draw_overlay() -> void:
 		o.draw_rect(Rect2(-12, top - 10, 24, 4), Color(0, 0, 0, 0.6))
 		o.draw_rect(Rect2(-12, top - 10, 24 * suspicion, 4), Color(1.0, 0.85, 0.3).lerp(Color(1.0, 0.3, 0.2), suspicion))
 
+	_draw_overlay_extra(o)
 	var font := ThemeDB.fallback_font
 	if state == State.ALERT or state == State.WINDUP or state == State.LUNGE or state == State.RECOVER or state == State.SHOUT or state == State.CHARGE:
 		o.draw_string(font, Vector2(-3, top - 2), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.35, 0.3))

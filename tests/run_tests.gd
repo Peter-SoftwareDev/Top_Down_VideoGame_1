@@ -29,6 +29,13 @@ func _fresh() -> void:
 	p.mouse_aim = false
 	p.light_override = 1.0   # Full light unless a test says otherwise.
 
+func _count_tokens() -> int:
+	var n := 0
+	for e in get_nodes_in_group("enemy"):
+		if e.hunting and not e.ranged and e.has_token:
+			n += 1
+	return n
+
 func _step(n: int) -> void:
 	for i in n:
 		await physics_frame
@@ -771,6 +778,8 @@ func _run() -> void:
 			all_hunting = false
 	_check("wave 1 of hunters arrives", scene.wave == 1 and all_hunting, [scene.wave, hunters.size()])
 	_check("brawler kit active", p.brawler_kit and p.secondary_name() == "Kick", p.secondary_name())
+	_check("weak start: rusty blade, 4 health, 1 kick", p.weapon == "rusty" and p.max_health == 4 and p.secondary_max_charges == 1, [p.weapon, p.max_health])
+	_check("only a few hunters attack at once", _count_tokens() <= 2 + scene.wave / 3, _count_tokens())
 
 	# C2. A pit kill scores triple.
 	var h0 = hunters[0]
@@ -786,6 +795,7 @@ func _run() -> void:
 	p = scene.get_node("Player")
 	p.brawler_kit = true
 	p.loadout = p.Loadout.BLADE
+	p.weapon = "sword"
 	g = scene.get_node("Enemies/Sentry")
 	g.max_health = 50; g.health = 50
 	g.start_hunting()
@@ -837,6 +847,115 @@ func _run() -> void:
 	p = scene.get_node("Player")
 	p.health = 2
 	_check("food heals", p.collect("food", 1) and p.health == 3, p.health)
+
+	# ===== Combat branch, round 2 =====
+	# N1. Pathfinding: a guard walks round a pillar instead of pushing into it.
+	MainScript.mode_override = "sandbox"
+	await _fresh()
+	await _step(3)
+	g = scene.get_node("Enemies/LedgeGuard")
+	g.patrol_points = PackedVector2Array(); g.global_position = Vector2(380, 420); g.home = g.global_position
+	scene.get_node("Player").global_position = Vector2(60, 60)
+	g._investigate(Vector2(490, 420))
+	var round_pillar := false
+	for i in 300:
+		await physics_frame
+		if g.global_position.distance_to(Vector2(490, 420)) < 30.0:
+			round_pillar = true
+			break
+	_check("guard paths round a pillar", round_pillar, g.global_position)
+
+	# X1. The Crossbowman aims, fires, and his bolt hurts.
+	await _fresh()
+	p = scene.get_node("Player")
+	for e in get_nodes_in_group("enemy"):
+		e.global_position = Vector2(2100, 1350); e.home = e.global_position; e.patrol_points = PackedVector2Array()
+	var xb = load("res://scenes/Crossbowman.tscn").instantiate()
+	xb.position = Vector2(500, 600)
+	scene.get_node("Enemies").add_child(xb)
+	xb.start_hunting()
+	p.global_position = Vector2(500, 820)
+	var hp_x: int = p.health
+	var aimed := false
+	for i in 240:
+		await physics_frame
+		if xb.state == xb.State.WINDUP:
+			aimed = true
+		if p.health < hp_x:
+			break
+	_check("crossbowman aims before firing", aimed)
+	_check("crossbow bolt hurts the player", p.health < hp_x, p.health)
+
+	# S1. The Shieldbearer blocks a frontal slash; a kick breaks his guard; a maul smashes through.
+	await _fresh()
+	p = scene.get_node("Player")
+	p.brawler_kit = true; p.loadout = p.Loadout.BLADE; p.weapon = "rusty"
+	var sb = load("res://scenes/Shieldbearer.tscn").instantiate()
+	sb.position = Vector2(600, 600)
+	scene.get_node("Enemies").add_child(sb)
+	await _step(2)
+	sb.start_hunting()
+	sb.facing = Vector2.LEFT
+	p.global_position = sb.global_position + Vector2(-40, 0)
+	p.aim = Vector2.RIGHT
+	var sb_hp: int = sb.health
+	p.primary_cd = 0.0
+	p.use_primary()
+	_check("shield blocks a frontal slash", sb.health == sb_hp, sb.health)
+	sb.facing = Vector2.LEFT
+	p.charges = 1
+	p.use_secondary()
+	_check("a kick breaks his guard", not sb.guard_up, sb.guard_up)
+	await _fresh()
+	p = scene.get_node("Player")
+	p.brawler_kit = true; p.loadout = p.Loadout.BLADE; p.weapon = "maul"
+	sb = load("res://scenes/Shieldbearer.tscn").instantiate()
+	sb.position = Vector2(600, 600)
+	scene.get_node("Enemies").add_child(sb)
+	await _step(2)
+	sb.start_hunting()
+	sb.facing = Vector2.LEFT
+	p.global_position = sb.global_position + Vector2(-40, 0)
+	p.aim = Vector2.RIGHT
+	sb_hp = sb.health
+	p.primary_cd = 0.0
+	p.use_primary()
+	_check("a maul smashes through the shield", sb.health < sb_hp and not sb.guard_up, [sb.health, sb.guard_up])
+
+	# D1. Upgrades: weapons and stats change the player.
+	await _fresh()
+	p = scene.get_node("Player")
+	p.apply_upgrade("pike")
+	_check("pike upgrade equips the pike", p.weapon == "pike")
+	var mh: int = p.max_health
+	p.apply_upgrade("hearty")
+	_check("hearty raises max health", p.max_health == mh + 1)
+	var kf: float = p.kick_force
+	var kc: int = p.secondary_max_charges
+	p.apply_upgrade("boots")
+	_check("boots: harder kick, extra charge", p.kick_force > kf and p.secondary_max_charges == kc + 1)
+	var opts: Array = load("res://scripts/UpgradeDraft.gd").roll(p)
+	_check("draft offers three, never the weapon in hand", opts.size() == 3 and not opts.has("pike"), opts)
+
+	# D2. Clearing a wave opens the draft (combat mode).
+	MainScript.mode_override = "combat"
+	if scene != null:
+		scene.queue_free()
+		await process_frame
+	scene = load("res://scenes/Main.tscn").instantiate()
+	root.add_child(scene); current_scene = scene
+	p = scene.get_node("Player"); p.mouse_aim = false
+	await _step(170)
+	for e in get_nodes_in_group("enemy"):
+		e.take_damage(99, "blade", false)
+	await _step(100)
+	_check("clearing a wave opens the upgrade draft", scene.drafting and paused, [scene.drafting, paused])
+	for n in scene.get_children():
+		if n.has_signal("chosen"):
+			n._pick(0)
+	await _step(3)
+	_check("picking an upgrade resumes the fight", not paused and not scene.drafting, paused)
+	MainScript.mode_override = "sandbox"
 
 	print("FAILURES: %d" % fails)
 	quit(fails)

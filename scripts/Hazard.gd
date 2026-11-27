@@ -131,6 +131,11 @@ func _apply_shapes() -> void:
 		_zone_poly.polygon = inset[0] if inset.size() > 0 else outline
 	queue_redraw()
 
+func _rebuild_nav() -> void:
+	await get_tree().physics_frame
+	for n in get_tree().get_nodes_in_group("nav"):
+		n.rebuild()
+
 func _get_outline() -> PackedVector2Array:
 	if outline.size() < 3:
 		outline = _make_collapsed_outline() if is_collapsed() else _rect_outline()
@@ -148,6 +153,7 @@ func try_crumble(pos: Vector2, radius: float) -> bool:
 	crumble_count += 1
 	_bulges.append({"angle": (p - area.get_center()).angle(), "amount": CRUMBLE_STEP})
 	_apply_shapes.call_deferred()
+	_rebuild_nav.call_deferred()
 	Fx.popup(self, pos + Vector2(0, -26), "CRUMBLE", Color(0.85, 0.75, 0.6))
 	Fx.ring(self, pos, 30.0, Color(0.7, 0.6, 0.5, 0.9))
 	Fx.noise(self, pos, 200.0)

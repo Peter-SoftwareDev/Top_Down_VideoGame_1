@@ -16,11 +16,17 @@ static var best_score := 0
 const GUARD_SCENE = preload("res://scenes/Enemy.tscn")
 const HOUND_SCENE = preload("res://scenes/Hound.tscn")
 const GAOLER_SCENE = preload("res://scenes/Gaoler.tscn")
+const XBOW_SCENE = preload("res://scenes/Crossbowman.tscn")
+const SHIELD_SCENE = preload("res://scenes/Shieldbearer.tscn")
+const UpgradeDraft = preload("res://scripts/UpgradeDraft.gd")
+## Combat: how many hunters may attack at once (the rest circle). Grows with the waves.
+const BASE_ATTACK_SLOTS := 2
+var drafting := false
 ## Where waves come in: doorways and corners of the main hall.
 const SPAWNS := [Vector2(80, 80), Vector2(1320, 80), Vector2(80, 470), Vector2(1330, 330), Vector2(300, 860), Vector2(1000, 860), Vector2(1380, 360), Vector2(360, 960)]
 const CHAIN_TIME := 3.0          # Kill again within this to keep the chain going.
 const WAVE_BREAK := 3.0
-const CAUSE_MULT := {"pit": 3.0, "water": 3.0, "crush": 2.0}
+const CAUSE_MULT := {"pit": 3.0, "water": 3.0, "crush": 2.0, "friendly": 2.0}
 
 var wave := 0
 var score := 0
@@ -64,6 +70,8 @@ func _ready() -> void:
 
 	if mode_override != "":
 		mode = mode_override
+	var nav := preload("res://scripts/NavGrid.gd").new()
+	add_child(nav)
 	player.brawler_kit = mode == "combat"
 	if mode == "combat":
 		# The stealth room's guards leave; waves of hunters come in instead.
@@ -73,7 +81,13 @@ func _ready() -> void:
 			e.queue_free()
 		player.died.connect(_on_player_died)
 		hud.setup(self, player)
-		_apply_loadout(1)   # Blade combo + kick
+		_apply_loadout(1)   # Blade + kick
+		# A weak start: everything else is earned between waves.
+		player.weapon = "rusty"
+		player.max_health = 4
+		player.health = 4
+		player.secondary_max_charges = 1
+		player.charges = 1
 		wave_break = 2.0
 		hud.show_message("PIT FIGHTS\nSurvive the waves. Environment kills and chains score more.")
 		return
@@ -107,22 +121,67 @@ func _physics_process(delta: float) -> void:
 	chain_timer = maxf(chain_timer - delta, 0.0)
 	if chain_timer <= 0.0:
 		chain = 0
-	if wave_alive <= 0:
+	_update_attack_slots()
+	if wave_alive <= 0 and not drafting:
 		wave_break -= delta
 		if wave_break <= 0.0:
 			_spawn_wave()
+
+## The closest melee hunters get to attack; everyone else circles and waits their turn.
+func _update_attack_slots() -> void:
+	var melee := []
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if e.hunting and not e.ranged and not e.is_dying():
+			melee.append(e)
+	melee.sort_custom(func(a, b):
+		var a_busy: bool = a.state == a.State.WINDUP or a.state == a.State.LUNGE or a.state == a.State.CHARGE
+		var b_busy: bool = b.state == b.State.WINDUP or b.state == b.State.LUNGE or b.state == b.State.CHARGE
+		if a_busy != b_busy:
+			return a_busy
+		return a.global_position.distance_to(player.global_position) < b.global_position.distance_to(player.global_position))
+	var slots := BASE_ATTACK_SLOTS + wave / 3
+	for i in melee.size():
+		melee[i].has_token = i < slots
+
+## Each wave brings something new, then mixes everything.
+func _wave_roster(n: int) -> Array:
+	match n:
+		1: return [GUARD_SCENE, GUARD_SCENE, GUARD_SCENE]
+		2: return [GUARD_SCENE, GUARD_SCENE, GUARD_SCENE, XBOW_SCENE]
+		3: return [GUARD_SCENE, GUARD_SCENE, SHIELD_SCENE, XBOW_SCENE, HOUND_SCENE]
+		4: return [GUARD_SCENE, GUARD_SCENE, GUARD_SCENE, HOUND_SCENE, HOUND_SCENE, GAOLER_SCENE]
+		5: return [GUARD_SCENE, GUARD_SCENE, SHIELD_SCENE, SHIELD_SCENE, XBOW_SCENE, XBOW_SCENE]
+	var r := []
+	for i in 2 + n / 2: r.append(GUARD_SCENE)
+	for i in n / 3: r.append(SHIELD_SCENE)
+	for i in n / 3: r.append(XBOW_SCENE)
+	for i in n / 2 - 1: r.append(HOUND_SCENE)
+	if n % 3 == 1: r.append(GAOLER_SCENE)
+	return r
+
+func _open_draft() -> void:
+	drafting = true
+	var d := UpgradeDraft.new()
+	d.options = UpgradeDraft.roll(player)
+	if d.options.is_empty():
+		drafting = false
+		return
+	d.chosen.connect(_on_upgrade_chosen)
+	get_tree().paused = true
+	add_child(d)
+
+func _on_upgrade_chosen(id: String) -> void:
+	player.apply_upgrade(id)
+	Fx.popup(player, player.global_position + Vector2(0, -60), UpgradeDraft.POOL[id].title, Color(0.75, 0.95, 0.85))
+	get_tree().paused = false
+	drafting = false
+	wave_break = 2.0
 
 func _spawn_wave() -> void:
 	wave += 1
 	hud.show_message("")
 	Fx.popup(player, player.global_position + Vector2(0, -60), "WAVE %d" % wave, Color(1.0, 0.5, 0.4))
-	var roster := []
-	for i in 2 + wave:
-		roster.append(GUARD_SCENE)
-	for i in wave / 2:
-		roster.append(HOUND_SCENE)
-	if wave % 3 == 0:
-		roster.append(GAOLER_SCENE)
+	var roster := _wave_roster(wave)
 	# Come in from the doorways furthest from the player.
 	var spots := SPAWNS.duplicate()
 	spots.sort_custom(func(a, b): return a.distance_to(player.global_position) > b.distance_to(player.global_position))
@@ -131,10 +190,12 @@ func _spawn_wave() -> void:
 		var e: Node2D = roster[i].instantiate()
 		e.position = spots[i % 4] + Vector2(randf_range(-30, 30), randf_range(-30, 30))
 		if roster[i] == GUARD_SCENE:
-			e.max_health = 3 + wave / 3
+			e.max_health = 3 + wave / 4
 		parent.add_child(e)
 		e.died.connect(_on_enemy_died)
 		e.start_hunting()
+		if wave >= 6:
+			e.lunge_damage = 2   # Late waves hit twice as hard.
 	wave_alive = roster.size()
 
 func _process(_delta: float) -> void:
@@ -176,10 +237,14 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 		if chain > 1:
 			label += "  CHAIN x%d" % chain
 		Fx.popup(enemy, enemy.global_position + Vector2(0, -44), label, Color(1.0, 0.85, 0.4))
+		if (cause == "pit" or cause == "water") and player.upgrades.has("drop"):
+			player.collect("food", 1)
 		wave_alive -= 1
 		if wave_alive <= 0:
 			wave_break = WAVE_BREAK
+			player.armor = player.armor_max
 			Fx.popup(player, player.global_position + Vector2(0, -60), "WAVE %d CLEARED" % wave, Color(0.7, 1.0, 0.6))
+			get_tree().create_timer(1.2).timeout.connect(func(): if not player.is_dead: _open_draft())
 		return
 	enemies_left -= 1
 	if enemies_left <= 0 and not player.is_dead:

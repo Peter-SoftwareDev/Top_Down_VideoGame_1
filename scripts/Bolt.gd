@@ -14,10 +14,13 @@ var speed := 950.0
 var knock := 160.0
 var life := 1.2
 var done := false
+## Fired by an enemy: hurts the player, and any guard it hits by mistake.
+var hostile := false
+var shooter: Node
 
 func _ready() -> void:
 	collision_layer = 0
-	collision_mask = L.PROJECTILE_MASK | L.TORCH
+	collision_mask = L.PROJECTILE_MASK | L.TORCH | (L.PLAYER if hostile else 0)
 	var cs := CollisionShape2D.new()
 	var c := CircleShape2D.new()
 	c.radius = 4.0
@@ -53,6 +56,22 @@ func _on_body_entered(body: Node) -> void:
 	if done:
 		return
 	if _hit_torch(body.get_parent()):   # A brazier's solid base.
+		return
+	if body == shooter:
+		return
+	if hostile and body.is_in_group("player"):
+		done = true
+		body.take_damage(damage, global_position - direction * 20.0, 260.0)
+		queue_free()
+		return
+	if hostile and body.is_in_group("enemy"):
+		if body.is_dying():
+			return
+		done = true
+		body.take_damage(damage, "friendly", false)
+		body.apply_knockback(direction * knock, 0.0)
+		Fx.popup(body, body.global_position + Vector2(0, -34), "FRIENDLY FIRE", Color(1.0, 0.7, 0.4))
+		queue_free()
 		return
 	if body.is_in_group("enemy"):
 		if body.is_dying():

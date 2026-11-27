@@ -1,0 +1,64 @@
+extends "res://scripts/Enemy.gd"
+## SHIELDBEARER: a heavy shield blocks anything from the front.
+##
+## Slashes from the front are BLOCKED (you're shoved back). Kick him from the front to knock
+## the shield aside and break his guard for a few seconds; or get round him; or bring a maul.
+
+const GUARD_BROKEN_TIME := 3.0
+
+var guard_up := true
+var _broken_t := 0.0
+
+func _ready() -> void:
+	radius = 15.0
+	walk_speed = 55.0
+	chase_speed = 95.0
+	super._ready()
+
+func _make_sprite() -> Node2D:
+	var s := CharacterSprite.new()
+	s.body = "guard"
+	s.gear = {"head": 2, "torso": 2, "hands": 2, "feet": 3}
+	return s
+
+func _physics_process(delta: float) -> void:
+	if not guard_up:
+		_broken_t -= delta
+		if _broken_t <= 0.0:
+			guard_up = true
+	super._physics_process(delta)
+
+## Does the shield stop a blow coming from `from_pos`?
+func blocks(from_pos: Vector2) -> bool:
+	if not guard_up or state == State.STUNNED or state == State.KNOCKED or state == State.DYING:
+		return false
+	return facing.dot((from_pos - global_position).normalized()) > 0.25
+
+func break_guard(from_dir: Vector2) -> void:
+	guard_up = false
+	_broken_t = GUARD_BROKEN_TIME
+	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 6), "GUARD BROKEN", Color(1.0, 0.8, 0.4))
+	Fx.hitstop(self, 0.08, 0.05)
+	_apply_push(from_dir * 160.0, 1.2)
+
+## A kick into the shield knocks it aside instead of shoving him.
+func apply_knockback(impulse: Vector2, stun: float, impact: bool = false) -> void:
+	if not impact and guard_up and state != State.DYING and impulse.length() > 200.0 \
+			and impulse.normalized().dot(facing) < -0.25:
+		break_guard(impulse.normalized())
+		return
+	super.apply_knockback(impulse, stun, impact)
+
+func _draw_overlay_extra(o: Node2D) -> void:
+	if state == State.DYING:
+		return
+	var side := facing.orthogonal()
+	var centre := facing * (radius + 3.0) + Vector2(0, -10)
+	if guard_up:
+		var pts := PackedVector2Array([centre + side * 9.0, centre + side * 9.0 + facing * 4.0, centre - side * 9.0 + facing * 4.0, centre - side * 9.0])
+		o.draw_colored_polygon(pts, Color(0.36, 0.26, 0.17))
+		o.draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color(0.6, 0.62, 0.68), 1.5)
+		o.draw_circle(centre + facing * 2.0, 1.5, Color(0.75, 0.75, 0.8))
+	else:
+		# Shield knocked aside: hanging low on his arm.
+		o.draw_line(side * 10.0 + Vector2(0, -2), side * 10.0 + Vector2(0, 8), Color(0.36, 0.26, 0.17), 4.0)
