@@ -18,6 +18,12 @@ var dir := Vector2.RIGHT
 var flight_time := 0.1
 var t := 0.0
 var done := false
+## Sling stones: tuned by the sling's level. Thrown rocks use the defaults.
+var knock := KNOCK
+var stun := STUN
+var damage := 0
+var drops := true
+var weapon_id := ""
 
 func setup(from: Vector2, to: Vector2) -> void:
 	start = from
@@ -68,7 +74,14 @@ func _on_body_entered(body: Node) -> void:
 	if body.has_method("apply_knockback"):
 		if body.is_dying():
 			return
-		body.apply_knockback(dir * KNOCK, STUN)
+		if body.is_in_group("enemy") and weapon_id != "" and "last_weapon" in body:
+			body.last_weapon = weapon_id
+		if damage > 0 and body.is_in_group("enemy"):
+			body.take_damage(damage, "bolt", false)
+			if body.is_dying():
+				_land(HIT_NOISE_RADIUS, global_position)
+				return
+		body.apply_knockback(dir * knock, stun)
 		if body.is_in_group("enemy"):
 			Fx.popup(body, body.global_position + Vector2(0, -28), "STUNNED", Color(0.7, 0.75, 1.0))
 			Fx.hitstop(self, 0.06, 0.05)
@@ -79,7 +92,8 @@ func _on_body_entered(body: Node) -> void:
 func _land(radius: float, rest_at: Vector2) -> void:
 	done = true
 	Fx.noise(self, global_position, radius)
-	Fx.drop(self, rest_at, "rock")
+	if drops:
+		Fx.drop(self, rest_at, "rock")
 	queue_free()
 
 func _draw() -> void:

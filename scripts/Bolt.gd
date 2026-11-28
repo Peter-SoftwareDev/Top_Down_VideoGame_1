@@ -17,6 +17,14 @@ var done := false
 ## Fired by an enemy: hurts the player, and any guard it hits by mistake.
 var hostile := false
 var shooter: Node
+## Punches through this many more guards before stopping.
+var pierce := 0
+## Which of the player's weapons fired it (for mastery), and whether it's an arrow.
+var weapon_id := ""
+var arrow := false
+## What a kill by this bolt counts as ("friendly" once a skillet swats it back).
+var cause := "bolt"
+var _hit: Array = []
 
 func _ready() -> void:
 	collision_layer = 0
@@ -28,6 +36,7 @@ func _ready() -> void:
 	add_child(cs)
 	rotation = direction.angle()
 	z_index = 5
+	add_to_group("bolt")
 	body_entered.connect(_on_body_entered)
 	area_entered.connect(_on_area_entered)
 
@@ -38,6 +47,19 @@ func _physics_process(delta: float) -> void:
 		done = true
 		Fx.drop(self, global_position, "bolt")
 		queue_free()
+
+## Batted back by a skillet: now it's the player's bolt, flying at whoever shot it.
+func reflect(new_dir: Vector2, mult: int = 1) -> void:
+	direction = new_dir
+	rotation = direction.angle()
+	hostile = false
+	damage *= mult
+	cause = "friendly"
+	weapon_id = "skillet"
+	life = 1.2
+	set_deferred("collision_mask", L.PROJECTILE_MASK | L.TORCH)
+	speed *= 1.15
+	shooter = null
 
 func _on_area_entered(area: Area2D) -> void:
 	_hit_torch(area.get_parent())
@@ -74,13 +96,20 @@ func _on_body_entered(body: Node) -> void:
 		queue_free()
 		return
 	if body.is_in_group("enemy"):
-		if body.is_dying():
+		if body.is_dying() or _hit.has(body):
+			return
+		_hit.append(body)
+		if weapon_id != "" and "last_weapon" in body:
+			body.last_weapon = weapon_id
+		body.take_damage(damage, cause)
+		body.apply_knockback(direction * knock, 0.0)
+		Fx.hitstop(self, 0.05, 0.05)
+		if pierce > 0:
+			pierce -= 1
+			Fx.popup(body, body.global_position + Vector2(0, -40), "PIERCE", Color(1.0, 0.85, 0.6))
 			return
 		done = true
 		body.embedded_bolts += 1
-		body.take_damage(damage, "bolt")
-		body.apply_knockback(direction * knock, 0.0)
-		Fx.hitstop(self, 0.05, 0.05)
 	elif body.is_in_group("crate"):
 		done = true
 		body.take_damage(1, "bolt")
@@ -96,5 +125,11 @@ func _on_body_entered(body: Node) -> void:
 
 func _draw() -> void:
 	var c := Color(0.8, 0.65, 0.45)
+	if arrow:
+		# Fletching on arrows.
+		draw_line(Vector2(-12, 0), Vector2(-16, -3), Color(0.85, 0.85, 0.8), 1.5)
+		draw_line(Vector2(-12, 0), Vector2(-16, 3), Color(0.85, 0.85, 0.8), 1.5)
+	if cause == "friendly":
+		c = Color(1.0, 0.85, 0.4)
 	draw_line(Vector2(-12, 0), Vector2(6, 0), c, 2.0)
 	draw_primitive(PackedVector2Array([Vector2(10, 0), Vector2(4, -3), Vector2(4, 3)]), PackedColorArray([c, c, c]), PackedVector2Array())

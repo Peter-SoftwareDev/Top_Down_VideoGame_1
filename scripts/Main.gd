@@ -19,7 +19,27 @@ const HOUND_SCENE = preload("res://scenes/Hound.tscn")
 const GAOLER_SCENE = preload("res://scenes/Gaoler.tscn")
 const XBOW_SCENE = preload("res://scenes/Crossbowman.tscn")
 const SHIELD_SCENE = preload("res://scenes/Shieldbearer.tscn")
-const UpgradeShop = preload("res://scripts/UpgradeShop.gd")
+const UpgradeTree = preload("res://scripts/UpgradeTree.gd")
+const Rack = preload("res://scripts/Rack.gd")
+## The Pit Master's racks: [kind, item/slot, tier, position]. The good stuff is in risky spots.
+const RACKS := [
+	["weapon", "skillet", 0, Vector2(230, 170)],     # near the start: cheap and cheerful
+	["weapon", "sling", 0, Vector2(60, 300)],
+	["weapon", "sword", 0, Vector2(60, 560)],
+	["weapon", "flail", 0, Vector2(330, 600)],       # on the cell pit's lip
+	["weapon", "pike", 0, Vector2(700, 215)],        # on the chasm's north rim
+	["weapon", "crossbow", 0, Vector2(1360, 120)],
+	["weapon", "maul", 0, Vector2(1100, 845)],       # squeezed between the cistern and the wall
+	["weapon", "bow", 0, Vector2(1820, 315)],        # out on the bridge
+	["item", "wasps", 0, Vector2(470, 860)],
+	["item", "grease", 0, Vector2(1300, 450)],
+	["ammo", "", 0, Vector2(1360, 230)],
+	["heal", "", 0, Vector2(60, 860)],
+	["armour", "head", 2, Vector2(880, 110)],
+	["armour", "torso", 2, Vector2(960, 110)],
+	["armour", "feet", 3, Vector2(840, 845)],
+	["armour", "torso", 3, Vector2(2100, 320)],     # the far end of the bridge
+]
 ## Combat: how many hunters may attack at once (the rest circle). Grows with the waves.
 const BASE_ATTACK_SLOTS := 2
 var drafting := false
@@ -35,6 +55,8 @@ var wave := 0
 var score := 0
 ## Points you can spend in the shop between waves. Score is everything you ever earned.
 var purse := 0
+## Crowd tree: chains last longer (Showman); environment kills pay more (Bloodsport).
+var chain_bonus := 0.0
 var chain := 0
 var chain_timer := 0.0
 var wave_alive := 0
@@ -89,6 +111,8 @@ func _ready() -> void:
 			e.remove_from_group("pushable")
 			e.queue_free()
 		_clear_map_for_waves()
+		_place_racks()
+		player.bolts = 0   # No bow or crossbow yet.
 		player.died.connect(_on_player_died)
 		hud.setup(self, player)
 		_apply_loadout(1)   # Blade + kick
@@ -126,6 +150,18 @@ func _clear_map_for_waves() -> void:
 	for c in get_node("Props").get_children():
 		if "contents" in c:
 			c.contents = "nothing"
+
+func _place_racks() -> void:
+	for r in RACKS:
+		var rack := Rack.new()
+		rack.kind = r[0]
+		if r[0] == "armour":
+			rack.slot = r[1]
+			rack.tier = r[2]
+		else:
+			rack.item = r[1]
+		rack.position = r[3]
+		get_node("Props").add_child(rack)
 
 ## One hunter per wave carries a piece of gear; better gear later on.
 func _maybe_drop_gear(enemy: Node) -> void:
@@ -204,17 +240,19 @@ func _wave_roster(n: int) -> Array:
 ## Between waves: the shop, where points buy upgrades.
 func _open_draft() -> void:
 	drafting = true
-	var shop := UpgradeShop.new()
-	shop.main = self
-	shop.player = player
-	shop.bought.connect(_on_upgrade_bought)
-	shop.closed.connect(_on_shop_closed)
+	var tree := UpgradeTree.new()
+	tree.main = self
+	tree.player = player
+	tree.bought.connect(_on_upgrade_bought)
+	tree.closed.connect(_on_shop_closed)
 	get_tree().paused = true
-	add_child(shop)
+	add_child(tree)
 
 func _on_upgrade_bought(id: String) -> void:
 	player.apply_upgrade(id)
-	Fx.popup(player, player.global_position + Vector2(0, -60), UpgradeShop.POOL[id].title, Color(0.75, 0.95, 0.85))
+	match id:
+		"showman":
+			chain_bonus += 1.5
 
 func _on_shop_closed() -> void:
 	get_tree().paused = false
@@ -224,6 +262,11 @@ func _on_shop_closed() -> void:
 func _spawn_wave() -> void:
 	wave += 1
 	gear_dropped_this_wave = false
+	player.second_wind_ready = true
+	if player.upgrades.has("interest") and purse > 0:
+		var gain := int(purse * 0.1)
+		purse += gain
+		Fx.popup(player, player.global_position + Vector2(0, -80), "+%d interest" % gain, Color(1.0, 0.85, 0.4))
 	hud.show_message("")
 	Fx.popup(player, player.global_position + Vector2(0, -60), "WAVE %d" % wave, Color(1.0, 0.5, 0.4))
 	var roster := _wave_roster(wave)
@@ -266,8 +309,11 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 	if mode == "combat":
 		var base := 400 if enemy.max_health >= 6 else (60 if enemy.max_health <= 1 else 100)
 		chain = chain + 1 if chain_timer > 0.0 else 1
-		chain_timer = CHAIN_TIME
-		var points := int(base * CAUSE_MULT.get(cause, 1.0) * (1.0 + 0.5 * (chain - 1)))
+		chain_timer = CHAIN_TIME + chain_bonus
+		var mult: float = CAUSE_MULT.get(cause, 1.0)
+		if player.upgrades.has("bloodsport") and (cause == "pit" or cause == "water" or cause == "crush"):
+			mult *= 1.5
+		var points := int(base * mult * (1.0 + 0.5 * (chain - 1)))
 		score += points
 		purse += points
 		var label := "+%d" % points
@@ -276,6 +322,8 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 		if chain > 1:
 			label += "  CHAIN x%d" % chain
 		Fx.popup(enemy, enemy.global_position + Vector2(0, -44), label, Color(1.0, 0.85, 0.4))
+		if "last_weapon" in enemy and enemy.last_weapon != "":
+			player.add_mastery(enemy.last_weapon)
 		if cause != "pit" and cause != "water":   # Gear that fell in the Drop is gone.
 			_maybe_drop_gear(enemy)
 		if (cause == "pit" or cause == "water") and player.upgrades.has("drop"):

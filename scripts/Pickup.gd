@@ -18,7 +18,7 @@ func _ready() -> void:
 	c.radius = 16.0
 	cs.shape = c
 	add_child(cs)
-	z_index = -1
+	z_index = 0   # Above the floor (which draws at 0, first), below characters.
 	add_to_group("pickup")
 	_add_marker.call_deferred()
 

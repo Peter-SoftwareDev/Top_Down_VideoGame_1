@@ -45,7 +45,7 @@ func _ready() -> void:
 	add_child(s)
 	s.set_lying(true)
 	s.set_tint(Color(0.7, 0.62, 0.62))
-	z_index = -1
+	z_index = 0   # Above the floor (which draws at 0, first), below characters.
 	_update_light.call_deferred()
 
 func _update_light() -> void:

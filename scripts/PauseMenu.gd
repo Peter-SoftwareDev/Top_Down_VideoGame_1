@@ -32,7 +32,8 @@ func _ready() -> void:
 	_button(column, "Quit to desktop", quit)
 	var controls := _label("\n".join([
 		"WASD move   |   Mouse aim",
-		"LMB attack (combo)   |   RMB kick",
+		"LMB attack (hold to draw a bow)   |   RMB kick",
+		"1-9 / mouse wheel switch weapon   |   F buy at a rack, pick up gear",
 		"Space dodge   |   C / Ctrl crouch",
 		"Attack into a guard's wind-up to PARRY",
 		"Kick guards into pits, water and each other",

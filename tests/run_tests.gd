@@ -36,6 +36,14 @@ func _count_tokens() -> int:
 			n += 1
 	return n
 
+## A hunting guard (not unaware, so weapon hits don't count as sneak kills).
+func _guard(pos: Vector2) -> Node:
+	var g: Node = load("res://scenes/Enemy.tscn").instantiate()
+	g.position = pos
+	scene.get_node("Enemies").add_child(g)
+	g.start_hunting()
+	return g
+
 func _step(n: int) -> void:
 	for i in n:
 		await physics_frame
@@ -800,13 +808,14 @@ func _run() -> void:
 	scene._on_enemy_died(hunters[1], "blade")
 	_check("quick second kill chains", scene.chain == 2, scene.chain)
 
-	# C3. The third slash of the combo is a heavy finisher.
+	# C3. The third slash of the combo is a heavy finisher (the sword grows it at level II).
 	MainScript.mode_override = "sandbox"
 	await _fresh()
 	p = scene.get_node("Player")
 	p.brawler_kit = true
 	p.loadout = p.Loadout.BLADE
-	p.weapon = "sword"
+	p.give_weapon("sword")
+	p.levels.sword = 3
 	g = scene.get_node("Enemies/Sentry")
 	g.max_health = 50; g.health = 50
 	g.start_hunting()
@@ -936,20 +945,144 @@ func _run() -> void:
 	await _step(20)
 	_check("a maul smashes through the shield", sb.health < sb_hp and not sb.guard_up, [sb.health, sb.guard_up])
 
-	# D1. Upgrades: weapons and stats change the player.
+	# D1. Weapons: a hotbar of owned weapons, levels gated by mastery, level IV forks.
 	await _fresh()
 	p = scene.get_node("Player")
-	p.apply_upgrade("pike")
-	_check("pike upgrade equips the pike", p.weapon == "pike")
+	p.brawler_kit = true; p.loadout = p.Loadout.BLADE
+	_check("you start with only the rusty blade", p.owned == ["rusty"] and p.weapon == "rusty", p.owned)
+	p.give_weapon("pike")
+	_check("a new weapon joins the hotbar and goes in hand", p.owned == ["rusty", "pike"] and p.weapon == "pike", p.owned)
+	p.switch_slot(0)
+	_check("switching back keeps both", p.weapon == "rusty" and p.owns("pike"))
+	_check("a new weapon starts at level I (one thrust)", p.wstats("pike").dmg.size() == 1 and p.levels.pike == 1, p.wstats("pike"))
+	_check("level II needs mastery first", not p.level_unlocked("pike", 2))
+	for i in 3:
+		p.add_mastery("pike")
+	var ready_now: bool = p.add_mastery("pike")
+	_check("4 pike kills unlock level II", ready_now and p.level_unlocked("pike", 2), p.mastery)
+	p.apply_upgrade("lvl:pike")
+	_check("level II: a two-thrust combo", p.levels.pike == 2 and p.wstats("pike").dmg.size() == 2, p.wstats("pike"))
+	p.levels.pike = 3
+	p.mastery.pike = 15
+	p.apply_upgrade("fork:pike:b")
+	_check("level IV Long step: huge reach", p.levels.pike == 4 and p.wstats("pike").reach == 125.0, p.wstats("pike").reach)
+	_check("buying a weapon twice is refused", not p.give_weapon("pike"))
+	p.give_weapon("wasps"); p.give_weapon("wasps"); p.give_weapon("wasps")
+	_check("throwables stack to three", p.items.wasps == 3 and not p.give_weapon("wasps"), p.items)
 	var mh: int = p.max_health
 	p.apply_upgrade("hearty")
 	_check("hearty raises max health", p.max_health == mh + 1)
 	var kf: float = p.kick_force
-	var kc: int = p.secondary_max_charges
-	p.apply_upgrade("boots")
-	_check("boots: harder kick, extra charge", p.kick_force > kf and p.secondary_max_charges == kc + 1)
-	var opts: Array = load("res://scripts/UpgradeShop.gd").roll(p, 3)
-	_check("draft offers three, never the weapon in hand", opts.size() == 3 and not opts.has("pike"), opts)
+	p.apply_upgrade("kick1")
+	_check("stronger kick", p.kick_force > kf)
+
+	# D3. Each new weapon does its thing.
+	await _fresh()
+	p = scene.get_node("Player")
+	for e in get_nodes_in_group("enemy"):
+		e.remove_from_group("enemy"); e.remove_from_group("pushable"); e.queue_free()
+	await _step(2)
+	p.brawler_kit = true; p.loadout = p.Loadout.BLADE; p.mouse_aim = false
+	p.global_position = Vector2(600, 600); p.aim = Vector2.RIGHT
+	# Skillet: BONG stuns.
+	p.give_weapon("skillet")
+	var g1 := _guard(Vector2(640, 600))
+	g1.max_health = 9; g1.health = 9
+	await _step(2)
+	p.primary_cd = 0.0; p.use_primary()
+	await _step(60)
+	_check("skillet: BONG stuns", g1.state == g1.State.STUNNED or g1.pending_stun > 0.0 or g1.stun_duration >= 0.5, [g1.state, g1.stun_duration])
+	_check("skillet hits count towards its mastery", g1.last_weapon == "skillet", g1.last_weapon)
+	g1.queue_free()
+	# Skillet II swats a crossbow bolt back.
+	p.levels.skillet = 2
+	var shooter := _guard(Vector2(900, 600))
+	shooter.set_physics_process(false)
+	var hb: Node2D = load("res://scripts/Bolt.gd").new()
+	hb.hostile = true; hb.shooter = shooter; hb.direction = Vector2.LEFT
+	hb.position = Vector2(640, 600)
+	scene.add_child(hb)
+	await _step(1)
+	p.global_position = Vector2(600, 600); p.primary_cd = 0.0; p.use_primary()
+	_check("skillet II swats bolts back at the shooter", not hb.hostile and hb.direction.x > 0.5, [hb.hostile, hb.direction])
+	await _step(30)
+	shooter.queue_free()
+	# Flail: hook and yank.
+	p.give_weapon("flail")
+	var g2 := _guard(Vector2(700, 600))
+	g2.max_health = 9; g2.health = 9
+	await _step(2)
+	var d0: float = g2.global_position.distance_to(p.global_position)
+	p.global_position = Vector2(600, 600); p.aim = Vector2.RIGHT; p.primary_cd = 0.0; p.use_primary()
+	await _step(15)
+	_check("flail yanks a guard towards you", g2.global_position.distance_to(p.global_position) < d0 - 30.0, [d0, g2.global_position.distance_to(p.global_position)])
+	g2.queue_free()
+	# Crossbow IV Piercing: one bolt, two guards.
+	p.give_weapon("crossbow")
+	p.levels.crossbow = 4; p.forks.crossbow = "a"
+	var g3 := _guard(Vector2(700, 600)); var g4 := _guard(Vector2(780, 600))
+	g3.max_health = 9; g3.health = 9; g4.max_health = 9; g4.health = 9
+	g3.set_physics_process(false); g4.set_physics_process(false)
+	await _step(2)
+	p.global_position = Vector2(600, 600); p.primary_cd = 0.0; p.use_primary()
+	await _step(20)
+	_check("piercing bolt hits two guards", g3.health < 9 and g4.health < 9, [g3.health, g4.health])
+	g3.queue_free(); g4.queue_free()
+	# Bow: a full draw hits harder than a tap.
+	p.give_weapon("bow")
+	p.bolts = 6
+	p.draw_t = 0.0; p.primary_cd = 0.0; p.use_primary()
+	_check("bow tap spends an arrow", p.bolts == 5, p.bolts)
+	await _step(90)   # Let that arrow fly off.
+	p.levels.bow = 2
+	var g5 := _guard(Vector2(700, 600)); g5.max_health = 9; g5.health = 9; g5.set_physics_process(false)
+	await _step(2)
+	p.global_position = Vector2(600, 600); p.drawing = true; p.draw_t = 5.0; p.primary_cd = 0.0; p.use_primary()
+	await _step(15)
+	_check("full draw at level II hits for 2", g5.health == 7, g5.health)
+	g5.queue_free()
+	# Sling: stuns, and stones are never picked up (infinite).
+	p.give_weapon("sling")
+	var g6 := _guard(Vector2(720, 600)); g6.max_health = 9; g6.health = 9
+	await _step(2)
+	var rocks_before: int = get_nodes_in_group("pickup").filter(func(n): return n.kind == "rock").size()
+	p.global_position = Vector2(600, 600); p.primary_cd = 0.0; p.use_primary()
+	await _step(40)
+	_check("sling stone stuns", g6.state == g6.State.STUNNED or g6.state == g6.State.KNOCKED, g6.state)
+	_check("sling stones aren't left lying around", get_nodes_in_group("pickup").filter(func(n): return n.kind == "rock").size() == rocks_before)
+	g6.queue_free()
+	# Wasps: stung guards attack each other.
+	# The jar lands at full throw range (420 px) when aiming without a mouse.
+	var g7 := _guard(Vector2(1000, 640)); var g8 := _guard(Vector2(1040, 640))
+	g7.max_health = 9; g7.health = 9; g8.max_health = 9; g8.health = 9
+	g7.set_physics_process(false); g8.set_physics_process(false)
+	await _step(2)
+	p.give_weapon("wasps")
+	p.global_position = Vector2(600, 640); p.aim = Vector2.RIGHT
+	p.switch_to("wasps"); p.primary_cd = 0.0; p.use_primary()
+	await _step(60)
+	g7.set_physics_process(true); g8.set_physics_process(true)
+	_check("wasps sting the guards", g7.confused_time > 0.0 and g8.confused_time > 0.0, [g7.confused_time, g8.confused_time])
+	var hurt := false
+	for i in 12:
+		await _step(20)
+		if not is_instance_valid(g7) or not is_instance_valid(g8) or g7.health < 9 or g8.health < 9:
+			hurt = true
+			break
+	_check("stung guards hurt each other", hurt)
+	for gg in [g7, g8]:
+		if is_instance_valid(gg):
+			gg.queue_free()
+	# Grease: hits slide further.
+	var g9 := _guard(Vector2(400, 300)); var g10 := _guard(Vector2(400, 500))
+	g9.set_physics_process(false); g10.set_physics_process(false)
+	var slick: Node2D = load("res://scripts/Grease.gd").new()
+	slick.position = Vector2(400, 500)
+	scene.add_child(slick)
+	await _step(2)
+	g9.apply_knockback(Vector2(300, 0), 0.0); g10.apply_knockback(Vector2(300, 0), 0.0)
+	_check("grease makes guards slide further", g10.knock_velocity.length() > g9.knock_velocity.length() * 1.5, [g9.knock_velocity.length(), g10.knock_velocity.length()])
+	g9.queue_free(); g10.queue_free()
 
 	# D2. Clearing a wave opens the draft (combat mode).
 	MainScript.mode_override = "combat"
@@ -963,27 +1096,58 @@ func _run() -> void:
 	for e in get_nodes_in_group("enemy"):
 		e.take_damage(99, "blade", false)
 	await _step(100)
-	_check("clearing a wave opens the shop", scene.drafting and paused, [scene.drafting, paused])
+	_check("clearing a wave opens the upgrade trees", scene.drafting and paused, [scene.drafting, paused])
 	_check("kills earn spendable points", scene.purse > 0 and scene.purse == scene.score, [scene.purse, scene.score])
-	var shop: Node = null
+	var tree: Node = null
 	for n in scene.get_children():
 		if n.has_signal("bought"):
-			shop = n
-	# Make the test deterministic: offer a known upgrade.
-	shop.options = ["collar", "hearty", "step", "boots"]
+			tree = n
 	var score_before: int = scene.score
 	scene.purse = 100
-	_check("can't buy what you can't afford", not shop.buy(0) and scene.purse == 100 and not p.upgrades.has("collar"), scene.purse)
-	scene.purse = 500
-	var armor_before: int = p.armor_max
-	_check("buying spends points and applies the upgrade", shop.buy(0) and scene.purse == 300 and p.armor_max == armor_before + 1, [scene.purse, p.armor_max])
-	_check("a bought offer can't be bought twice", not shop.buy(0) and scene.purse == 300, scene.purse)
-	_check("the same upgrade costs more the second time", shop.price_of("collar", p) == 300, shop.price_of("collar", p))
-	_check("rerolling costs points", shop.reroll() and scene.purse == 260 and shop.reroll_cost == 80, [scene.purse, shop.reroll_cost])
+	_check("can't buy what you can't afford", not tree.buy("kick1") and scene.purse == 100, scene.purse)
+	scene.purse = 1000
+	var kf2: float = p.kick_force
+	_check("buying spends points and applies it", tree.buy("kick1") and scene.purse == 850 and p.kick_force > kf2, [scene.purse, p.kick_force])
+	_check("a taken node can't be bought again", not tree.buy("kick1"))
+	_check("later nodes stay locked until the one before is taken", tree.price_of("sweep") == -1, tree.price_of("sweep"))
+	_check("a fork: take one side...", tree.buy("hobnails") and p.kick_damage == 1)
+	_check("...and the other side closes", tree.price_of("mule") == -1 and not tree.buy("mule"))
+	_check("after the fork, the next node opens", tree.price_of("sweep") == 350, tree.price_of("sweep"))
+	p.give_weapon("pike")
+	_check("weapon level needs mastery", tree.price_of("lvl:pike") == -1)
+	p.mastery.pike = 4
+	_check("with mastery, level II is for sale", tree.price_of("lvl:pike") == 150 and tree.buy("lvl:pike") and p.levels.pike == 2, p.levels)
 	_check("spending doesn't lower your score", scene.score == score_before, [scene.score, score_before])
-	shop.finish()
+	tree.finish()
 	await _step(3)
-	_check("leaving the shop resumes the fight", not paused and not scene.drafting, paused)
+	_check("leaving the trees resumes the fight", not paused and not scene.drafting, paused)
+
+	# R1. Racks on the map sell weapons and armour for points.
+	var racks := get_nodes_in_group("rack")
+	_check("the hall has weapon racks", racks.filter(func(r): return r.kind == "weapon").size() >= 6, racks.size())
+	var sword_rack: Node = racks.filter(func(r): return r.item == "sword")[0]
+	p.global_position = sword_rack.global_position
+	await _step(2)
+	_check("standing at a rack offers it", p.rack_at_feet() == sword_rack)
+	scene.purse = 10
+	_check("can't buy a weapon without the points", not p.pick_up() and not p.owns("sword"))
+	scene.purse = 1000
+	_check("F buys the sword and puts it in hand", p.pick_up() and p.owns("sword") and p.weapon == "sword" and scene.purse == 700, [p.weapon, scene.purse])
+	_check("the rack is then empty", sword_rack.sold_out and not p.pick_up())
+	var mail_rack: Node = racks.filter(func(r): return r.kind == "armour" and r.slot == "torso" and r.tier == 2)[0]
+	p.global_position = mail_rack.global_position
+	await _step(2)
+	var am: int = p.armor_max
+	_check("armour stands put the armour on you", p.pick_up() and p.gear().get("torso", -1) == 2 and p.armor_max > am, p.gear())
+	# Mastery: kills are credited to the weapon that last hurt the guard.
+	var mg := _guard(p.global_position + Vector2(200, 0))
+	await _step(2)
+	var before_m: int = p.mastery.get("sword", 0)
+	mg.last_weapon = "sword"
+	mg.died.connect(scene._on_enemy_died)
+	mg.take_damage(99, "pit", false)
+	await _step(2)
+	_check("a kill (even in a pit) feeds the last weapon's mastery", p.mastery.sword == before_m + 1, p.mastery)
 
 	# W1. The wave game clears the stealth room's loot; one hunter per wave drops gear.
 	_check("no scattered gear or ammo in the wave game", get_nodes_in_group("pickup").filter(func(n): return n.kind == "gear" or n.kind == "bolt" or n.kind == "rock").size() <= 1,

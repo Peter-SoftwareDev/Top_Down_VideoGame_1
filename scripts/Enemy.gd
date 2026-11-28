@@ -154,6 +154,15 @@ var detour_dir := Vector2.ZERO
 var hit_flash := 0.0
 var cone_points := PackedVector2Array()
 var player: Node2D
+## Combat branch: which of the player's weapons last hurt this guard (mastery credit).
+var last_weapon := ""
+## Stung by wasps: attacks whoever is nearest, friend or foe.
+var confused_time := 0.0
+var _confuse_target: Node2D
+## Grease: brief slip cooldown so a guard doesn't fall over every frame.
+var _slip_cd := 0.0
+const GREASE_KNOCK_MULT := 1.8
+const GREASE_FRICTION_MULT := 0.4
 var feet: Area2D
 var sprite: Node2D
 var overlay: Node2D
@@ -266,6 +275,8 @@ func apply_knockback(impulse: Vector2, stun: float, impact: bool = false) -> voi
 func _apply_push(impulse: Vector2, stun: float) -> void:
 	if state == State.STUNNED:
 		impulse *= STUNNED_KNOCK_BONUS
+	if in_grease():
+		impulse *= GREASE_KNOCK_MULT
 	if state != State.KNOCKED:
 		knock_hits.clear()
 		knock_peak = 0.0
@@ -308,6 +319,9 @@ func _physics_process(delta: float) -> void:
 		return
 	state_time += delta
 	hit_flash = maxf(hit_flash - delta, 0.0)
+	_slip_cd = maxf(_slip_cd - delta, 0.0)
+	if confused_time > 0.0:
+		confused_time -= delta
 	if player == null or not is_instance_valid(player):
 		player = get_tree().get_first_node_in_group("player") as Node2D
 
@@ -324,13 +338,24 @@ func _physics_process(delta: float) -> void:
 			State.SHOUT:
 				_do_shout(delta)
 			State.ALERT:
-				_do_chase(delta)
+				if confused_time > 0.0:
+					_do_confused(delta)
+				else:
+					_do_chase(delta)
+				_try_slip()
 			State.WINDUP:
 				velocity = Vector2.ZERO
-				if _player_alive():
+				if confused_time > 0.0 and is_instance_valid(_confuse_target):
+					_face_dir((_confuse_target.global_position - global_position).normalized(), delta, 10.0)
+				elif _player_alive():
 					_face_dir((player.global_position - global_position).normalized(), delta, 10.0)
 				if state_time >= windup_duration:
-					_start_attack()
+					if confused_time > 0.0:
+						lunge_dir = facing
+						lunge_landed = false
+						_set_state(State.LUNGE)
+					else:
+						_start_attack()
 			State.LUNGE:
 				velocity = lunge_dir * lunge_speed
 				_try_land_lunge()
@@ -420,10 +445,11 @@ func start_hunting() -> void:
 	_orbit_dir = 1.0 if randf() < 0.5 else -1.0
 	_wake_alert()
 
-## Can a slash right now parry this enemy's attack?
-func can_be_parried() -> bool:
+## Can a slash right now parry this enemy's attack? `bonus` widens the window
+## (the skillet and the duellist's sword parry much earlier in the wind-up).
+func can_be_parried(bonus: float = 0.0) -> bool:
 	if state == State.WINDUP:
-		return windup_duration - state_time <= PARRY_WINDOW
+		return windup_duration - state_time <= PARRY_WINDOW + bonus
 	return state == State.LUNGE and not lunge_landed
 
 ## Staggered by a parry: knocked back a little and left open. A riposte also hurts.
@@ -434,6 +460,59 @@ func parry(from_dir: Vector2, riposte: bool = false) -> void:
 			return
 	_apply_push(from_dir * (420.0 if riposte else 180.0), PARRY_STAGGER)
 	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 6), "STAGGERED", Color(0.75, 0.8, 1.0))
+
+## Stung by wasps: for `t` seconds, attack whoever is nearest, friend or foe.
+func confuse(t: float) -> void:
+	if state == State.DYING:
+		return
+	confused_time = maxf(confused_time, t)
+	_confuse_target = null
+	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "STUNG!", Color(1.0, 0.85, 0.2))
+	if is_unaware() or state == State.SHOUT:
+		has_shouted = true
+		_set_state(State.ALERT)
+
+func _do_confused(delta: float) -> void:
+	# Lash out at the nearest body: another guard if one is close, else the player.
+	if not is_instance_valid(_confuse_target) or _confuse_target.is_dying() or randf() < delta * 0.5:
+		_confuse_target = null
+		var best := INF
+		for o in get_tree().get_nodes_in_group("enemy"):
+			if o == self or o.is_dying():
+				continue
+			var d := global_position.distance_to(o.global_position)
+			if d < best:
+				best = d
+				_confuse_target = o
+		if _confuse_target == null or best > 300.0:
+			_confuse_target = player if _player_alive() else null
+	if _confuse_target == null:
+		velocity = Vector2.ZERO
+		return
+	var to := _confuse_target.global_position
+	if _confuse_target != player and global_position.distance_to(to) <= attack_range + 6.0:
+		_face_dir((to - global_position).normalized(), delta, 20.0)
+		_begin_windup(windup_time * 0.8)
+		return
+	if _confuse_target == player:
+		_do_chase(delta)
+		return
+	_move_toward(to, chase_speed, delta)
+
+func in_grease() -> bool:
+	for g in get_tree().get_nodes_in_group("grease"):
+		if g.contains(global_position):
+			return true
+	return false
+
+## Hurrying across grease: down he goes.
+func _try_slip() -> void:
+	if _slip_cd > 0.0 or velocity.length() < 60.0 or not in_grease():
+		return
+	_slip_cd = 1.6
+	if randf() < 0.6:
+		Fx.popup(self, global_position + Vector2(0, -30), "SLIP", Color(0.85, 0.8, 0.5))
+		_apply_push(velocity.normalized() * 160.0, 0.7)
 
 ## Is an attack about to land (used for perfect dodges)?
 func attack_imminent() -> bool:
@@ -728,7 +807,19 @@ func _after_recover() -> void:
 	_set_state(State.ALERT)
 
 func _try_land_lunge() -> void:
-	if lunge_landed or not _player_alive():
+	if lunge_landed:
+		return
+	if confused_time > 0.0:
+		# Stung: the lunge lands on whoever is in the way, guards included.
+		for o in get_tree().get_nodes_in_group("enemy"):
+			if o != self and not o.is_dying() and global_position.distance_to(o.global_position) < radius + o.radius + 8.0:
+				lunge_landed = true
+				o.take_damage(lunge_damage, "friendly", false)
+				if not o.is_dying():
+					o.apply_knockback(lunge_dir * lunge_knock * 0.8, 0.3)
+				Fx.popup(o, o.global_position + Vector2(0, -36), "FRIENDLY FIRE", Color(1.0, 0.7, 0.4))
+				return
+	if not _player_alive():
 		return
 	if global_position.distance_to(player.global_position) < radius + 12.0 + 8.0:
 		lunge_landed = true
@@ -799,7 +890,7 @@ func _do_knocked(delta: float) -> void:
 			Fx.hitstop(self, 0.08, 0.05)
 	if not slammed and not chained:
 		knock_velocity = velocity
-	knock_velocity = knock_velocity.move_toward(Vector2.ZERO, KNOCK_FRICTION * delta)
+	knock_velocity = knock_velocity.move_toward(Vector2.ZERO, KNOCK_FRICTION * (GREASE_FRICTION_MULT if in_grease() else 1.0) * delta)
 	_check_hazards()
 	if state == State.KNOCKED and knock_velocity.length() < KNOCK_END_SPEED:
 		knock_velocity = Vector2.ZERO
@@ -960,6 +1051,12 @@ func _draw_overlay() -> void:
 		o.draw_rect(Rect2(-12, top - 10, 24, 4), Color(0, 0, 0, 0.6))
 		o.draw_rect(Rect2(-12, top - 10, 24 * suspicion, 4), Color(1.0, 0.85, 0.3).lerp(Color(1.0, 0.3, 0.2), suspicion))
 
+	if confused_time > 0.0:
+		# A few wasps buzzing round his head.
+		var tt := Time.get_ticks_msec() * 0.001
+		for k in 5:
+			var a := tt * (6.0 + k) + k * 1.3
+			o.draw_circle(Vector2(cos(a) * 13.0, top - 2.0 + sin(a * 1.7) * 5.0), 1.6, Color(0.95, 0.8, 0.15))
 	_draw_overlay_extra(o)
 	var font := ThemeDB.fallback_font
 	if state == State.ALERT or state == State.WINDUP or state == State.LUNGE or state == State.RECOVER or state == State.SHOUT or state == State.CHARGE:

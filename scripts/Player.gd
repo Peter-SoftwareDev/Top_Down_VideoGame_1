@@ -9,6 +9,8 @@ const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
 const Bolt = preload("res://scripts/Bolt.gd")
 const Rock = preload("res://scripts/Rock.gd")
+const Arsenal = preload("res://scripts/Arsenal.gd")
+const Throwable = preload("res://scripts/Throwable.gd")
 const CharacterSprite = preload("res://scripts/CharacterSprite.gd")
 const Assets = preload("res://scripts/Assets.gd")
 
@@ -72,13 +74,7 @@ const SLASH_ARC := 120.0
 const SLASH_DAMAGE := 1
 const SLASH_KNOCK := 140.0
 const SLASH_COOLDOWN := 0.3
-# Combat branch: weapons. Each is a combo: one entry per hit (damage, knockback, arc, cooldown).
-const WEAPONS := {
-	"rusty": {"name": "Rusty blade", "dmg": [1, 1], "knock": [110.0, 170.0], "arc": [100.0, 100.0], "cd": [0.3, 0.42], "reach": 52.0},
-	"sword": {"name": "Gaolwarden's sword", "dmg": [1, 1, 2], "knock": [120.0, 120.0, 560.0], "arc": [110.0, 110.0, 150.0], "cd": [0.2, 0.2, 0.45], "reach": 58.0},
-	"maul": {"name": "Iron maul", "dmg": [2], "knock": [700.0], "arc": [140.0], "cd": [0.62], "reach": 62.0, "breaks_shields": true},
-	"pike": {"name": "Pike", "dmg": [1, 1], "knock": [300.0, 300.0], "arc": [36.0, 36.0], "cd": [0.32, 0.32], "reach": 98.0},
-}
+# Combat branch: weapons live in Arsenal.gd (stats per level, racks, forks).
 const COMBO_WINDOW := 0.55          # Swing again within this to continue the combo.
 const PERFECT_DODGE_REACH := 80.0   # Dodge this close to an attack about to land: perfect dodge.
 ## Combat branch: the blade loadout kicks instead of throwing rocks.
@@ -117,9 +113,29 @@ const MAUL_DELAY := 0.19
 var _smash_timer := 0.0
 var _smash := {}
 var combo_step := 0
-## Combat branch: the current weapon, and upgrades taken (id -> times taken).
+## Combat branch: the weapon in hand, and upgrades taken (id -> times taken).
 var weapon := "rusty"
 var upgrades := {}
+## Hotbar: weapons and throwables you own, in the order you got them. 1-9 / mouse wheel.
+var owned: Array[String] = ["rusty"]
+## Per weapon: level (1-4), the level IV fork ("a"/"b"), and mastery (kills with it).
+var levels := {}
+var forks := {}
+var mastery := {}
+## Throwables carried (jar of wasps, bucket of grease).
+var items := {"wasps": 0, "grease": 0}
+const SWAP_DELAY := 0.2
+## Bow: holding the draw.
+var drawing := false
+var draw_t := 0.0
+## Kick upgrades (Boot tree).
+var kick_damage := 0
+var kick_stun := SHOVE_STUN
+var kick_arc := SHOVE_ARC
+## Hide tree.
+var second_wind_ready := false
+var _dodge_stumbled: Array = []
+var _last_cd := SLASH_COOLDOWN
 var kick_force := SHOVE_FORCE
 var bonus_armor := 0
 var dodge_cooldown := DODGE_COOLDOWN
@@ -212,16 +228,28 @@ func _ready() -> void:
 
 func loadout_name() -> String:
 	if brawler_kit and loadout == Loadout.BLADE:
-		return WEAPONS.get(weapon, WEAPONS["rusty"]).name + " + Kick"
+		var lv: int = levels.get(weapon, 1)
+		var nm: String = Arsenal.WEAPONS[weapon].name
+		if Arsenal.max_level(weapon) > 1:
+			nm += "  " + Arsenal.level_name(weapon, lv, forks.get(weapon, ""))
+		return nm
 	return "Crossbow + Kick" if loadout == Loadout.CROSSBOW else "Blade + Stun Rock"
 
 func primary_name() -> String:
+	if brawler_kit and loadout == Loadout.BLADE:
+		match Arsenal.WEAPONS[weapon].kind:
+			"crossbow", "bow": return "Shoot  (%d bolts)" % bolts
+			"sling": return "Sling"
+			"throw": return "Throw  x%d" % items.get(weapon, 0)
+		return "Attack"
 	return "Bolt  x%d" % bolts if loadout == Loadout.CROSSBOW else "Slash"
 
 func secondary_name() -> String:
 	return "Kick" if loadout == Loadout.CROSSBOW or brawler_kit else "Rock  x%d" % rocks
 
 func primary_ready() -> float:
+	if brawler_kit and loadout == Loadout.BLADE:
+		return 1.0 - clampf(primary_cd / maxf(_last_cd, 0.01), 0.0, 1.0)
 	var full := RELOAD_TIME if loadout == Loadout.CROSSBOW else SLASH_COOLDOWN
 	return 1.0 - clampf(primary_cd / full, 0.0, 1.0)
 
@@ -273,8 +301,15 @@ func _physics_process(delta: float) -> void:
 	if dodge_time > 0.0:
 		dodge_time -= delta
 		velocity = dodge_dir * DODGE_SPEED
+		if upgrades.has("shadowstep"):
+			_shadow_stumble()
+		if dodge_time <= 0.0:
+			_end_dodge()
 	else:
-		velocity = input * (CROUCH_SPEED if crouching else SPEED) + hurt_velocity
+		var speed := CROUCH_SPEED if crouching else SPEED
+		if drawing:
+			speed *= 0.55   # Drawing a bow: slow, steady steps.
+		velocity = input * speed + hurt_velocity
 		hurt_velocity = hurt_velocity.move_toward(Vector2.ZERO, HURT_FRICTION * delta)
 		if Input.is_action_just_pressed("dodge") and dodge_cd <= 0.0:
 			start_dodge(input if input != Vector2.ZERO else aim)
@@ -288,6 +323,17 @@ func _physics_process(delta: float) -> void:
 			charges = secondary_max_charges
 			charge_cd = 0.0
 		if loadout == Loadout.CROSSBOW:
+			if Input.is_action_just_pressed("primary"):
+				use_primary()
+		elif brawler_kit and weapon == "bow":
+			# Hold to draw, release to loose.
+			if Input.is_action_pressed("primary"):
+				if primary_cd <= 0.0 and bolts > 0:
+					drawing = true
+					draw_t += delta
+			elif drawing:
+				use_primary()
+		elif brawler_kit and Arsenal.WEAPONS[weapon].kind != "melee":
 			if Input.is_action_just_pressed("primary"):
 				use_primary()
 		elif Input.is_action_pressed("primary"):
@@ -396,10 +442,24 @@ func pick_up() -> bool:
 	if is_dead:
 		return false
 	var g := gear_at_feet()
-	if g == null:
-		return false
-	g.take(self)
-	return true
+	if g != null:
+		g.take(self)
+		return true
+	var r := rack_at_feet()
+	if r != null:
+		return r.buy(self)
+	return false
+
+## The rack you're standing at, or null.
+func rack_at_feet() -> Node:
+	var best: Node = null
+	var best_d := INF
+	for r in get_tree().get_nodes_in_group("rack"):
+		var d: float = global_position.distance_to(r.global_position)
+		if d <= r.REACH + RADIUS and d < best_d:
+			best = r
+			best_d = d
+	return best
 
 ## What putting this piece on would change, e.g. "armour 1 -> 3, louder".
 func gear_change_text(slot: String, tier: int) -> String:
@@ -517,8 +577,177 @@ func use_primary() -> void:
 		return
 	if loadout == Loadout.CROSSBOW:
 		_fire_bolt()
+	elif brawler_kit:
+		match Arsenal.WEAPONS[weapon].kind:
+			"crossbow": _fire_crossbow()
+			"bow": _loose_arrow()
+			"sling": _fire_sling()
+			"throw": _throw_item()
+			_: _slash()
+		_last_cd = maxf(primary_cd, 0.01)
 	else:
 		_slash()
+
+# --- Combat branch: weapons, hotbar, levels -------------------------------------
+
+## Stats of the weapon in hand at its current level.
+func wstats(id: String = "") -> Dictionary:
+	if id == "":
+		id = weapon
+	return Arsenal.stats(id, levels.get(id, 1), forks.get(id, ""))
+
+func owns(id: String) -> bool:
+	return owned.has(id)
+
+## Add a weapon (or throwable) to the hotbar. Returns false if already owned.
+func give_weapon(id: String, equip_now: bool = true) -> bool:
+	if Arsenal.is_throwable(id):
+		if items.get(id, 0) >= Arsenal.MAX_ITEMS:
+			return false
+		items[id] = items.get(id, 0) + 1
+		if not owned.has(id):
+			owned.append(id)
+		return true
+	if owned.has(id):
+		return false
+	owned.append(id)
+	levels[id] = 1
+	mastery[id] = 0
+	bolts = mini(bolts + Arsenal.WEAPONS[id].get("ammo", 0), max_bolts)
+	if equip_now:
+		switch_to(id)
+	return true
+
+func switch_to(id: String) -> void:
+	if not owned.has(id) or id == weapon:
+		return
+	weapon = id
+	combo_step = 0
+	drawing = false
+	draw_t = 0.0
+	primary_cd = maxf(primary_cd, SWAP_DELAY)
+	_last_cd = SWAP_DELAY
+	Fx.popup(self, global_position + Vector2(0, -40), Arsenal.WEAPONS[id].name, Color(0.9, 0.9, 0.8))
+
+func switch_slot(i: int) -> void:
+	if i >= 0 and i < owned.size():
+		switch_to(owned[i])
+
+func cycle_weapon(step: int) -> void:
+	if owned.size() > 1:
+		switch_slot(posmod(owned.find(weapon) + step, owned.size()))
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not brawler_kit or is_dead or get_tree().paused:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var i: int = event.physical_keycode - KEY_1
+		if i >= 0 and i <= 8:
+			switch_slot(i)
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			cycle_weapon(-1)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			cycle_weapon(1)
+
+## A kill credited to a weapon. Returns true when this kill makes a new level available.
+func add_mastery(id: String) -> bool:
+	if not owned.has(id) or Arsenal.is_throwable(id):
+		return false
+	mastery[id] = mastery.get(id, 0) + 1
+	var nxt: int = levels.get(id, 1) + 1
+	if nxt <= Arsenal.max_level(id) and mastery[id] == Arsenal.MASTERY_NEED.get(nxt, -1):
+		Fx.popup(self, global_position + Vector2(0, -70), "%s: level %s ready" % [Arsenal.WEAPONS[id].short.to_upper(), Arsenal.ROMAN[nxt]], Color(1.0, 0.85, 0.4))
+		return true
+	return false
+
+## Can level `level` of weapon `id` be bought (mastery-wise)?
+func level_unlocked(id: String, level: int) -> bool:
+	return owned.has(id) and levels.get(id, 1) == level - 1 and level <= Arsenal.max_level(id) \
+		and mastery.get(id, 0) >= Arsenal.MASTERY_NEED.get(level, 999)
+
+func _mark(e: Node) -> void:
+	if "last_weapon" in e:
+		e.last_weapon = weapon
+
+func _fire_crossbow() -> void:
+	var st := wstats()
+	if bolts <= 0:
+		primary_cd = 0.3
+		Fx.popup(self, global_position + Vector2(0, -24), "No bolts", Color(0.8, 0.8, 0.8))
+		return
+	bolts -= 1
+	primary_cd = st.reload
+	_swing("shoot", 0.18, "strike")
+	_spawn_bolt(aim, st.dmg, st.knock, st.get("pierce", 0))
+	add_shake(1.5)
+
+func _spawn_bolt(dir: Vector2, dmg: int, knock: float, pierce: int = 0, arrow: bool = false) -> void:
+	var b := Bolt.new()
+	b.direction = dir
+	b.damage = dmg
+	b.knock = knock
+	b.pierce = pierce
+	b.weapon_id = weapon
+	b.arrow = arrow
+	b.position = global_position + dir * (RADIUS + 6.0)
+	get_parent().add_child(b)
+
+## Bow: hold to draw, release to shoot. The longer the draw, the harder the arrow.
+func draw_ratio() -> float:
+	return clampf(draw_t / float(wstats("bow").draw), 0.0, 1.0) if weapon == "bow" else 0.0
+
+func _loose_arrow() -> void:
+	var st := wstats()
+	var ratio := draw_ratio()
+	drawing = false
+	draw_t = 0.0
+	if bolts <= 0:
+		primary_cd = 0.3
+		Fx.popup(self, global_position + Vector2(0, -24), "No arrows", Color(0.8, 0.8, 0.8))
+		return
+	var full := ratio >= 1.0
+	var dmg: int = st.dmg_full if full else st.dmg_quick
+	var knock: float = lerpf(st.knock_quick, st.knock_full, ratio)
+	primary_cd = st.cd
+	_swing("shoot", 0.16, "strike")
+	var shots: int = st.get("volley", 1) if full else 1
+	for i in shots:
+		if bolts <= 0:
+			break
+		bolts -= 1
+		var spread := (i - (shots - 1) * 0.5) * 0.18
+		_spawn_bolt(aim.rotated(spread), dmg, knock, 0, true)
+	if full:
+		add_shake(2.0)
+
+func _fire_sling() -> void:
+	var st := wstats()
+	primary_cd = st.cd
+	_swing("throw", 0.2, "strike")
+	var r := Rock.new()
+	r.knock = st.knock
+	r.stun = st.stun
+	r.damage = st.dmg
+	r.drops = false
+	r.weapon_id = weapon
+	r.setup(global_position + aim * (RADIUS + 4.0), _rock_target())
+	get_parent().add_child(r)
+
+func _throw_item() -> void:
+	var n: int = items.get(weapon, 0)
+	if n <= 0:
+		primary_cd = 0.3
+		Fx.popup(self, global_position + Vector2(0, -24), "None left", Color(0.8, 0.8, 0.8))
+		return
+	items[weapon] = n - 1
+	primary_cd = 0.6
+	_swing("throw", 0.2, "strike")
+	var t := Throwable.new()
+	t.kind = weapon
+	t.stats = wstats()
+	t.setup(global_position + aim * (RADIUS + 4.0), _rock_target())
+	get_parent().add_child(t)
 
 func use_secondary() -> void:
 	if charges <= 0 or is_dead:
@@ -594,6 +823,11 @@ func start_dodge(dir: Vector2) -> void:
 	dodge_dir = dir
 	dodge_time = DODGE_TIME
 	dodge_cd = dodge_cooldown + DODGE_TIME
+	drawing = false
+	draw_t = 0.0
+	if upgrades.has("shadowstep"):
+		_dodge_stumbled.clear()
+		collision_mask = L.PLAYER_MASK & ~L.ENEMY   # Slip straight through guards.
 	# Perfect dodge: slipping an attack that's about to land slows time and readies a critical hit.
 	for e in get_tree().get_nodes_in_group("enemy"):
 		if e.has_method("attack_imminent") and e.attack_imminent() and global_position.distance_to(e.global_position) <= PERFECT_DODGE_REACH:
@@ -601,6 +835,22 @@ func start_dodge(dir: Vector2) -> void:
 			Fx.popup(self, global_position + Vector2(0, -44), "PERFECT DODGE", Color(0.7, 0.95, 1.0))
 			Fx.hitstop(self, 0.5, 0.35)
 			break
+
+## Shadow step: guards you dodge through stumble.
+func _shadow_stumble() -> void:
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if e.is_dying() or _dodge_stumbled.has(e):
+			continue
+		if e.global_position.distance_to(global_position) <= RADIUS + e.radius + 4.0:
+			_dodge_stumbled.append(e)
+			e.apply_knockback(dodge_dir.orthogonal() * 160.0 * (1.0 if randf() < 0.5 else -1.0), 0.7)
+			Fx.popup(e, e.global_position + Vector2(0, -30), "STUMBLE", Color(0.75, 0.85, 1.0))
+
+func _end_dodge() -> void:
+	if upgrades.has("shadowstep") and not knocked:
+		collision_mask = L.PLAYER_MASK
+	if upgrades.has("rollkick"):
+		_shove()   # A free kick out of the roll: no charge spent.
 
 func _shove() -> void:
 	_swing("shove", 0.22, "kick")
@@ -611,9 +861,13 @@ func _shove() -> void:
 	for e in get_tree().get_nodes_in_group("pushable"):
 		if e.is_dying():
 			continue
-		if _in_arc(e, SHOVE_RANGE, SHOVE_ARC):
+		if _in_arc(e, SHOVE_RANGE, kick_arc):
 			# Push straight along the aim so it's easy to predict where things go.
-			e.apply_knockback(aim * force, SHOVE_STUN)
+			if kick_damage > 0 and e.is_in_group("enemy"):
+				e.take_damage(kick_damage, "blade", false)
+				if e.is_dying():
+					continue
+			e.apply_knockback(aim * force, kick_stun)
 			hit = true
 	if hit:
 		crit_ready = false
@@ -621,38 +875,45 @@ func _shove() -> void:
 		Fx.hitstop(self, 0.06, 0.05)
 
 func _slash() -> void:
-	var w: Dictionary = WEAPONS.get(weapon, WEAPONS["rusty"]) if brawler_kit else {}
-	var hits: int = w.dmg.size() if brawler_kit else 1
-	var step := combo_step % hits if brawler_kit else 0
-	primary_cd = w.cd[step] if brawler_kit else SLASH_COOLDOWN
-	var finisher_spin := brawler_kit and weapon == "sword" and step == hits - 1 and hits >= 3
-	if brawler_kit and weapon == "maul":
+	if not brawler_kit:
+		primary_cd = SLASH_COOLDOWN
+		_swing("slash", 0.17, "slash")
+		_swing_arc = SLASH_ARC
+		_swing_reach = SLASH_RANGE
+		_resolve_blow(SLASH_DAMAGE, SLASH_KNOCK, false, {})
+		return
+	var st := wstats()
+	var hits: int = st.dmg.size()
+	var step := combo_step % hits
+	primary_cd = st.cd[step]
+	var anim: String = Arsenal.WEAPONS[weapon].anim
+	var finisher := hits >= 3 and step == hits - 1
+	if anim == "smash":
 		_swing("slash", 0.38, "smash")
-	elif brawler_kit and weapon == "pike":
+	elif anim == "thrust":
 		_swing("slash", 0.2, "thrust")
-		hurt_velocity += aim * 170.0          # step into the thrust
-	elif finisher_spin:
+		hurt_velocity += aim * float(st.get("lunge", 60.0))     # step into it
+	elif finisher and st.get("spin", false):
 		_swing("slash", 0.3, "slash")
 		swing_spin = true
 	else:
-		_swing("slash", 0.17, "slash")
+		_swing("slash", 0.3 if finisher else 0.17, "slash")
 		swing_side = -1.0 if step % 2 == 1 else 1.0
-	var dmg: int = w.dmg[step] if brawler_kit else SLASH_DAMAGE
-	var knock: float = w.knock[step] if brawler_kit else SLASH_KNOCK
-	_swing_arc = w.arc[step] if brawler_kit else SLASH_ARC
-	_swing_reach = w.reach if brawler_kit else SLASH_RANGE
+	var dmg: int = st.dmg[step]
+	var knock: float = st.knock[step]
+	_swing_arc = st.arc[step]
+	_swing_reach = st.reach
 	if crit_ready:
 		dmg *= 2
 		knock *= 1.5
-	if brawler_kit:
-		combo_step = (step + 1) % hits
-		combo_timer = COMBO_WINDOW
-	if brawler_kit and weapon == "maul":
+	combo_step = (step + 1) % hits
+	combo_timer = COMBO_WINDOW
+	if st.has("delay"):
 		# Raise it, bring it down: the blow lands a beat later, where you aimed when you swung.
-		_smash = {"dmg": dmg, "knock": knock, "finisher": true}
-		_smash_timer = MAUL_DELAY
+		_smash = {"dmg": dmg, "knock": knock, "st": st}
+		_smash_timer = st.delay
 		return
-	_resolve_blow(dmg, knock, brawler_kit and step == hits - 1 and hits >= 3)
+	_resolve_blow(dmg, knock, finisher, st)
 
 ## The maul comes down: shockwave, dust, then the hit itself.
 func _land_smash() -> void:
@@ -662,33 +923,57 @@ func _land_smash() -> void:
 	Fx.ring(self, at, _swing_reach * 0.9, Color(0.9, 0.85, 0.7, 0.7))
 	Fx.ring(self, at, 26.0, Color(0.6, 0.55, 0.45, 0.8))
 	add_shake(5.0)
-	_resolve_blow(_smash.dmg, _smash.knock, true)
+	var st: Dictionary = _smash.st
+	_resolve_blow(_smash.dmg, _smash.knock, true, st)
+	if st.has("quake"):
+		# Quake: everyone near the impact is knocked off their feet.
+		Fx.ring(self, at, st.quake, Color(1.0, 0.8, 0.5, 0.8))
+		for e in get_tree().get_nodes_in_group("enemy"):
+			if not e.is_dying() and e.global_position.distance_to(at) <= st.quake:
+				e.apply_knockback((e.global_position - at).normalized() * 160.0, 0.9)
 
-func _resolve_blow(dmg: int, knock: float, finisher: bool) -> void:
-	var w: Dictionary = WEAPONS.get(weapon, WEAPONS["rusty"]) if brawler_kit else {}
+func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> void:
 	var dir := swing_dir
 	var hit := false
 	var parried := false
 	var blocked := false
+	var bonged: Array = []
+	if st.get("reflect", false):
+		_swat_bolts(dir, st)
 	for e in get_tree().get_nodes_in_group("pushable"):
 		if e.is_dying():
 			continue
 		if _in_arc(e, _swing_reach, _swing_arc, dir):
-			# Parry: a slash in the last moment of a guard's wind-up (or into his lunge) staggers him.
-			if brawler_kit and e.has_method("can_be_parried") and e.can_be_parried():
-				e.parry(dir, upgrades.has("riposte"))
+			# Parry: a blow in the last moment of a guard's wind-up (or into his lunge) staggers him.
+			# Some weapons (the skillet, a duellist's sword) parry much earlier.
+			if brawler_kit and e.has_method("can_be_parried") and e.can_be_parried(st.get("parry_bonus", 0.0)):
+				e.parry(dir, upgrades.has("riposte") or st.get("riposte", false))
+				_mark(e)
 				parried = true
 				continue
 			# A shield stops blows from the front, unless you're swinging something heavy enough.
 			if e.has_method("blocks") and e.blocks(global_position):
-				if brawler_kit and w.get("breaks_shields", false):
+				if st.get("breaks_shields", false):
 					e.break_guard(dir)
 				else:
 					blocked = true
 					continue
+			_mark(e)
 			e.take_damage(dmg, "blade")
-			e.apply_knockback(dir * knock, 0.0)
+			if knock < 0.0:
+				# Yank: pull him in, to land just in front of you.
+				# Speed for a slide that stops about 30 px in front of you (knock friction 1500).
+				var pull: Vector2 = global_position + dir * 30.0 - e.global_position
+				var v := sqrt(2.0 * 1500.0 * maxf(pull.length(), 0.0)) * clampf(absf(knock) / 300.0, 0.85, 1.3)
+				e.apply_knockback(pull.normalized() * v, st.get("stun", 0.0))
+				Fx.popup(e, e.global_position + Vector2(0, -30), "YANK", Color(0.9, 0.8, 0.6))
+			else:
+				e.apply_knockback(dir * knock, st.get("stun", 0.0))
+			if weapon == "skillet" and brawler_kit:
+				bonged.append(e)
 			hit = true
+	for e in bonged:
+		_bong(e, st)
 	if blocked:
 		Fx.popup(self, global_position + Vector2(0, -44), "BLOCKED", Color(0.8, 0.8, 0.85))
 		hurt_velocity = -dir * 220.0
@@ -705,28 +990,68 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool) -> void:
 		add_shake(6.0 if finisher else 2.0)
 		Fx.hitstop(self, 0.09 if finisher else 0.04, 0.05)
 
-## Combat branch: apply an upgrade chosen between waves.
+## The skillet rings out. With Dinner bell, everyone around is stunned too.
+func _bong(e: Node, st: Dictionary) -> void:
+	Fx.popup(e, e.global_position + Vector2(randf_range(-8, 8), -40), "BONG!", Color(1.0, 0.9, 0.5))
+	Fx.ring(e, e.global_position, 30.0, Color(1.0, 0.9, 0.5, 0.8))
+	var r: float = st.get("bong_radius", 0.0)
+	if r > 0.0:
+		Fx.ring(e, e.global_position, r, Color(1.0, 0.85, 0.4, 0.7))
+		for o in get_tree().get_nodes_in_group("enemy"):
+			if o != e and not o.is_dying() and o.global_position.distance_to(e.global_position) <= r:
+				o.apply_knockback((o.global_position - e.global_position).normalized() * 120.0, 0.9)
+
+## Skillet: crossbow bolts in front of you are batted straight back at whoever shot them.
+func _swat_bolts(dir: Vector2, st: Dictionary) -> void:
+	for b in get_tree().get_nodes_in_group("bolt"):
+		if not b.hostile or b.done:
+			continue
+		var to: Vector2 = b.global_position - global_position
+		if to.length() <= _swing_reach + 40.0 and absf(dir.angle_to(to)) <= deg_to_rad(_swing_arc) * 0.6:
+			var back: Vector2 = (b.shooter.global_position - b.global_position).normalized() if is_instance_valid(b.shooter) else -b.direction
+			b.reflect(back, st.get("reflect_mult", 1))
+			Fx.popup(self, b.global_position + Vector2(0, -20), "RETURNED!", Color(1.0, 0.9, 0.5))
+
+## Combat branch: apply an upgrade bought between waves (see UpgradeTree.gd).
+## "lvl:<weapon>" raises a weapon one level; "fork:<weapon>:<a|b>" takes level IV.
 func apply_upgrade(id: String) -> void:
 	upgrades[id] = upgrades.get(id, 0) + 1
+	if id.begins_with("lvl:"):
+		var w := id.substr(4)
+		levels[w] = levels.get(w, 1) + 1
+		combo_step = 0
+	elif id.begins_with("fork:"):
+		var parts := id.split(":")
+		levels[parts[1]] = 4
+		forks[parts[1]] = parts[2]
+		combo_step = 0
 	match id:
-		"sword", "maul", "pike":
-			weapon = id
-			combo_step = 0
-		"boots":
-			kick_force *= 1.4
+		"kick1":
+			kick_force *= 1.25
+		"hobnails":
+			kick_damage = 1
+			kick_stun = 0.8
+		"mule":
+			kick_force *= 1.6
+		"sweep":
+			kick_arc = 180.0
 			secondary_max_charges += 1
 			charges = secondary_max_charges
-		"collar":
-			bonus_armor += 1
-			_recalc_gear()
-			armor = armor_max
 		"hearty":
 			max_health += 1
 			health = mini(health + 2, max_health)
 		"step":
 			dodge_cooldown *= 0.6
-		"mend":
-			health = max_health
+		"ironskin":
+			bonus_armor += 1
+			_recalc_gear()
+			armor = armor_max
+		"secondwind":
+			second_wind_ready = true
+		"collar":
+			bonus_armor += 1
+			_recalc_gear()
+			armor = armor_max
 	health_changed.emit(health, max_health)
 
 func _rock_target() -> Vector2:
@@ -748,6 +1073,11 @@ func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 		armor -= absorbed
 		amount -= absorbed
 		Fx.popup(self, global_position + Vector2(0, -36), "ARMOUR" if armor > 0 else "ARMOUR BROKEN", Color(0.75, 0.8, 0.9))
+	if amount >= health and second_wind_ready and upgrades.has("secondwind"):
+		second_wind_ready = false
+		amount = health - 1
+		Fx.popup(self, global_position + Vector2(0, -50), "SECOND WIND", Color(1.0, 0.95, 0.6))
+		Fx.hitstop(self, 0.4, 0.3)
 	health = maxi(health - amount, 0)
 	invuln = HIT_INVULN
 	hurt_velocity = (global_position - from_pos).normalized() * knock
@@ -814,7 +1144,7 @@ func _draw_overlay() -> void:
 	if swing_time > 0.0 and swing_kind == "shove":
 		var k := swing_time / swing_dur
 		var a := swing_dir.angle()
-		var arc := deg_to_rad(SHOVE_ARC)
+		var arc := deg_to_rad(kick_arc)
 		for i in 3:
 			o.draw_arc(Vector2.ZERO, SHOVE_RANGE * (0.55 + 0.2 * i), a - arc * 0.5, a + arc * 0.5, 18, Color(0.8, 0.9, 1.0, 0.5 * k), 3.0)
 		# Speed lines along the kick.
@@ -877,31 +1207,113 @@ func _draw_overlay() -> void:
 				var fade := 1.0 - maxf(t - 0.6, 0.0) / 0.4
 				if u > 0.0:
 					_draw_trail(o, hand, a0 + start, a0 + cur, reach * 0.4, reach, 0.6 * fade)
-	if loadout == Loadout.CROSSBOW:
-		var base := hand + aim * 4.0
-		var tip := hand + aim * (RADIUS + 10.0)
-		var side := aim.orthogonal() * 7.0
-		o.draw_line(base, tip, Color(0.55, 0.4, 0.25, alpha), 3.0)
-		o.draw_line(tip - aim * 5.0 + side, tip - aim * 5.0 - side, Color(0.6, 0.5, 0.4, alpha), 2.0)
-		if primary_cd > 0.0:
-			o.draw_arc(Vector2.ZERO, RADIUS + 5.0, -PI * 0.5, -PI * 0.5 + TAU * primary_ready(), 24, Color(1, 1, 1, 0.5), 2.0)
-		elif bolts > 0:
-			o.draw_line(hand + aim * (RADIUS + 12.0), hand + aim * 160.0, Color(1.0, 0.9, 0.6, 0.12), 1.0)
-	elif brawler_kit and weapon == "maul":
-		o.draw_line(hand + wd * 2.0, hand + wd * (RADIUS + 12.0 + ext), Color(0.45, 0.32, 0.2, alpha), 3.0)
-		var head := hand + wd * (RADIUS + 12.0 + ext)
-		o.draw_line(head - wd.orthogonal() * 6.0, head + wd.orthogonal() * 6.0, Color(0.5, 0.52, 0.58, alpha), 6.0)
-	elif brawler_kit and weapon == "pike":
-		o.draw_line(hand + wd * (ext - 8.0), hand + wd * (RADIUS + 30.0 + ext), Color(0.45, 0.32, 0.2, alpha), 2.0)
-		o.draw_line(hand + wd * (RADIUS + 30.0 + ext), hand + wd * (RADIUS + 38.0 + ext), Color(0.82, 0.84, 0.9, alpha), 3.0)
+	if loadout == Loadout.CROSSBOW or (brawler_kit and weapon == "crossbow"):
+		_draw_crossbow(o, hand, alpha)
+	elif brawler_kit:
+		_draw_weapon(o, hand, wd, ext, alpha)
 	else:
-		var blade := Color(0.6, 0.5, 0.4, alpha) if brawler_kit and weapon == "rusty" else Color(0.8, 0.82, 0.86, alpha)
-		o.draw_line(hand + wd * 6.0, hand + wd * (RADIUS + (10.0 if weapon == "rusty" else 13.0)), blade, 3.0)
-		if rocks > 0 and not brawler_kit:
+		o.draw_line(hand + wd * 6.0, hand + wd * (RADIUS + 13.0), Color(0.8, 0.82, 0.86, alpha), 3.0)
+		if rocks > 0:
 			var target_local := _rock_target() - global_position
 			var rc := Color(0.85, 0.85, 0.85, 0.35 if charges > 0 else 0.12)
 			o.draw_arc(target_local, 10.0, 0.0, TAU, 16, rc, 1.5)
 			o.draw_dashed_line(aim * (RADIUS + 6.0), target_local, Color(1, 1, 1, 0.08), 1.0, 6.0)
+
+func _draw_crossbow(o: CanvasItem, hand: Vector2, alpha: float) -> void:
+	var base := hand + aim * 4.0
+	var tip := hand + aim * (RADIUS + 10.0)
+	var side := aim.orthogonal() * 7.0
+	o.draw_line(base, tip, Color(0.55, 0.4, 0.25, alpha), 3.0)
+	o.draw_line(tip - aim * 5.0 + side, tip - aim * 5.0 - side, Color(0.6, 0.5, 0.4, alpha), 2.0)
+	if primary_cd > 0.0:
+		o.draw_arc(Vector2.ZERO, RADIUS + 5.0, -PI * 0.5, -PI * 0.5 + TAU * primary_ready(), 24, Color(1, 1, 1, 0.5), 2.0)
+	elif bolts > 0:
+		o.draw_line(hand + aim * (RADIUS + 12.0), hand + aim * 160.0, Color(1.0, 0.9, 0.6, 0.12), 1.0)
+
+const WOOD := Color(0.45, 0.32, 0.2)
+const IRON := Color(0.5, 0.52, 0.58)
+const STEEL := Color(0.82, 0.84, 0.9)
+
+## The weapon in hand, pointing along `wd` (it moves with the swing), pushed out by `ext`.
+func _draw_weapon(o: CanvasItem, hand: Vector2, wd: Vector2, ext: float, alpha: float) -> void:
+	var side := wd.orthogonal()
+	match weapon:
+		"maul":
+			o.draw_line(hand + wd * 2.0, hand + wd * (RADIUS + 12.0 + ext), Color(WOOD, alpha), 3.0)
+			var head := hand + wd * (RADIUS + 12.0 + ext)
+			o.draw_line(head - side * 6.0, head + side * 6.0, Color(IRON, alpha), 6.0)
+		"pike":
+			o.draw_line(hand + wd * (ext - 8.0), hand + wd * (RADIUS + 30.0 + ext), Color(WOOD, alpha), 2.0)
+			o.draw_line(hand + wd * (RADIUS + 30.0 + ext), hand + wd * (RADIUS + 38.0 + ext), Color(STEEL, alpha), 3.0)
+		"skillet":
+			# A short handle and a round black pan; it rings gold for a moment when it lands.
+			var pan := hand + wd * (RADIUS + 9.0)
+			o.draw_line(hand + wd * 3.0, pan - wd * 5.0, Color(WOOD, alpha), 3.0)
+			o.draw_circle(pan, 6.5, Color(0.16, 0.15, 0.15, alpha))
+			o.draw_arc(pan, 6.5, 0.0, TAU, 14, Color(0.42, 0.4, 0.38, alpha), 1.5)
+			if swing_time > 0.0 and swing_kind == "slash":
+				o.draw_arc(pan, 9.0, 0.0, TAU, 14, Color(1.0, 0.9, 0.5, 0.6 * swing_time / swing_dur), 1.5)
+		"flail":
+			# The ball swings on its chain; during an attack it flies out to full reach.
+			var reach: float = wstats().reach
+			var out := 16.0
+			if swing_time > 0.0 and swing_kind == "slash":
+				out = 16.0 + maxf(ext, 0.0) / 30.0 * (reach - 16.0)
+			else:
+				wd = wd.rotated(sin(Time.get_ticks_msec() * 0.012) * 0.5)   # idle sway
+			var handle := hand + wd * 8.0
+			var ball := hand + wd * out + side * sin(out * 0.05) * 4.0
+			o.draw_line(hand, handle, Color(WOOD, alpha), 3.0)
+			var links := maxi(int(handle.distance_to(ball) / 6.0), 1)
+			for i in links + 1:
+				o.draw_circle(handle.lerp(ball, float(i) / links), 1.3, Color(0.6, 0.6, 0.62, alpha))
+			o.draw_circle(ball, 5.0, Color(IRON, alpha))
+			for k in 6:
+				o.draw_circle(ball + Vector2.from_angle(k * TAU / 6.0) * 5.5, 1.3, Color(STEEL, alpha))
+		"bow":
+			# The limbs bend and the string comes back as you draw.
+			var pull := draw_ratio()
+			var grip := hand + aim * (RADIUS + 2.0)
+			var bend := 4.0 + pull * 3.0
+			var top := grip + aim.orthogonal() * 11.0 - aim * bend
+			var bot := grip - aim.orthogonal() * 11.0 - aim * bend
+			o.draw_polyline(PackedVector2Array([top, grip + aim.orthogonal() * 6.0, grip, grip - aim.orthogonal() * 6.0, bot]), Color(WOOD, alpha), 2.0)
+			var nock := grip - aim * (2.0 + pull * 12.0)
+			o.draw_line(top, nock, Color(0.9, 0.88, 0.8, 0.8 * alpha), 1.0)
+			o.draw_line(nock, bot, Color(0.9, 0.88, 0.8, 0.8 * alpha), 1.0)
+			if drawing and bolts > 0:
+				o.draw_line(nock, grip + aim * 6.0, Color(0.85, 0.7, 0.45, alpha), 1.5)
+				if pull >= 1.0:
+					o.draw_arc(Vector2.ZERO, RADIUS + 6.0, 0.0, TAU, 24, Color(1.0, 0.9, 0.5, 0.7), 2.0)
+				else:
+					o.draw_arc(Vector2.ZERO, RADIUS + 6.0, -PI * 0.5, -PI * 0.5 + TAU * pull, 24, Color(1, 1, 1, 0.45), 2.0)
+		"sling":
+			var whirl := Time.get_ticks_msec() * 0.02 if swing_time <= 0.0 else 0.0
+			var pouch := hand + Vector2.from_angle(whirl) * 7.0 + aim * 6.0
+			o.draw_line(hand, pouch, Color(0.7, 0.6, 0.45, alpha), 1.0)
+			o.draw_circle(pouch, 2.5, Color(0.62, 0.6, 0.56, alpha))
+			_draw_target_ring(o)
+		"wasps", "grease":
+			var at := hand + aim * (RADIUS + 3.0)
+			if items.get(weapon, 0) > 0:
+				if weapon == "wasps":
+					o.draw_circle(at, 5.0, Color(0.75, 0.6, 0.3, 0.8 * alpha))
+					o.draw_rect(Rect2(at + Vector2(-3, -7), Vector2(6, 2)), Color(0.5, 0.4, 0.3, alpha))
+					for k in 3:
+						o.draw_circle(at + Vector2.from_angle(Time.get_ticks_msec() * 0.01 + k * 2.1) * 2.5, 0.9, Color(0.1, 0.08, 0.02, alpha))
+				else:
+					o.draw_rect(Rect2(at - Vector2(5, 5), Vector2(10, 10)), Color(0.42, 0.34, 0.22, alpha))
+					o.draw_rect(Rect2(at - Vector2(4, 4), Vector2(8, 3)), Color(0.7, 0.66, 0.4, alpha))
+			_draw_target_ring(o)
+		_:
+			var blade := Color(0.6, 0.5, 0.4, alpha) if weapon == "rusty" else Color(0.8, 0.82, 0.86, alpha)
+			o.draw_line(hand + wd * 6.0, hand + wd * (RADIUS + (10.0 if weapon == "rusty" else 13.0)), blade, 3.0)
+
+## Where a thrown or slung thing will land.
+func _draw_target_ring(o: CanvasItem) -> void:
+	var target_local := _rock_target() - global_position
+	o.draw_arc(target_local, 10.0, 0.0, TAU, 16, Color(0.9, 0.9, 0.85, 0.3 if primary_cd <= 0.0 else 0.1), 1.5)
+	o.draw_dashed_line(aim * (RADIUS + 6.0), target_local, Color(1, 1, 1, 0.07), 1.0, 6.0)
 
 ## A fading crescent from angle a_from to a_to: the path a blade just cut.
 func _draw_trail(o: CanvasItem, c0: Vector2, a_from: float, a_to: float, r_in: float, r_out: float, strength: float) -> void:

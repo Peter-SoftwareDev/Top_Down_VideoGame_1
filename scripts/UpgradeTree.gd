@@ -1,0 +1,347 @@
+extends CanvasLayer
+## Between waves: spend points on upgrade trees. Each tree is a chain of small steps;
+## some steps are forks where you take ONE of two options for the rest of the run.
+## Weapons have their own track: once a weapon's mastery (kills with it) is high enough,
+## its next level can be bought here, and level IV is a fork between two versions.
+## Weapons themselves are bought from the racks on the map, not here.
+
+const Arsenal = preload("res://scripts/Arsenal.gd")
+
+signal bought(id: String)
+signal closed
+
+## A node is {id, name, desc, price}; a fork is {"fork": [node, node]}.
+const TREES := [
+	{"title": "BOOT", "sub": "your kick", "nodes": [
+		{"id": "kick1", "name": "Stronger kick", "desc": "Kick 25% harder.", "price": 150},
+		{"fork": [
+			{"id": "hobnails", "name": "Hobnails", "desc": "Kicks hit for 1 and stun twice as long.", "price": 300},
+			{"id": "mule", "name": "Mule kick", "desc": "Kick 60% harder: launch them across the room.", "price": 300}]},
+		{"id": "sweep", "name": "Sweep", "desc": "Kick a half circle around you. +1 kick charge.", "price": 350},
+	]},
+	{"title": "HIDE", "sub": "staying alive", "nodes": [
+		{"id": "hearty", "name": "Hearty", "desc": "+1 max health, and heal 2.", "price": 150},
+		{"id": "step", "name": "Quick step", "desc": "Dodge cooldown 40% shorter.", "price": 200},
+		{"fork": [
+			{"id": "ironskin", "name": "Iron skin", "desc": "+1 armour, refilled every wave.", "price": 300},
+			{"id": "secondwind", "name": "Second wind", "desc": "Once a wave, a killing blow leaves you on 1.", "price": 300}]},
+		{"fork": [
+			{"id": "shadowstep", "name": "Shadow step", "desc": "Dodge through guards; they stumble.", "price": 350},
+			{"id": "rollkick", "name": "Roll kick", "desc": "Every dodge ends in a free kick.", "price": 350}]},
+	]},
+	{"title": "CROWD", "sub": "points and style", "nodes": [
+		{"id": "showman", "name": "Showman", "desc": "Kill chains last 1.5 s longer.", "price": 150},
+		{"fork": [
+			{"id": "bloodsport", "name": "Bloodsport", "desc": "+50% points for pit, water and crush kills.", "price": 300},
+			{"id": "interest", "name": "Purse interest", "desc": "Unspent points grow 10% each wave.", "price": 300}]},
+		{"id": "drop", "name": "Feed the Drop", "desc": "Every pit or water kill heals 1.", "price": 250},
+	]},
+]
+
+const GOLD := Color(0.75, 0.62, 0.35)
+const GREEN := Color(0.45, 0.75, 0.45)
+
+var main: Node
+var player: Node
+var _ui: Control
+
+func _ready() -> void:
+	layer = 50
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build()
+
+## Every option in the trees, flattened, with whether it's open to buy right now.
+static func node_state(p: Node, tree: Dictionary, index: int, option: Dictionary) -> String:
+	var id: String = option.id
+	if p.upgrades.has(id):
+		return "owned"
+	var step: Dictionary = tree.nodes[index]
+	if step.has("fork"):
+		for o in step.fork:
+			if o.id != id and p.upgrades.has(o.id):
+				return "other"   # The other branch was taken.
+	if index > 0 and not _step_taken(p, tree.nodes[index - 1]):
+		return "locked"
+	return "open"
+
+static func _step_taken(p: Node, step: Dictionary) -> bool:
+	if step.has("fork"):
+		for o in step.fork:
+			if p.upgrades.has(o.id):
+				return true
+		return false
+	return p.upgrades.has(step.id)
+
+## Find a tree option by id (for tests and buying).
+static func find_option(id: String) -> Array:
+	for t in TREES:
+		for i in t.nodes.size():
+			var step: Dictionary = t.nodes[i]
+			for o in (step.fork if step.has("fork") else [step]):
+				if o.id == id:
+					return [t, i, o]
+	return []
+
+## Buy a tree option or a weapon level. Returns false if it isn't open or affordable.
+func buy(id: String) -> bool:
+	var price := price_of(id)
+	if price < 0 or price > main.purse:
+		return false
+	main.purse -= price
+	bought.emit(id)
+	_build()
+	return true
+
+## The price of `id` if it can be bought right now, else -1.
+func price_of(id: String) -> int:
+	if id.begins_with("lvl:"):
+		var w := id.substr(4)
+		var nxt: int = player.levels.get(w, 1) + 1
+		if nxt >= 4 or not player.level_unlocked(w, nxt):
+			return -1
+		return Arsenal.LEVEL_PRICE[nxt]
+	if id.begins_with("fork:"):
+		var w2: String = id.split(":")[1]
+		if not player.level_unlocked(w2, 4):
+			return -1
+		return Arsenal.LEVEL_PRICE[4]
+	var f := find_option(id)
+	if f.is_empty() or node_state(player, f[0], f[1], f[2]) != "open":
+		return -1
+	return f[2].price
+
+func finish() -> void:
+	closed.emit()
+	queue_free()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo \
+			and (event.physical_keycode == KEY_SPACE or event.physical_keycode == KEY_ENTER):
+		get_viewport().set_input_as_handled()
+		finish()
+
+# --- UI ----------------------------------------------------------------------------
+
+func _build() -> void:
+	if _ui != null:
+		_ui.queue_free()
+	_ui = Control.new()
+	_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_ui)
+	var bg := ColorRect.new()
+	bg.color = Color(0.03, 0.03, 0.05, 0.9)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ui.add_child(bg)
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 18)
+	_ui.add_child(margin)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	margin.add_child(column)
+	var head := HBoxContainer.new()
+	column.add_child(head)
+	head.add_child(_label("Wave %d cleared" % main.wave, 24, Color(0.95, 0.92, 0.85)))
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(spacer)
+	head.add_child(_label("Points:  %d" % main.purse, 22, Color(1.0, 0.85, 0.4)))
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(row)
+	for t in TREES:
+		row.add_child(_tree_column(t))
+	row.add_child(_weapon_column())
+
+	var bottom := HBoxContainer.new()
+	bottom.alignment = BoxContainer.ALIGNMENT_CENTER
+	bottom.add_theme_constant_override("separation", 20)
+	column.add_child(bottom)
+	bottom.add_child(_label("Forks: take one side and the other closes for the run.   Weapons and armour are sold on the racks in the hall.", 13, Color(0.6, 0.58, 0.54)))
+	var go := Button.new()
+	go.text = "[Space]  Next wave"
+	go.custom_minimum_size = Vector2(200, 38)
+	go.pressed.connect(finish)
+	_style(go, true, GOLD)
+	bottom.add_child(go)
+
+func _panel(title: String, sub: String) -> Array:
+	var panel := PanelContainer.new()
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.09, 0.085, 0.08)
+	box.set_border_width_all(1)
+	box.border_color = Color(0.25, 0.22, 0.18)
+	box.set_corner_radius_all(4)
+	box.set_content_margin_all(8)
+	panel.add_theme_stylebox_override("panel", box)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.size_flags_stretch_ratio = 1.0
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_child(scroll)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(v)
+	var l := _label(title, 18, Color(0.95, 0.85, 0.6))
+	v.add_child(l)
+	v.add_child(_label(sub, 12, Color(0.6, 0.58, 0.54), HORIZONTAL_ALIGNMENT_CENTER, true))
+	return [panel, v]
+
+func _tree_column(t: Dictionary) -> Control:
+	var pv := _panel(t.title, t.sub)
+	var v: VBoxContainer = pv[1]
+	for i in t.nodes.size():
+		var step: Dictionary = t.nodes[i]
+		if i > 0:
+			v.add_child(_label("|", 12, Color(0.4, 0.38, 0.34)))
+		if step.has("fork"):
+			v.add_child(_option_button(t, i, step.fork[0]))
+			v.add_child(_label("- or -", 11, Color(0.75, 0.62, 0.35)))
+			v.add_child(_option_button(t, i, step.fork[1]))
+		else:
+			v.add_child(_option_button(t, i, step))
+	return pv[0]
+
+func _option_button(t: Dictionary, i: int, o: Dictionary) -> Button:
+	var st := node_state(player, t, i, o)
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(0, 52)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.add_theme_font_size_override("font_size", 12)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var tail := ""
+	match st:
+		"owned": tail = "TAKEN"
+		"other": tail = "closed (other branch)"
+		"locked": tail = "%d  (locked)" % o.price
+		_: tail = "%d points" % o.price if o.price <= main.purse else "%d  (need %d)" % [o.price, o.price - main.purse]
+	b.text = "%s  -  %s\n%s" % [o.name, tail, o.desc]
+	var can: bool = st == "open" and o.price <= main.purse
+	b.disabled = not can
+	b.pressed.connect(buy.bind(o.id))
+	_style(b, can or st == "owned", GREEN if st == "owned" else GOLD)
+	return b
+
+func _weapon_column() -> Control:
+	var pv := _panel("WEAPONS", "kills with a weapon unlock its next level")
+	var v: VBoxContainer = pv[1]
+	var any := false
+	for w in player.owned:
+		if Arsenal.max_level(w) <= 1:
+			continue
+		any = true
+		var lv: int = player.levels.get(w, 1)
+		var info: Dictionary = Arsenal.WEAPONS[w]
+		var m: int = player.mastery.get(w, 0)
+		var line := "%s   %s" % [info.name, Arsenal.level_name(w, lv, player.forks.get(w, ""))]
+		v.add_child(_label(line, 14, Color(0.92, 0.9, 0.84), HORIZONTAL_ALIGNMENT_LEFT))
+		if lv >= Arsenal.max_level(w):
+			v.add_child(_label("mastered", 12, GREEN, HORIZONTAL_ALIGNMENT_LEFT))
+			continue
+		var nxt := lv + 1
+		var need: int = Arsenal.MASTERY_NEED[nxt]
+		var price: int = Arsenal.LEVEL_PRICE[nxt]
+		v.add_child(_label("mastery %d / %d kills" % [mini(m, need), need], 12, Color(0.7, 0.68, 0.62) if m < need else GREEN, HORIZONTAL_ALIGNMENT_LEFT))
+		var opts := []
+		if nxt == 4:
+			for f in ["a", "b"]:
+				var fk: Dictionary = info.forks[f]
+				opts.append({"id": "fork:%s:%s" % [w, f], "name": "IV " + fk.name, "desc": fk.desc})
+		else:
+			opts.append({"id": "lvl:" + w, "name": "Level " + Arsenal.ROMAN[nxt], "desc": _level_desc(w, nxt)})
+		for k in opts.size():
+			if k > 0:
+				v.add_child(_label("- or -", 11, GOLD))
+			var o: Dictionary = opts[k]
+			var b := Button.new()
+			b.custom_minimum_size = Vector2(0, 46)
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.add_theme_font_size_override("font_size", 12)
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			var can: bool = m >= need and price <= main.purse
+			var tail := "%d points" % price if m >= need else "%d  (needs mastery)" % price
+			if m >= need and price > main.purse:
+				tail = "%d  (need %d)" % [price, price - main.purse]
+			b.text = "%s  -  %s\n%s" % [o.name, tail, o.desc]
+			b.disabled = not can
+			b.pressed.connect(buy.bind(o.id))
+			_style(b, can, GOLD)
+			v.add_child(b)
+		v.add_child(_label(" ", 6, Color.WHITE))
+	if not any:
+		v.add_child(_label("Buy a weapon from a rack in the hall. Its upgrades appear here.", 13, Color(0.7, 0.68, 0.62), HORIZONTAL_ALIGNMENT_LEFT, true))
+	return pv[0]
+
+## A short line on what the next level changes.
+func _level_desc(w: String, lv: int) -> String:
+	var a := Arsenal.stats(w, lv - 1)
+	var b := Arsenal.stats(w, lv)
+	var parts := []
+	if a.has("dmg") and b.has("dmg"):
+		if typeof(b.dmg) == TYPE_ARRAY:
+			if b.dmg.size() > a.dmg.size():
+				parts.append("%d-hit combo" % b.dmg.size())
+			var sa := 0
+			var sb := 0
+			for x in a.dmg: sa += x
+			for x in b.dmg: sb += x
+			if sb > sa and b.dmg.size() == a.dmg.size():
+				parts.append("more damage")
+		elif b.dmg > a.dmg:
+			parts.append("hits for %d" % b.dmg)
+	for key in ["cd", "reload", "draw"]:
+		if a.has(key) and b.has(key):
+			var ca: float = a[key][0] if typeof(a[key]) == TYPE_ARRAY else a[key]
+			var cb: float = b[key][0] if typeof(b[key]) == TYPE_ARRAY else b[key]
+			if cb < ca - 0.01:
+				parts.append("faster")
+	if b.get("reach", 0.0) > a.get("reach", 0.0) + 1.0:
+		parts.append("longer reach")
+	if b.get("stun", 0.0) > a.get("stun", 0.0):
+		parts.append("longer stun")
+	if b.get("reflect", false) and not a.get("reflect", false):
+		parts.append("swats bolts back at the shooter")
+	if b.get("dmg_full", 0) > a.get("dmg_full", 0):
+		parts.append("full draw hits for %d" % b.dmg_full)
+	if b.get("knock") != null and a.get("knock") != null and typeof(b.knock) != TYPE_ARRAY and b.knock > a.knock + 1.0:
+		parts.append("harder knock")
+	if parts.is_empty():
+		return "Stronger."
+	var text := ", ".join(parts)
+	return text[0].to_upper() + text.substr(1) + "."
+
+func _label(text: String, size: int, color: Color, align: int = HORIZONTAL_ALIGNMENT_CENTER, wrap: bool = false) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = align
+	if wrap:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	return l
+
+func _style(b: Button, lit: bool, accent: Color) -> void:
+	b.focus_mode = Control.FOCUS_NONE
+	var states := {"normal": Color(0.16, 0.15, 0.13), "hover": Color(0.26, 0.23, 0.17),
+		"pressed": Color(0.32, 0.27, 0.18), "disabled": Color(0.1, 0.1, 0.1)}
+	for st in states:
+		var box := StyleBoxFlat.new()
+		box.bg_color = states[st]
+		box.border_color = accent if lit else Color(0.24, 0.24, 0.26)
+		box.set_border_width_all(2)
+		box.set_corner_radius_all(4)
+		box.set_content_margin_all(7)
+		b.add_theme_stylebox_override(st, box)
+	b.add_theme_color_override("font_color", Color(0.95, 0.92, 0.85))
+	b.add_theme_color_override("font_hover_color", Color(1.0, 0.95, 0.8))
+	b.add_theme_color_override("font_disabled_color", Color(0.8, 0.95, 0.8) if lit else Color(0.5, 0.49, 0.47))

@@ -1,0 +1,168 @@
+extends RefCounted
+## Combat branch: every weapon, what it costs on the racks, and how it grows.
+##
+## A weapon is bought once (on a rack on the map) and kept for the run. It starts at
+## level I, deliberately modest. Kills with it fill its MASTERY; once the mastery is
+## there, the next level can be bought between waves. Level IV is a fork: pick one of
+## two versions, which shapes how the weapon plays.
+##
+## Melee weapons are combos: one entry per hit in dmg / knock / arc / cd.
+## A negative knock pulls the guard towards you (the flail).
+
+## Kills with a weapon needed before each level can be bought, and its price.
+const MASTERY_NEED := {2: 4, 3: 9, 4: 15}
+const LEVEL_PRICE := {2: 150, 3: 250, 4: 400}
+const ROMAN := ["", "I", "II", "III", "IV"]
+## Carry limit for throwables.
+const MAX_ITEMS := 3
+
+const WEAPONS := {
+	"rusty": {
+		"name": "Rusty blade", "short": "Blade", "kind": "melee", "anim": "slash", "price": 0,
+		"levels": [
+			{"dmg": [1, 1], "knock": [110.0, 170.0], "arc": [100.0, 100.0], "cd": [0.3, 0.42], "reach": 52.0},
+		],
+		"desc": "What you walked in with. It will not get better.",
+	},
+	"sword": {
+		"name": "Gaolwarden's sword", "short": "Sword", "kind": "melee", "anim": "slash", "price": 300,
+		"desc": "A combo blade. Grows a finisher, then a whirlwind or a duellist's parry.",
+		"levels": [
+			{"dmg": [1, 1], "knock": [120.0, 150.0], "arc": [100.0, 100.0], "cd": [0.28, 0.38], "reach": 54.0},
+			{"dmg": [1, 1, 1], "knock": [120.0, 120.0, 420.0], "arc": [105.0, 105.0, 140.0], "cd": [0.24, 0.24, 0.45], "reach": 56.0},
+			{"dmg": [1, 1, 2], "knock": [130.0, 130.0, 560.0], "arc": [110.0, 110.0, 150.0], "cd": [0.2, 0.2, 0.45], "reach": 58.0},
+		],
+		"forks": {
+			"a": {"name": "Whirlwind", "desc": "The finisher is a full spin that hits all around you.", "set": {"spin": true, "arc": [110.0, 110.0, 360.0], "knock": [130.0, 130.0, 620.0]}},
+			"b": {"name": "Duellist", "desc": "Faster cuts, a wider parry window, and every parry ripostes.", "set": {"cd": [0.17, 0.17, 0.4], "parry_bonus": 0.12, "riposte": true}},
+		},
+	},
+	"pike": {
+		"name": "Pike", "short": "Pike", "kind": "melee", "anim": "thrust", "price": 300,
+		"desc": "Long reach in a narrow line. Keep them off you.",
+		"levels": [
+			{"dmg": [1], "knock": [220.0], "arc": [30.0], "cd": [0.45], "reach": 84.0, "lunge": 120.0},
+			{"dmg": [1, 1], "knock": [240.0, 240.0], "arc": [32.0, 32.0], "cd": [0.36, 0.36], "reach": 90.0, "lunge": 150.0},
+			{"dmg": [1, 2], "knock": [300.0, 320.0], "arc": [36.0, 36.0], "cd": [0.32, 0.32], "reach": 98.0, "lunge": 170.0},
+		],
+		"forks": {
+			"a": {"name": "Skewer", "desc": "Both thrusts hit for 2 and drive guards back hard.", "set": {"dmg": [2, 2], "knock": [380.0, 420.0]}},
+			"b": {"name": "Long step", "desc": "Huge reach and a lunge that carries you into the thrust.", "set": {"reach": 125.0, "lunge": 280.0}},
+		},
+	},
+	"maul": {
+		"name": "Iron maul", "short": "Maul", "kind": "melee", "anim": "smash", "price": 400,
+		"desc": "Slow and brutal. Smashes through shields.",
+		"levels": [
+			{"dmg": [1], "knock": [520.0], "arc": [120.0], "cd": [0.85], "reach": 58.0, "breaks_shields": true, "delay": 0.24},
+			{"dmg": [2], "knock": [600.0], "arc": [130.0], "cd": [0.78], "reach": 60.0, "breaks_shields": true, "delay": 0.22},
+			{"dmg": [2], "knock": [700.0], "arc": [140.0], "cd": [0.62], "reach": 62.0, "breaks_shields": true, "delay": 0.19},
+		],
+		"forks": {
+			"a": {"name": "Quake", "desc": "The slam stuns everyone close by.", "set": {"quake": 110.0}},
+			"b": {"name": "Heft", "desc": "Swing it almost as fast as a sword.", "set": {"cd": [0.42], "delay": 0.14}},
+		},
+	},
+	"skillet": {
+		"name": "Cook's skillet", "short": "Skillet", "kind": "melee", "anim": "slash", "price": 200,
+		"desc": "BONG. Stuns what it hits, and it's very easy to parry with.",
+		"levels": [
+			{"dmg": [1], "knock": [200.0], "arc": [120.0], "cd": [0.42], "reach": 48.0, "stun": 0.5, "parry_bonus": 0.25},
+			{"dmg": [1], "knock": [220.0], "arc": [120.0], "cd": [0.4], "reach": 50.0, "stun": 0.6, "parry_bonus": 0.25, "reflect": true},
+			{"dmg": [1, 1], "knock": [220.0, 260.0], "arc": [120.0, 120.0], "cd": [0.32, 0.4], "reach": 50.0, "stun": 0.9, "parry_bonus": 0.3, "reflect": true},
+		],
+		"forks": {
+			"a": {"name": "Dinner bell", "desc": "Every BONG stuns everyone around the one you hit.", "set": {"bong_radius": 90.0}},
+			"b": {"name": "Cast iron", "desc": "Hits for 2, and swatted bolts fly back twice as deadly.", "set": {"dmg": [2, 2], "reflect_mult": 2}},
+		},
+	},
+	"flail": {
+		"name": "Chain flail", "short": "Flail", "kind": "melee", "anim": "thrust", "price": 350,
+		"desc": "Hooks a guard at range and yanks him to you. Set up your kicks.",
+		"levels": [
+			{"dmg": [1], "knock": [-260.0], "arc": [50.0], "cd": [0.75], "reach": 110.0, "stun": 0.3},
+			{"dmg": [1], "knock": [-280.0], "arc": [55.0], "cd": [0.6], "reach": 115.0, "stun": 0.5},
+			{"dmg": [2], "knock": [-300.0], "arc": [60.0], "cd": [0.55], "reach": 125.0, "stun": 0.5},
+		],
+		"forks": {
+			"a": {"name": "Grapple", "desc": "Yanked guards land at your feet stunned for a second.", "set": {"knock": [-380.0], "stun": 1.0}},
+			"b": {"name": "Morning star", "desc": "A wide, spiked swing that hooks several at once.", "set": {"arc": [100.0], "dmg": [2]}},
+		},
+	},
+	"crossbow": {
+		"name": "Crossbow", "short": "Xbow", "kind": "crossbow", "anim": "strike", "price": 350, "ammo": 8,
+		"desc": "Slow to reload, hits hard at range. Comes with 8 bolts.",
+		"levels": [
+			{"dmg": 1, "reload": 1.2, "knock": 160.0},
+			{"dmg": 2, "reload": 1.1, "knock": 180.0},
+			{"dmg": 2, "reload": 0.8, "knock": 200.0},
+		],
+		"forks": {
+			"a": {"name": "Piercing", "desc": "Bolts punch through two guards.", "set": {"pierce": 2}},
+			"b": {"name": "Repeater", "desc": "Reloads in under half a second.", "set": {"reload": 0.45}},
+		},
+	},
+	"bow": {
+		"name": "Shortbow", "short": "Bow", "kind": "bow", "anim": "strike", "price": 300, "ammo": 8,
+		"desc": "Hold to draw. Tap for quick weak shots, full draw for a heavy one. Uses bolts as arrows.",
+		"levels": [
+			{"dmg_quick": 1, "dmg_full": 1, "draw": 0.9, "knock_quick": 100.0, "knock_full": 300.0, "cd": 0.3},
+			{"dmg_quick": 1, "dmg_full": 2, "draw": 0.8, "knock_quick": 110.0, "knock_full": 340.0, "cd": 0.3},
+			{"dmg_quick": 1, "dmg_full": 2, "draw": 0.55, "knock_quick": 120.0, "knock_full": 380.0, "cd": 0.25},
+		],
+		"forks": {
+			"a": {"name": "Volley", "desc": "A full draw looses three arrows in a fan.", "set": {"volley": 3}},
+			"b": {"name": "Hunter", "desc": "A full draw hits for 3 and knocks guards flying.", "set": {"dmg_full": 3, "knock_full": 560.0}},
+		},
+	},
+	"sling": {
+		"name": "Sling", "short": "Sling", "kind": "sling", "anim": "strike", "price": 150,
+		"desc": "Never runs out: there are always stones. Stuns, doesn't kill (at first).",
+		"levels": [
+			{"dmg": 0, "knock": 260.0, "stun": 0.6, "cd": 0.9},
+			{"dmg": 0, "knock": 300.0, "stun": 1.0, "cd": 0.75},
+			{"dmg": 1, "knock": 320.0, "stun": 1.0, "cd": 0.7},
+		],
+		"forks": {
+			"a": {"name": "Heavy stone", "desc": "Hurls guards back and stuns them for longer.", "set": {"knock": 520.0, "stun": 1.6}},
+			"b": {"name": "Quick hands", "desc": "Sling a stone every 0.4 seconds.", "set": {"cd": 0.4}},
+		},
+	},
+	"wasps": {
+		"name": "Jar of wasps", "short": "Wasps", "kind": "throw", "anim": "strike", "price": 120,
+		"desc": "Shatters into a cloud. Stung guards go berserk and attack each other.",
+		"levels": [{"radius": 85.0, "confuse": 5.0}],
+	},
+	"grease": {
+		"name": "Bucket of grease", "short": "Grease", "kind": "throw", "anim": "strike", "price": 100,
+		"desc": "A slick puddle. Guards slip in it and slide twice as far when hit.",
+		"levels": [{"radius": 80.0, "life": 15.0}],
+	},
+}
+
+static func max_level(id: String) -> int:
+	var w: Dictionary = WEAPONS[id]
+	return w.levels.size() + (1 if w.has("forks") else 0)
+
+## Stats for a weapon at a level (1-based). Level IV is level III with the fork applied.
+static func stats(id: String, level: int = 1, fork: String = "") -> Dictionary:
+	var w: Dictionary = WEAPONS.get(id, WEAPONS["rusty"])
+	var levels: Array = w.levels
+	var s: Dictionary = (levels[clampi(level, 1, levels.size()) - 1] as Dictionary).duplicate(true)
+	if level >= 4 and w.has("forks") and w.forks.has(fork):
+		var over: Dictionary = w.forks[fork].set
+		for k in over:
+			s[k] = over[k]
+	return s
+
+static func level_name(id: String, level: int, fork: String = "") -> String:
+	if level >= 4 and WEAPONS[id].has("forks") and WEAPONS[id].forks.has(fork):
+		return "IV " + WEAPONS[id].forks[fork].name
+	return ROMAN[clampi(level, 0, 4)]
+
+static func is_throwable(id: String) -> bool:
+	return WEAPONS.get(id, {}).get("kind", "") == "throw"
+
+static func uses_bolts(id: String) -> bool:
+	var k: String = WEAPONS.get(id, {}).get("kind", "")
+	return k == "crossbow" or k == "bow"

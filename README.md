@@ -1,11 +1,20 @@
 # Top Down Dungeon
 
 > **Branch `combat-prototype`: "Pit Fights in the Drop".** An experiment that turns the sandbox into a physics brawler. Waves of hunters pour into the main hall and always know where you are.
-> - **You start weak:** a rusty two-hit blade, one kick charge, 4 health. **Points are money:** after every wave a shop offers four upgrades with prices. Buy as many as you can afford, save up, or reroll the offers for points. Your score is everything you ever earned, and spending doesn't lower it. New weapons change how you fight:
->   - **Gaolwarden's sword:** a three-hit combo with a heavy finisher.
->   - **Iron maul:** slow, huge knockback, smashes through shields.
->   - **Pike:** long reach in a narrow line.
->   - **Other upgrades:** hobnailed boots, iron collar (armour), hearty, riposte, Feed the Drop (pit kills heal), quick step, field dressing.
+> - **You start weak:** a rusty two-hit blade, one kick charge, 4 health. Points are money, spent in two places:
+>   - **The Pit Master's racks** in the hall: weapons, armour, wasps, grease, bolts and bandages. Stand at one and press **F**. They're open even mid-wave, and the good stuff is in risky spots: the pike on the chasm's rim, the maul beside the cistern, the bow out on the bridge.
+>   - **Upgrade trees** between waves: **Boot** (kick), **Hide** (survival) and **Crowd** (points). Each is a chain of small steps with either/or forks, so your build commits.
+> - **Weapons are yours for the run** (a hotbar: 1-9 or the mouse wheel). Each starts at level I, deliberately modest. **Kills with a weapon build its mastery**; once there, buy its next level in the trees. **Level IV is a fork** between two versions.
+>   - **Sword:** grows a finisher; IV *Whirlwind* (spinning finisher) or *Duellist* (fast cuts, ripostes).
+>   - **Pike:** long, narrow reach; IV *Skewer* or *Long step*.
+>   - **Maul:** slow, smashes shields, lands a beat late; IV *Quake* (stuns all around) or *Heft* (fast).
+>   - **Cook's skillet:** **BONG**, which stuns; parries very early; from II it swats crossbow bolts back at the shooter. IV *Dinner bell* or *Cast iron*.
+>   - **Chain flail:** hooks a guard at range and **yanks him to your feet**, ready for a kick. IV *Grapple* or *Morning star*.
+>   - **Crossbow:** slow and hard-hitting; IV *Piercing* or *Repeater*.
+>   - **Shortbow:** **hold to draw**, tap for quick weak shots, full draw for heavy ones; IV *Volley* or *Hunter*.
+>   - **Sling:** never runs out of stones; stuns; IV *Heavy stone* or *Quick hands*.
+>   - **Jar of wasps:** stung guards go berserk and attack each other (friendly fire, ×2 points).
+>   - **Bucket of grease:** guards slip, and slide almost twice as far when hit.
 > - **Dangerous enemies:**
 >   - **Attack slots:** only the closest few hunters attack at once, while the rest **circle you** and close in. More may attack as the waves go on.
 >   - **Faster attacks:** quicker wind-ups, feints, and two-hit combos.
@@ -14,7 +23,7 @@
 >   - **Crossbowmen:** keep their distance, aim with a visible line that locks just before the shot, and can shoot their own side.
 >   - **Shieldbearers:** block slashes from the front, so you need to kick the shield aside, get round them, or bring a maul.
 >   - **Also:** hounds and the Gaoler. From wave 6, hits do 2 damage.
-> - **Your tools:** slash (LMB, a combo with your weapon), kick (RMB), **parry** (slash in the last moment of a wind-up), and **perfect dodge** (dodge an attack about to land: time slows and your next hit counts double).
+> - **Your tools:** attack (LMB), kick (RMB), **parry** (slash in the last moment of a wind-up), and **perfect dodge** (dodge an attack about to land: time slows and your next hit counts double).
 > - **Every weapon moves differently:**
 >   - **Blades:** sweep with a crescent trail, alternating sides through the combo; the sword's finisher is a full spin.
 >   - **Pike:** a thrust that steps you forward.
