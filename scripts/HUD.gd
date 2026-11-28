@@ -59,6 +59,62 @@ func _draw_offscreen_pickups(vp: Vector2) -> void:
 		var side := dir.orthogonal() * 7.0
 		canvas.draw_colored_polygon(PackedVector2Array([at + dir * 10.0, at - dir * 4.0 + side, at - dir * 4.0 - side]), c)
 
+## "[F] Put on bronze cuirass" over the player when standing on gear.
+func _draw_pickup_prompt() -> void:
+	if player.is_dead:
+		return
+	var g: Node = player.gear_at_feet()
+	if g == null:
+		return
+	var xf := canvas.get_viewport().get_canvas_transform()
+	var at: Vector2 = xf * player.global_position + Vector2(0, -62)
+	var line1: String = "[F]  Put on " + g.item_name()
+	var line2: String = player.gear_change_text(g.slot, g.tier)
+	var w := maxf(_text_width(line1, 15), _text_width(line2, 12)) + 20.0
+	var h := 44.0 if line2 != "" else 26.0
+	canvas.draw_rect(Rect2(at.x - w * 0.5, at.y - 18, w, h), Color(0, 0, 0, 0.65))
+	_text(Vector2(at.x - _text_width(line1, 15) * 0.5, at.y), line1, 15, Color(0.75, 1.0, 0.85))
+	if line2 != "":
+		var good: bool = line2.begins_with("armour +")
+		var bad: bool = line2.begins_with("armour -")
+		var c := Color(0.6, 1.0, 0.6) if good else (Color(1.0, 0.6, 0.5) if bad else Color(0.78, 0.76, 0.7))
+		_text(Vector2(at.x - _text_width(line2, 12) * 0.5, at.y + 18), line2, 12, c)
+
+## Kill tally or wave box, pickup prompts, controls and the centre message.
+func _draw_status_and_help(vp: Vector2, light: Color) -> void:
+	var k: Dictionary = main.kills
+	var lines := [
+		"Guards left: %d / %d" % [main.enemies_left, main.enemies_total],
+		"Bolt %d   Blade %d   Sneak %d" % [k.bolt, k.blade, k.sneak],
+		"Pit %d   Water %d   Crush %d" % [k.pit, k.water, k.crush],
+	]
+	if main.mode == "combat":
+		lines = [
+			"Wave %d   (%d left)" % [main.wave, maxi(main.wave_alive, 0)],
+			"Score %d   Best %d" % [main.score, maxi(main.best_score, main.score)],
+			"Chain x%d" % main.chain if main.chain > 1 else "Pit / water kills x3, crush x2",
+		]
+	var box_w := 250.0
+	canvas.draw_rect(Rect2(vp.x - box_w - 12, 12, box_w, 74), Color(0, 0, 0, 0.5))
+	for i in lines.size():
+		_text(Vector2(vp.x - box_w, 34 + i * 20), lines[i], 14, light)
+	if main.mode == "combat" and main.chain_timer > 0.0:
+		canvas.draw_rect(Rect2(vp.x - box_w, 82, (box_w - 24) * main.chain_timer / main.CHAIN_TIME, 3), Color(1.0, 0.75, 0.3))
+	if player.crit_ready:
+		_text(Vector2(24, 160), "CRITICAL READY: next hit counts double", 14, Color(0.7, 0.95, 1.0))
+
+	_draw_offscreen_pickups(vp)
+	_draw_pickup_prompt()
+
+	var help := [
+		"WASD move  |  Mouse aim  |  LMB attack (combo)  |  RMB kick  |  attack a wind-up to PARRY",
+		"C / Ctrl crouch  |  Space dodge  |  F pick up gear  |  R restart room  |  Esc pause",
+	]
+	for i in help.size():
+		_text(Vector2(16, vp.y - 34 + i * 18), help[i], 13, Color(0.8, 0.78, 0.72, 0.8))
+
+	_draw_message(vp, light)
+
 func _draw_hud() -> void:
 	if player == null or main == null:
 		return
@@ -85,7 +141,10 @@ func _draw_hud() -> void:
 		var cc := Color(0.9, 0.85, 0.6) if i < player.charges else Color(0.3, 0.3, 0.28)
 		canvas.draw_rect(Rect2(250 - i * 10, 76, 7, 7), cc)
 
-	# Light meter: how visible you are right now.
+	# Light meter: how visible you are right now (stealth only).
+	if main.mode == "combat":
+		_draw_status_and_help(vp, light)
+		return
 	var lv: float = player.light_level
 	var label := "LIT" if lv >= 0.6 else ("DIM" if lv >= 0.25 else "DARK")
 	var eye := Vector2(30, 128)
@@ -100,36 +159,9 @@ func _draw_hud() -> void:
 	if player.crouching:
 		_text(Vector2(270, 133), "CROUCHED", 14, Color(0.75, 0.82, 1.0))
 
-	var k: Dictionary = main.kills
-	var lines := [
-		"Guards left: %d / %d" % [main.enemies_left, main.enemies_total],
-		"Bolt %d   Blade %d   Sneak %d" % [k.bolt, k.blade, k.sneak],
-		"Pit %d   Water %d   Crush %d" % [k.pit, k.water, k.crush],
-	]
-	if main.mode == "combat":
-		lines = [
-			"Wave %d   (%d left)" % [main.wave, maxi(main.wave_alive, 0)],
-			"Score %d   Best %d" % [main.score, maxi(main.best_score, main.score)],
-			"Chain x%d" % main.chain if main.chain > 1 else "Pit / water kills x3, crush x2",
-		]
-	var box_w := 250.0
-	canvas.draw_rect(Rect2(vp.x - box_w - 12, 12, box_w, 74), Color(0, 0, 0, 0.5))
-	for i in lines.size():
-		_text(Vector2(vp.x - box_w, 34 + i * 20), lines[i], 14, light)
-	if main.mode == "combat" and main.chain_timer > 0.0:
-		canvas.draw_rect(Rect2(vp.x - box_w, 82, (box_w - 24) * main.chain_timer / main.CHAIN_TIME, 3), Color(1.0, 0.75, 0.3))
-	if player.crit_ready:
-		_text(Vector2(24, 160), "CRITICAL READY: next hit counts double", 14, Color(0.7, 0.95, 1.0))
+	_draw_status_and_help(vp, light)
 
-	_draw_offscreen_pickups(vp)
-
-	var help := [
-		"WASD move  |  Mouse aim  |  LMB attack (combo)  |  RMB kick  |  attack a wind-up to PARRY",
-		"C / Ctrl crouch  |  Space dodge  |  R restart room  |  Esc pause",
-	]
-	for i in help.size():
-		_text(Vector2(16, vp.y - 34 + i * 18), help[i], 13, Color(0.8, 0.78, 0.72, 0.8))
-
+func _draw_message(vp: Vector2, light: Color) -> void:
 	if message != "":
 		var parts := message.split("\n")
 		var h := parts.size() * 34.0 + 24.0

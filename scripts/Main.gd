@@ -23,6 +23,8 @@ const UpgradeDraft = preload("res://scripts/UpgradeDraft.gd")
 ## Combat: how many hunters may attack at once (the rest circle). Grows with the waves.
 const BASE_ATTACK_SLOTS := 2
 var drafting := false
+var gear_dropped_this_wave := false
+const GearPickup = preload("res://scripts/GearPickup.gd")
 ## Where waves come in: doorways and corners of the main hall.
 const SPAWNS := [Vector2(80, 80), Vector2(1320, 80), Vector2(80, 470), Vector2(1330, 330), Vector2(300, 860), Vector2(1000, 860), Vector2(1380, 360), Vector2(360, 960)]
 const CHAIN_TIME := 3.0          # Kill again within this to keep the chain going.
@@ -84,6 +86,7 @@ func _ready() -> void:
 			e.remove_from_group("enemy")
 			e.remove_from_group("pushable")
 			e.queue_free()
+		_clear_map_for_waves()
 		player.died.connect(_on_player_died)
 		hud.setup(self, player)
 		_apply_loadout(1)   # Blade + kick
@@ -110,6 +113,38 @@ func _ready() -> void:
 		add_child(select)
 	else:
 		_apply_loadout(chosen_loadout)
+
+## The wave game doesn't use the stealth room's loot: scattered gear, ammo and crate
+## contents go. Crates stay as things to kick guards into.
+func _clear_map_for_waves() -> void:
+	for n in get_tree().get_nodes_in_group("pickup"):
+		n.remove_from_group("pickup")
+		n.remove_from_group("gear_pickup")
+		n.queue_free()
+	for c in get_node("Props").get_children():
+		if "contents" in c:
+			c.contents = "nothing"
+
+## One hunter per wave carries a piece of gear; better gear later on.
+func _maybe_drop_gear(enemy: Node) -> void:
+	if gear_dropped_this_wave or enemy.scene_file_path.contains("Hound"):
+		return
+	# Exactly one drop per wave, from a random kill: 1 in (hunters still standing).
+	if randf() >= 1.0 / maxf(wave_alive, 1.0):
+		return
+	gear_dropped_this_wave = true
+	var slots := ["torso", "torso", "head", "head", "feet", "hands", "back"]
+	var slot: String = slots.pick_random()
+	var tier := 1
+	if wave >= 6:
+		tier = randi_range(2, 3)
+	elif wave >= 3:
+		tier = randi_range(1, 2)
+	var g := GearPickup.new()
+	g.slot = slot
+	g.tier = tier
+	g.position = enemy.global_position
+	get_node("Props").add_child.call_deferred(g)
 
 func _on_loadout_chosen(loadout: int) -> void:
 	chosen_loadout = loadout
@@ -184,6 +219,7 @@ func _on_upgrade_chosen(id: String) -> void:
 
 func _spawn_wave() -> void:
 	wave += 1
+	gear_dropped_this_wave = false
 	hud.show_message("")
 	Fx.popup(player, player.global_position + Vector2(0, -60), "WAVE %d" % wave, Color(1.0, 0.5, 0.4))
 	var roster := _wave_roster(wave)
@@ -235,6 +271,8 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 		if chain > 1:
 			label += "  CHAIN x%d" % chain
 		Fx.popup(enemy, enemy.global_position + Vector2(0, -44), label, Color(1.0, 0.85, 0.4))
+		if cause != "pit" and cause != "water":   # Gear that fell in the Drop is gone.
+			_maybe_drop_gear(enemy)
 		if (cause == "pit" or cause == "water") and player.upgrades.has("drop"):
 			player.collect("food", 1)
 		wave_alive -= 1

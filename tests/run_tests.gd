@@ -655,21 +655,32 @@ func _run() -> void:
 	_check("footstep plays while walking", played, p._step_player.stream)
 
 	# --- Gear that matters ---
-	# 36. Picking up gear equips it and drops what you wore before.
+	# 36. Gear goes on with the interact key (not by walking over it); the old piece lands beside you.
 	await _fresh()
 	p = scene.get_node("Player")
 	var helm2 = scene.get_node("Gear/LockerHelm")
 	p.global_position = helm2.global_position
 	await _step(5)
-	_check("walking over gear equips it", p.gear().get("head", -1) == 2, p.gear())
+	_check("walking over gear does not equip it", p.gear().get("head", -1) != 2, p.gear())
+	_check("standing on gear offers it", p.gear_at_feet() == helm2)
+	_check("the prompt says what changes", p.gear_change_text("head", 2).contains("armour +1"), p.gear_change_text("head", 2))
+	p.pick_up()
+	await _step(2)
+	_check("interact equips it", p.gear().get("head", -1) == 2, p.gear())
 	_check("armour from the helm", p.armor_max == 1 and p.armor == 1, [p.armor, p.armor_max])
 	p.global_position = scene.get_node("Gear/RelicHelm").global_position
-	await _step(5)
-	var dropped_helm := false
-	for n in get_nodes_in_group("pickup"):
-		if n.get("slot") == "head" and n.get("tier") == 2:
-			dropped_helm = true
-	_check("old helm dropped for swapping back", p.gear().get("head", -1) == 3 and dropped_helm, p.gear())
+	await _step(3)
+	p.pick_up()
+	await _step(3)
+	var dropped_helm: Node = null
+	for n in get_nodes_in_group("gear_pickup"):
+		if n.slot == "head" and n.tier == 2:
+			dropped_helm = n
+	_check("old helm set down for swapping back", p.gear().get("head", -1) == 3 and dropped_helm != null, p.gear())
+	_check("...beside you, not under your feet", dropped_helm != null and p.gear_at_feet() != dropped_helm,
+		dropped_helm.global_position.distance_to(p.global_position) if dropped_helm != null else -1.0)
+	await _step(10)
+	_check("standing still never swaps it back", p.gear().get("head", -1) == 3, p.gear())
 
 	# 37. Armour absorbs hits before health.
 	await _fresh()
@@ -959,6 +970,25 @@ func _run() -> void:
 	await _step(3)
 	_check("picking an upgrade resumes the fight", not paused and not scene.drafting, paused)
 
+	# W1. The wave game clears the stealth room's loot; one hunter per wave drops gear.
+	_check("no scattered gear or ammo in the wave game", get_nodes_in_group("pickup").filter(func(n): return n.kind == "gear" or n.kind == "bolt" or n.kind == "rock").size() <= 1,
+		get_nodes_in_group("pickup").size())
+	var crate_loot := 0
+	for cr in scene.get_node("Props").get_children():
+		if "contents" in cr and cr.contents != "nothing":
+			crate_loot += 1
+	_check("crates are empty in the wave game", crate_loot == 0, crate_loot)
+	var gear_before: int = get_nodes_in_group("gear_pickup").size()
+	await _step(160)   # The next wave comes in.
+	for e in get_nodes_in_group("enemy"):
+		e.take_damage(99, "blade", false)
+	await _step(200)
+	_check("a cleared wave leaves at most one piece of gear", get_nodes_in_group("gear_pickup").size() - gear_before <= 1,
+		get_nodes_in_group("gear_pickup").size() - gear_before)
+	for n in scene.get_children():
+		if n.has_signal("chosen"):
+			n._pick(0)
+	await _step(3)
 	# P1. Esc pauses the game (not over the draft); the menu resumes it.
 	var pm: Node = null
 	for n in scene.get_children():

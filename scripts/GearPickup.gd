@@ -1,6 +1,7 @@
 extends Area2D
-## A piece of gear lying on the floor. Walk over it to put it on. Whatever you were
-## wearing in that slot drops in its place, so you can always swap back.
+## A piece of gear lying on the floor. Stand on it and press F (interact) to put it on;
+## walking over it does nothing, so you never change clothes by accident. Whatever you
+## were wearing in that slot is set down beside you, so you can always swap back.
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
@@ -10,9 +11,9 @@ const PickupMarker = preload("res://scripts/fx/PickupMarker.gd")
 @export var tier: int = 1
 
 const TIER_COLORS := [Color(0.6, 0.6, 0.62), Color(0.62, 0.5, 0.38), Color(0.7, 0.28, 0.25), Color(0.85, 0.65, 0.3)]
+## How close you must stand to pick it up.
+const REACH := 26.0
 
-## A freshly dropped item waits until you step off it before it can be picked up again.
-var armed := true
 var _t := 0.0
 
 func _ready() -> void:
@@ -21,12 +22,12 @@ func _ready() -> void:
 	monitorable = false
 	var cs := CollisionShape2D.new()
 	var c := CircleShape2D.new()
-	c.radius = 14.0
+	c.radius = REACH
 	cs.shape = c
 	add_child(cs)
 	z_index = -1
 	add_to_group("pickup")
-	body_exited.connect(func(b): if b.is_in_group("player"): armed = true)
+	add_to_group("gear_pickup")
 	_add_marker.call_deferred()
 
 var kind: String:
@@ -43,21 +44,23 @@ func _add_marker() -> void:
 func _physics_process(delta: float) -> void:
 	_t += delta
 	queue_redraw()
-	if not armed:
-		return
-	for body in get_overlapping_bodies():
-		if body.has_method("equip") and not body.is_dead:
-			var old: int = body.equip(slot, tier)
-			Fx.popup(body, body.global_position + Vector2(0, -44), "+ " + body.GEAR_NAMES[slot][tier], Color(0.75, 0.95, 0.85))
-			if old >= 0 and not (slot == "hands" and old == 0):   # Broken shackles are just thrown away.
-				var drop: Area2D = (load("res://scripts/GearPickup.gd") as GDScript).new()
-				drop.slot = slot
-				drop.tier = old
-				drop.armed = false
-				drop.position = global_position
-				get_parent().add_child.call_deferred(drop)
-			queue_free()
-			return
+
+func item_name() -> String:
+	var names: Dictionary = (load("res://scripts/Player.gd") as GDScript).GEAR_NAMES
+	return names[slot][tier]
+
+## Put it on `player`. The piece it replaces lands a short way off, to the side.
+func take(player: Node) -> void:
+	var old: int = player.equip(slot, tier)
+	Fx.popup(player, player.global_position + Vector2(0, -44), "+ " + item_name(), Color(0.75, 0.95, 0.85))
+	if old >= 0 and not (slot == "hands" and old == 0):   # Broken shackles are just thrown away.
+		var drop: Area2D = (load("res://scripts/GearPickup.gd") as GDScript).new()
+		drop.slot = slot
+		drop.tier = old
+		var side: Vector2 = player.aim.orthogonal() if "aim" in player else Vector2.RIGHT
+		drop.position = player.global_position - side * 34.0 + Vector2(0, 6)
+		get_parent().add_child.call_deferred(drop)
+	queue_free()
 
 func _draw() -> void:
 	var c: Color = TIER_COLORS[clampi(tier, 0, 3)]

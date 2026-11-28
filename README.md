@@ -20,6 +20,8 @@
 >   - **Pike:** a thrust that steps you forward.
 >   - **Maul:** goes up overhead and lands **a beat later**, with a shockwave.
 >   - **Kick:** a four-frame kick with a dust puff.
+> - **No loot hunting:** the stealth room's scattered gear, ammo and crate contents are cleared in the wave game. Instead, **one hunter per wave drops a piece of gear** when he dies (better gear in later waves; it's lost if he falls into the Drop).
+> - **Gear needs a button:** stand on it and press **F**. A prompt shows what it changes ("armour +2, replaces leather jerkin"). Walking over gear does nothing, and what you take off is set down beside you, not under your feet.
 > - **Esc pauses** (resume, restart, quit, controls). **R restarts the room** any time, even while paused.
 > - **Score:** pit and water kills ×3, crushes ×2, **friendly fire** ×2, and quick kills chain. Some hunters drop food.
 > - The original stealth sandbox is still here: set `mode` to `sandbox` on the Main node.
@@ -79,7 +81,8 @@ A gray-box test area for physics combat, before building real floors, keys and p
 | Dodge (brief invulnerability, 1s cooldown) | Space or Shift |
 | Crouch | Hold C or Ctrl |
 | Pause menu (resume, restart, change loadout in the sandbox, quit) | Esc |
-| Cycle whole gear sets (testing) | G |
+| Pick up gear you're standing on | F |
+| Cycle whole gear sets (testing, sandbox only) | G |
 | Reset room | R |
 
 ## Floor art

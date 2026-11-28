@@ -278,8 +278,10 @@ func _physics_process(delta: float) -> void:
 		hurt_velocity = hurt_velocity.move_toward(Vector2.ZERO, HURT_FRICTION * delta)
 		if Input.is_action_just_pressed("dodge") and dodge_cd <= 0.0:
 			start_dodge(input if input != Vector2.ZERO else aim)
-		if Input.is_action_just_pressed("gear_preset"):
+		if Input.is_action_just_pressed("gear_preset") and not brawler_kit:
 			cycle_gear()
+		if Input.is_action_just_pressed("interact"):
+			pick_up()
 		if allow_loadout_swap and Input.is_action_just_pressed("swap_loadout"):
 			loadout = Loadout.BLADE if loadout == Loadout.CROSSBOW else Loadout.CROSSBOW
 			primary_cd = 0.0
@@ -378,6 +380,46 @@ func equip(slot: String, tier: int) -> int:
 	armor = clampi(armor + maxi(armor_max - old_max, 0), 0, armor_max)
 	return old
 
+## The gear you're standing on (closest piece), or null.
+func gear_at_feet() -> Node:
+	var best: Node = null
+	var best_d := INF
+	for g in get_tree().get_nodes_in_group("gear_pickup"):
+		var d: float = global_position.distance_to(g.global_position)
+		if d <= g.REACH + RADIUS and d < best_d:
+			best = g
+			best_d = d
+	return best
+
+## Interact: put on the gear you're standing on.
+func pick_up() -> bool:
+	if is_dead:
+		return false
+	var g := gear_at_feet()
+	if g == null:
+		return false
+	g.take(self)
+	return true
+
+## What putting this piece on would change, e.g. "armour 1 -> 3, louder".
+func gear_change_text(slot: String, tier: int) -> String:
+	var now: Dictionary = GEAR_STATS.get(slot, {}).get(gear().get(slot, -1), {})
+	var new: Dictionary = GEAR_STATS.get(slot, {}).get(tier, {})
+	var parts := []
+	var a0: int = now.get("armor", 0)
+	var a1: int = new.get("armor", 0)
+	if a0 != a1:
+		parts.append("armour %+d" % (a1 - a0))
+	if not brawler_kit:
+		var c0: float = now.get("clank", 0.0)
+		var c1: float = new.get("clank", 0.0)
+		if c1 > c0: parts.append("louder")
+		elif c1 < c0: parts.append("quieter")
+	var cur: int = gear().get(slot, -1)
+	if cur >= 0:
+		parts.append("replaces " + GEAR_NAMES[slot].get(cur, "?"))
+	return ", ".join(parts)
+
 func _recalc_gear() -> void:
 	step_mult = 1.0; clank = 0.0; notice_mult = 1.0; armor_max = 0
 	for slot in gear():
@@ -414,6 +456,8 @@ func gear_summary() -> String:
 	var parts := []
 	if armor_max > 0:
 		parts.append("armour %d/%d" % [armor, armor_max])
+	if brawler_kit:   # Stealth stats mean nothing in the wave game.
+		return "  |  ".join(parts)
 	if disguise_level() >= 1.0:
 		parts.append("DISGUISED")
 	elif disguise_level() > 0.0:
@@ -853,7 +897,7 @@ func _draw_overlay() -> void:
 	else:
 		var blade := Color(0.6, 0.5, 0.4, alpha) if brawler_kit and weapon == "rusty" else Color(0.8, 0.82, 0.86, alpha)
 		o.draw_line(hand + wd * 6.0, hand + wd * (RADIUS + (10.0 if weapon == "rusty" else 13.0)), blade, 3.0)
-		if rocks > 0:
+		if rocks > 0 and not brawler_kit:
 			var target_local := _rock_target() - global_position
 			var rc := Color(0.85, 0.85, 0.85, 0.35 if charges > 0 else 0.12)
 			o.draw_arc(target_local, 10.0, 0.0, TAU, 16, rc, 1.5)
