@@ -91,10 +91,10 @@ func _draw_status_and_help(vp: Vector2, light: Color) -> void:
 	if main.mode == "combat":
 		lines = [
 			"Wave %d   (%d left)" % [main.wave, maxi(main.wave_alive, 0)],
-			"Score %d   Best %d" % [main.score, maxi(main.best_score, main.score)],
+			"Points %d   Score %d   Best %d" % [main.purse, main.score, maxi(main.best_score, main.score)],
 			"Chain x%d" % main.chain if main.chain > 1 else "Pit / water kills x3, crush x2",
 		]
-	var box_w := 250.0
+	var box_w := 300.0
 	canvas.draw_rect(Rect2(vp.x - box_w - 12, 12, box_w, 74), Color(0, 0, 0, 0.5))
 	for i in lines.size():
 		_text(Vector2(vp.x - box_w, 34 + i * 20), lines[i], 14, light)

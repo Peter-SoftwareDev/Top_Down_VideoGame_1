@@ -1,7 +1,7 @@
 # Top Down Dungeon
 
 > **Branch `combat-prototype`: "Pit Fights in the Drop".** An experiment that turns the sandbox into a physics brawler. Waves of hunters pour into the main hall and always know where you are.
-> - **You start weak:** a rusty two-hit blade, one kick charge, 4 health. **After every wave you choose 1 of 3 upgrades.** New weapons change how you fight:
+> - **You start weak:** a rusty two-hit blade, one kick charge, 4 health. **Points are money:** after every wave a shop offers four upgrades with prices. Buy as many as you can afford, save up, or reroll the offers for points. Your score is everything you ever earned, and spending doesn't lower it. New weapons change how you fight:
 >   - **Gaolwarden's sword:** a three-hit combo with a heavy finisher.
 >   - **Iron maul:** slow, huge knockback, smashes through shields.
 >   - **Pike:** long reach in a narrow line.
@@ -23,7 +23,7 @@
 > - **No loot hunting:** the stealth room's scattered gear, ammo and crate contents are cleared in the wave game. Instead, **one hunter per wave drops a piece of gear** when he dies (better gear in later waves; it's lost if he falls into the Drop).
 > - **Gear needs a button:** stand on it and press **F**. A prompt shows what it changes ("armour +2, replaces leather jerkin"). Walking over gear does nothing, and what you take off is set down beside you, not under your feet.
 > - **Esc pauses** (resume, restart, quit, controls). **R restarts the room** any time, even while paused.
-> - **Score:** pit and water kills ×3, crushes ×2, **friendly fire** ×2, and quick kills chain. Some hunters drop food.
+> - **Score (and money):** pit and water kills ×3, crushes ×2, **friendly fire** ×2, and quick kills chain. Some hunters drop food.
 > - The original stealth sandbox is still here: set `mode` to `sandbox` on the Main node.
 >
 > Run the automated checks: `godot --headless --path . -s tests/run_tests.gd`

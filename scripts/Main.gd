@@ -19,7 +19,7 @@ const HOUND_SCENE = preload("res://scenes/Hound.tscn")
 const GAOLER_SCENE = preload("res://scenes/Gaoler.tscn")
 const XBOW_SCENE = preload("res://scenes/Crossbowman.tscn")
 const SHIELD_SCENE = preload("res://scenes/Shieldbearer.tscn")
-const UpgradeDraft = preload("res://scripts/UpgradeDraft.gd")
+const UpgradeShop = preload("res://scripts/UpgradeShop.gd")
 ## Combat: how many hunters may attack at once (the rest circle). Grows with the waves.
 const BASE_ATTACK_SLOTS := 2
 var drafting := false
@@ -33,6 +33,8 @@ const CAUSE_MULT := {"pit": 3.0, "water": 3.0, "crush": 2.0, "friendly": 2.0}
 
 var wave := 0
 var score := 0
+## Points you can spend in the shop between waves. Score is everything you ever earned.
+var purse := 0
 var chain := 0
 var chain_timer := 0.0
 var wave_alive := 0
@@ -199,20 +201,22 @@ func _wave_roster(n: int) -> Array:
 	if n % 3 == 1: r.append(GAOLER_SCENE)
 	return r
 
+## Between waves: the shop, where points buy upgrades.
 func _open_draft() -> void:
 	drafting = true
-	var d := UpgradeDraft.new()
-	d.options = UpgradeDraft.roll(player)
-	if d.options.is_empty():
-		drafting = false
-		return
-	d.chosen.connect(_on_upgrade_chosen)
+	var shop := UpgradeShop.new()
+	shop.main = self
+	shop.player = player
+	shop.bought.connect(_on_upgrade_bought)
+	shop.closed.connect(_on_shop_closed)
 	get_tree().paused = true
-	add_child(d)
+	add_child(shop)
 
-func _on_upgrade_chosen(id: String) -> void:
+func _on_upgrade_bought(id: String) -> void:
 	player.apply_upgrade(id)
-	Fx.popup(player, player.global_position + Vector2(0, -60), UpgradeDraft.POOL[id].title, Color(0.75, 0.95, 0.85))
+	Fx.popup(player, player.global_position + Vector2(0, -60), UpgradeShop.POOL[id].title, Color(0.75, 0.95, 0.85))
+
+func _on_shop_closed() -> void:
 	get_tree().paused = false
 	drafting = false
 	wave_break = 2.0
@@ -265,6 +269,7 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 		chain_timer = CHAIN_TIME
 		var points := int(base * CAUSE_MULT.get(cause, 1.0) * (1.0 + 0.5 * (chain - 1)))
 		score += points
+		purse += points
 		var label := "+%d" % points
 		if CAUSE_MULT.has(cause):
 			label += "  x%d %s" % [int(CAUSE_MULT[cause]), cause.to_upper()]

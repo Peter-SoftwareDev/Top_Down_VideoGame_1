@@ -948,7 +948,7 @@ func _run() -> void:
 	var kc: int = p.secondary_max_charges
 	p.apply_upgrade("boots")
 	_check("boots: harder kick, extra charge", p.kick_force > kf and p.secondary_max_charges == kc + 1)
-	var opts: Array = load("res://scripts/UpgradeDraft.gd").roll(p)
+	var opts: Array = load("res://scripts/UpgradeShop.gd").roll(p, 3)
 	_check("draft offers three, never the weapon in hand", opts.size() == 3 and not opts.has("pike"), opts)
 
 	# D2. Clearing a wave opens the draft (combat mode).
@@ -963,12 +963,27 @@ func _run() -> void:
 	for e in get_nodes_in_group("enemy"):
 		e.take_damage(99, "blade", false)
 	await _step(100)
-	_check("clearing a wave opens the upgrade draft", scene.drafting and paused, [scene.drafting, paused])
+	_check("clearing a wave opens the shop", scene.drafting and paused, [scene.drafting, paused])
+	_check("kills earn spendable points", scene.purse > 0 and scene.purse == scene.score, [scene.purse, scene.score])
+	var shop: Node = null
 	for n in scene.get_children():
-		if n.has_signal("chosen"):
-			n._pick(0)
+		if n.has_signal("bought"):
+			shop = n
+	# Make the test deterministic: offer a known upgrade.
+	shop.options = ["collar", "hearty", "step", "boots"]
+	var score_before: int = scene.score
+	scene.purse = 100
+	_check("can't buy what you can't afford", not shop.buy(0) and scene.purse == 100 and not p.upgrades.has("collar"), scene.purse)
+	scene.purse = 500
+	var armor_before: int = p.armor_max
+	_check("buying spends points and applies the upgrade", shop.buy(0) and scene.purse == 300 and p.armor_max == armor_before + 1, [scene.purse, p.armor_max])
+	_check("a bought offer can't be bought twice", not shop.buy(0) and scene.purse == 300, scene.purse)
+	_check("the same upgrade costs more the second time", shop.price_of("collar", p) == 300, shop.price_of("collar", p))
+	_check("rerolling costs points", shop.reroll() and scene.purse == 260 and shop.reroll_cost == 80, [scene.purse, shop.reroll_cost])
+	_check("spending doesn't lower your score", scene.score == score_before, [scene.score, score_before])
+	shop.finish()
 	await _step(3)
-	_check("picking an upgrade resumes the fight", not paused and not scene.drafting, paused)
+	_check("leaving the shop resumes the fight", not paused and not scene.drafting, paused)
 
 	# W1. The wave game clears the stealth room's loot; one hunter per wave drops gear.
 	_check("no scattered gear or ammo in the wave game", get_nodes_in_group("pickup").filter(func(n): return n.kind == "gear" or n.kind == "bolt" or n.kind == "rock").size() <= 1,
@@ -986,8 +1001,8 @@ func _run() -> void:
 	_check("a cleared wave leaves at most one piece of gear", get_nodes_in_group("gear_pickup").size() - gear_before <= 1,
 		get_nodes_in_group("gear_pickup").size() - gear_before)
 	for n in scene.get_children():
-		if n.has_signal("chosen"):
-			n._pick(0)
+		if n.has_signal("bought"):
+			n.finish()
 	await _step(3)
 	# P1. Esc pauses the game (not over the draft); the menu resumes it.
 	var pm: Node = null
