@@ -18,9 +18,9 @@
 script = ExtResource("1_main")
 
 [node name="Floor" type="Node2D" parent="."]
-position = Vector2(1100, 700)
+position = Vector2(1100, 1000)
 script = ExtResource("2_floor")
-size = Vector2(2200, 1400)
+size = Vector2(2200, 2000)
 albedo_path = "res://assets/art/rooms/test_room_albedo.png"
 normal_path = "res://assets/art/rooms/test_room_normal.png"
 materials_path = "res://assets/art/rooms/test_room_materials.png"
@@ -63,6 +63,18 @@ script = ExtResource("4_hazard")
 kind = 1
 size = Vector2(1000, 130)
 
+[node name="CastingPitW" type="Node2D" parent="Hazards"]
+position = Vector2(520, 1760)
+script = ExtResource("4_hazard")
+size = Vector2(240, 130)
+style = 1
+
+[node name="CastingPitE" type="Node2D" parent="Hazards"]
+position = Vector2(1680, 1760)
+script = ExtResource("4_hazard")
+size = Vector2(240, 130)
+style = 1
+
 [node name="Walls" type="Node2D" parent="."]
 
 [node name="North" type="StaticBody2D" parent="Walls"]
@@ -71,19 +83,61 @@ script = ExtResource("3_wall")
 size = Vector2(2280, 40)
 
 [node name="South" type="StaticBody2D" parent="Walls"]
-position = Vector2(1100, 1420)
+position = Vector2(1100, 2020)
 script = ExtResource("3_wall")
 size = Vector2(2280, 40)
 
-[node name="West" type="StaticBody2D" parent="Walls"]
-position = Vector2(-20, 700)
+[node name="DividerFoundryA" type="StaticBody2D" parent="Walls"]
+position = Vector2(240, 1420)
 script = ExtResource("3_wall")
-size = Vector2(40, 1400)
+size = Vector2(480, 40)
+
+[node name="DividerFoundryB" type="StaticBody2D" parent="Walls"]
+position = Vector2(1150, 1420)
+script = ExtResource("3_wall")
+size = Vector2(1100, 40)
+
+[node name="DividerFoundryC" type="StaticBody2D" parent="Walls"]
+position = Vector2(2010, 1420)
+script = ExtResource("3_wall")
+size = Vector2(380, 40)
+
+[node name="FurnaceStack" type="StaticBody2D" parent="Walls"]
+position = Vector2(1100, 1720)
+script = ExtResource("3_wall")
+size = Vector2(200, 130)
+
+[node name="FoundryPillarA" type="StaticBody2D" parent="Walls"]
+position = Vector2(300, 1580)
+script = ExtResource("3_wall")
+size = Vector2(50, 50)
+
+[node name="FoundryPillarB" type="StaticBody2D" parent="Walls"]
+position = Vector2(1900, 1580)
+script = ExtResource("3_wall")
+size = Vector2(50, 50)
+
+[node name="IngotStackA" type="StaticBody2D" parent="Walls"]
+position = Vector2(800, 1880)
+script = ExtResource("3_wall")
+size = Vector2(90, 24)
+low = true
+
+[node name="IngotStackB" type="StaticBody2D" parent="Walls"]
+position = Vector2(1400, 1560)
+script = ExtResource("3_wall")
+size = Vector2(90, 24)
+low = true
+
+[node name="West" type="StaticBody2D" parent="Walls"]
+position = Vector2(-20, 1000)
+script = ExtResource("3_wall")
+size = Vector2(40, 2000)
 
 [node name="East" type="StaticBody2D" parent="Walls"]
-position = Vector2(2220, 700)
+position = Vector2(2220, 1000)
 script = ExtResource("3_wall")
-size = Vector2(40, 1400)
+size = Vector2(40, 2000)
 
 [node name="DividerEastA" type="StaticBody2D" parent="Walls"]
 position = Vector2(1420, 150)
@@ -212,6 +266,30 @@ script = ExtResource("5_torch")
 position = Vector2(2186, 300)
 script = ExtResource("5_torch")
 
+[node name="FurnaceFireW" type="Node2D" parent="Torches"]
+position = Vector2(970, 1720)
+script = ExtResource("5_torch")
+brazier = true
+light_radius = 240.0
+
+[node name="FurnaceFireE" type="Node2D" parent="Torches"]
+position = Vector2(1230, 1720)
+script = ExtResource("5_torch")
+brazier = true
+light_radius = 240.0
+
+[node name="TorchFoundryW" type="Node2D" parent="Torches"]
+position = Vector2(300, 1986)
+script = ExtResource("5_torch")
+
+[node name="TorchFoundryE" type="Node2D" parent="Torches"]
+position = Vector2(1900, 1986)
+script = ExtResource("5_torch")
+
+[node name="TorchFoundryN" type="Node2D" parent="Torches"]
+position = Vector2(1100, 1454)
+script = ExtResource("5_torch")
+
 [node name="TorchSouthA" type="Node2D" parent="Torches"]
 position = Vector2(400, 1386)
 script = ExtResource("5_torch")
@@ -282,6 +360,14 @@ position = Vector2(1800, 1000)
 script = ExtResource("9_crate")
 contents = "bolt"
 contents_amount = 2
+
+[node name="CrateFoundryA" type="CharacterBody2D" parent="Props"]
+position = Vector2(700, 1600)
+script = ExtResource("9_crate")
+
+[node name="CrateFoundryB" type="CharacterBody2D" parent="Props"]
+position = Vector2(1500, 1880)
+script = ExtResource("9_crate")
 
 [node name="CrateDarkB" type="CharacterBody2D" parent="Props"]
 position = Vector2(2100, 1300)

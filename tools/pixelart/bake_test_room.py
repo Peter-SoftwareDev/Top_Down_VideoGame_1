@@ -10,7 +10,8 @@ layout-driven grime and damp, then writes into assets/art/rooms/:
 
 Areas: main hall = imperial dressed slabs; the Bridge = hewn rock, with an iron catwalk over
 the gap between its pits; the Dark Hall = hewn cells with straw; the Channel = Cistern brick;
-doorways = long sill stones.
+the Cinder Foundry = soot-stained hearth brick, riveted iron plates around the furnace and
+casting pits, and a cooled slag channel with glowing cracks; doorways = long sill stones.
 Run after changing the room's layout:  python3 tools/pixelart/bake_test_room.py
 """
 import os, re, sys
@@ -24,7 +25,7 @@ import style_test as st
 ROOT = st.ROOT
 SCENE = os.path.join(ROOT, "scenes", "Main.tscn")
 OUT = os.path.join(ROOT, "assets", "art", "rooms")
-W, H = 2200, 1400
+W, H = 2200, 2000
 CELL = 16
 MAT = {"stone": 0, "straw": 1, "iron": 2, "brick": 3, "water": 4}
 
@@ -74,9 +75,10 @@ for name, (r, is_water) in hazards.items():
 # --- Areas -------------------------------------------------------------------------
 main = (XX < 1400) & (YY < 900)
 bridge = (XX >= 1440) & (YY < 600)
-dark = (XX >= 1440) & (YY >= 640)
-south = (XX < 1400) & (YY >= 940)
-doorway = ~(main | bridge | dark | south) & ~wall_mask
+dark = (XX >= 1440) & (YY >= 640) & (YY < 1400)
+south = (XX < 1400) & (YY >= 940) & (YY < 1400)
+foundry = YY >= 1440
+doorway = ~(main | bridge | dark | south | foundry) & ~wall_mask
 pn, ps = hazards["BridgePitNorth"][0], hazards["BridgePitSouth"][0]
 walkway = (XX >= max(pn[0], ps[0])) & (XX < min(pn[2], ps[2])) & (YY >= pn[3]) & (YY < ps[1])
 
@@ -100,8 +102,23 @@ straw_noise = M.fbm(H - 640, W - 1440, 40, 3, 106)
 straw = np.zeros((H, W), bool); straw[640:, 1440:] = straw_noise > 0.56
 paint(dark & straw, M.earth_straw, 1440, 640, W, H, "straw", seed=107, straw_amount=0.8)
 
+# The Cinder Foundry: hearth brick; iron plates where the heat and the heavy work are;
+# a cooled slag channel snaking across the floor.
+paint(foundry, M.running_bond_brick, 0, 1440, W, H, "brick", seed=120)
+hot = np.full((H, W), 1e4, np.float32)
+for name, r, low in walls:
+    if name == "FurnaceStack":
+        hot = np.minimum(hot, dist_rect(r) - 30)
+for name in ("CastingPitW", "CastingPitE"):
+    hot = np.minimum(hot, dist_rect(hazards[name][0]))
+plates = foundry & (hot < 60 + (M.fbm(H, W, 30, 2, 121) - 0.5) * 30)
+paint(plates, M.iron_plates, 0, 1440, W, H, "iron", seed=122)
+wob = np.sin(XX / 140.0) * 40 + (M.fbm(H, W, 60, 2, 123) - 0.5) * 30
+slag = foundry & (np.abs(YY - 1900 - wob) < 16) & (XX > 120) & (XX < 2080) & ~plates
+paint(slag, M.slag_channel, 0, 1440, W, H, "iron", seed=124)
+
 # Doorways: one long dressed sill stone each.
-e_door = np.minimum.reduce([np.abs(XX - 1400), np.abs(1440 - XX), np.abs(YY - 900), np.abs(940 - YY), np.abs(YY - 600), np.abs(640 - YY)])
+e_door = np.minimum.reduce([np.abs(XX - 1400), np.abs(1440 - XX), np.abs(YY - 900), np.abs(940 - YY), np.abs(YY - 600), np.abs(640 - YY), np.abs(YY - 1400), np.abs(1440 - YY)])
 bev = np.clip(e_door / 5.0, 0, 1)
 sill = M.mix(M.col("stone3"), M.col("stone5"), (bev * 0.55 + M.fbm(H, W, 30, 2, 108) * 0.2).astype(np.float32))
 alb[doorway] = sill[doorway]; hgt[doorway] = (0.55 + bev * 0.12)[doorway]; mat[doorway] = MAT["stone"]

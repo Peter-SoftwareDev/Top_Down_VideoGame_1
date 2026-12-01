@@ -39,6 +39,9 @@ const RACKS := [
 	["armour", "torso", 2, Vector2(960, 110)],
 	["armour", "feet", 3, Vector2(840, 845)],
 	["armour", "torso", 3, Vector2(2100, 320)],     # the far end of the bridge
+	["armour", "hands", 3, Vector2(1100, 1820)],    # in the furnace's heat
+	["item", "grease", 0, Vector2(380, 1600)],
+	["heal", "", 0, Vector2(2100, 1900)],
 ]
 ## Combat: how many hunters may attack at once (the rest circle). Grows with the waves.
 const BASE_ATTACK_SLOTS := 2
@@ -46,7 +49,10 @@ var drafting := false
 var gear_dropped_this_wave := false
 const GearPickup = preload("res://scripts/GearPickup.gd")
 ## Where waves come in: doorways and corners of the main hall.
-const SPAWNS := [Vector2(80, 80), Vector2(1320, 80), Vector2(80, 470), Vector2(1330, 330), Vector2(300, 860), Vector2(1000, 860), Vector2(1380, 360), Vector2(360, 960)]
+const SPAWNS := [Vector2(80, 80), Vector2(1320, 80), Vector2(80, 470), Vector2(1330, 330), Vector2(300, 860), Vector2(1000, 860), Vector2(1380, 360), Vector2(360, 960),
+	Vector2(150, 1950), Vector2(2050, 1950), Vector2(1100, 1950), Vector2(1600, 1500), Vector2(1800, 1000)]
+## Waves come in from doorways about this far from you: out of sight, but not a long walk.
+const SPAWN_DIST := 650.0
 const CHAIN_TIME := 3.0          # Kill again within this to keep the chain going.
 const WAVE_BREAK := 3.0
 const CAUSE_MULT := {"pit": 3.0, "water": 3.0, "crush": 2.0, "friendly": 2.0}
@@ -270,9 +276,9 @@ func _spawn_wave() -> void:
 	hud.show_message("")
 	Fx.popup(player, player.global_position + Vector2(0, -60), "WAVE %d" % wave, Color(1.0, 0.5, 0.4))
 	var roster := _wave_roster(wave)
-	# Come in from the doorways furthest from the player.
+	# Come in from doorways a fair way off (not on top of you, not across the whole map).
 	var spots := SPAWNS.duplicate()
-	spots.sort_custom(func(a, b): return a.distance_to(player.global_position) > b.distance_to(player.global_position))
+	spots.sort_custom(func(a, b): return absf(a.distance_to(player.global_position) - SPAWN_DIST) < absf(b.distance_to(player.global_position) - SPAWN_DIST))
 	var parent := get_node("Enemies")
 	for i in roster.size():
 		var e: Node2D = roster[i].instantiate()

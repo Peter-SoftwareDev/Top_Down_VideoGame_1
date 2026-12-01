@@ -4,6 +4,7 @@
 > - **You start weak:** a rusty two-hit blade, one kick charge, 4 health. Points are money, spent in two places:
 >   - **The Pit Master's racks** in the hall: weapons, armour, wasps, grease, bolts and bandages. Stand at one and press **F**. They're open even mid-wave, and the good stuff is in risky spots: the pike on the chasm's rim, the maul beside the cistern, the bow out on the bridge.
 >   - **Upgrade trees** between waves: **Boot** (kick), **Hide** (survival) and **Crowd** (points). Each is a chain of small steps with either/or forks, so your build commits.
+> - **The Cinder Foundry:** a new wing south of the Channel and the Dark Hall, through two doorways. Soot-stained brick, iron plates (loud) around a burning furnace and two casting pits, and a cooled slag channel. Waves now come in from doorways a fair way off rather than from the far corners of the map.
 > - **Weapons are yours for the run** (a hotbar: 1-9 or the mouse wheel). Each starts at level I, deliberately modest. **Kills with a weapon build its mastery**; once there, buy its next level in the trees. **Level IV is a fork** between two versions.
 >   - **Sword:** grows a finisher; IV *Whirlwind* (spinning finisher) or *Duellist* (fast cuts, ripostes).
 >   - **Pike:** long, narrow reach; IV *Skewer* or *Long step*.

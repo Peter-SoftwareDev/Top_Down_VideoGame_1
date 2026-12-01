@@ -11,7 +11,7 @@ const PAD := 15.0
 const BLOCKING := L.WORLD | L.LOW_WALL | L.HAZARD_EDGE
 
 ## The area to cover, in world coordinates.
-@export var bounds := Rect2(0, 0, 2200, 1400)
+@export var bounds := Rect2(0, 0, 2200, 2000)
 
 var astar := AStarGrid2D.new()
 var ready_to_use := false
