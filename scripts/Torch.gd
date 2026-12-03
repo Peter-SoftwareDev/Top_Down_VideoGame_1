@@ -5,6 +5,10 @@ extends Node2D
 ## Guards see you much further in the light than in the dark. Knock a torch out with
 ## a bolt or a stun rock to make a patch of darkness. It hisses as it goes out, and
 ## a guard who comes to look will light it again.
+##
+## Kick a lit brazier and it tips over, spraying burning coals the way you kicked: anyone in
+## the spray catches fire. In the wave game the Pit Master's staff set them upright again
+## between waves.
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
@@ -19,6 +23,13 @@ const Fx = preload("res://scripts/Fx.gd")
 @export var lit: bool = true
 
 const DOUSE_NOISE := 200.0
+const SPILL_LENGTH := 130.0
+const SPILL_HALF_ANGLE := 26.0
+
+var tipped := false
+var tip_dir := Vector2.DOWN
+## Used by the player's kick (see Player._in_arc).
+var radius := 12.0
 
 var light: PointLight2D
 var _t := 0.0
@@ -28,6 +39,8 @@ func _ready() -> void:
 	if Engine.is_editor_hint():
 		return
 	add_to_group("torch")
+	if brazier:
+		add_to_group("kickable")
 	light = PointLight2D.new()
 	light.texture = Fx.radial_texture()
 	light.texture_scale = light_radius / 128.0
@@ -69,8 +82,37 @@ func extinguish() -> void:
 	Fx.noise(self, global_position, DOUSE_NOISE)
 	queue_redraw()
 
-func relight() -> void:
+## Kicked: a brazier goes over and spills its coals. Returns true if anything happened.
+func kicked(dir: Vector2, _by: Node = null) -> bool:
+	if not brazier or tipped:
+		return false
+	tipped = true
+	tip_dir = dir.normalized()
+	Fx.popup(self, global_position + Vector2(0, -24), "CRASH!", Color(1.0, 0.7, 0.35))
+	Fx.noise(self, global_position, DOUSE_NOISE)
+	Fx.shake(self, 4.0)
 	if lit:
+		lit = false
+		light.enabled = false
+		var field := get_tree().get_first_node_in_group("fire_field")
+		if field != null:
+			field.ignite_cone(global_position + tip_dir * 10.0, tip_dir, SPILL_LENGTH, SPILL_HALF_ANGLE, field.FUEL.coals)
+			field._expose()   # Anyone right in the spray catches at once.
+	queue_redraw()
+	return true
+
+## Set upright and lit again (between waves).
+func rearm() -> void:
+	if not brazier:
+		return
+	tipped = false
+	lit = true
+	if light != null:
+		light.enabled = true
+	queue_redraw()
+
+func relight() -> void:
+	if lit or tipped:
 		return
 	lit = true
 	light.enabled = true
@@ -85,6 +127,17 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	var f := 1.0 + sin(_t * 15.0) * 0.15
+	if brazier and tipped:
+		# On its side: the bowl rolled over, a few embers dying in it.
+		var side := tip_dir.orthogonal()
+		var c := tip_dir * 6.0
+		var pts := PackedVector2Array([c + side * 12.0 - tip_dir * 6.0, c + side * 13.0 + tip_dir * 4.0, c - side * 13.0 + tip_dir * 4.0, c - side * 12.0 - tip_dir * 6.0])
+		draw_colored_polygon(pts, Color(0.18, 0.16, 0.15))
+		draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color(0.4, 0.36, 0.32), 2.0)
+		draw_line(-tip_dir * 8.0 + side * 6.0, -tip_dir * 2.0 + side * 3.0, Color(0.3, 0.27, 0.24), 2.0)
+		draw_line(-tip_dir * 8.0 - side * 6.0, -tip_dir * 2.0 - side * 3.0, Color(0.3, 0.27, 0.24), 2.0)
+		draw_circle(c + tip_dir * 8.0, 1.5, Color(0.9, 0.35, 0.1, 0.6 + 0.3 * sin(_t * 5.0)))
+		return
 	if brazier:
 		draw_circle(Vector2.ZERO, 13.0, Color(0.18, 0.16, 0.15))
 		draw_arc(Vector2.ZERO, 13.0, 0.0, TAU, 24, Color(0.4, 0.36, 0.32), 2.0)

@@ -41,6 +41,7 @@ func _guard(pos: Vector2) -> Node:
 	var g: Node = load("res://scenes/Enemy.tscn").instantiate()
 	g.position = pos
 	scene.get_node("Enemies").add_child(g)
+	g.died.connect(func(en, cause): deaths[en.name] = cause)
 	g.start_hunting()
 	return g
 
@@ -1198,5 +1199,297 @@ func _run() -> void:
 		anims == {"rusty": "slash", "sword": "slash", "pike": "thrust", "maul": "smash", "kick": "kick"}, anims)
 	MainScript.mode_override = "sandbox"
 
+	await _elements()
+
 	print("FAILURES: %d" % fails)
 	quit(fails)
+
+## Fire and Rift lightning.
+func _elements() -> void:
+	MainScript.mode_override = "sandbox"
+	await _fresh()
+	await _clear_guards()
+	var p = scene.get_node("Player")
+	var field = get_first_node_in_group("fire_field")
+	var floor_node = get_first_node_in_group("floor")
+	_check("the fire field is in the scene", field != null)
+	p.global_position = Vector2(80, 1300)   # Out of the way.
+
+	# F1. Kick a brazier over: coals spray the way you kicked and the guard in the spray burns.
+	var br = scene.get_node("Torches/BrazierMiddle")
+	p.global_position = br.global_position + Vector2(-40, 0)
+	p.aim = Vector2.RIGHT
+	var g = _guard(br.global_position + Vector2(70, 0))
+	g.set_physics_process(false)
+	await _step(1)
+	p.charges = 1
+	p.use_secondary()
+	_check("kicking a brazier tips it over and puts out its light", br.tipped and not br.lit, [br.tipped, br.lit])
+	_check("its coals burn the floor in front of it", field.burning.size() >= 4 and field.is_burning(br.global_position + Vector2(60, 0)), field.burning.size())
+	_check("nothing burns behind the kick", not field.is_burning(br.global_position + Vector2(-70, 0)))
+	_check("a guard in the spray catches fire", g.burn_time > 0.0, g.burn_time)
+	g.chase_speed = 0.0   # Too stunned to run off (into a puddle, which would put him out).
+	g.set_physics_process(true)
+	var gname: String = g.name
+	var hp0: int = g.health
+	await _step(80)
+	_check("burning hurts him", deaths.has(gname) or g.health < hp0, [hp0, deaths])
+	await _step(200)
+	_check("the fire kills him (cause: fire)", deaths.get(gname) == "fire", deaths)
+	br.rearm()
+	_check("between waves the brazier is set upright and lit", not br.tipped and br.lit)
+	await _step(320)
+	_check("coals on bare stone burn out", field.burning.is_empty(), field.burning.size())
+
+	# F2. You burn too: it hurts through armour; a roll puts it out.
+	await _fresh()
+	await _clear_guards()
+	p = scene.get_node("Player")
+	field = get_first_node_in_group("fire_field")
+	var dry := _dry_spot(field)
+	p.global_position = dry
+	await _step(1)
+	var hp: int = p.health
+	var arm: int = p.armor
+	p.ignite()
+	_check("the player can catch fire", p.burn_time > 0.0)
+	await _step(45)
+	_check("burning hurts the player, straight through armour", p.health == hp - 1 and p.armor == arm, [hp, p.health, arm, p.armor])
+	p.start_dodge(Vector2.RIGHT)
+	_check("a roll puts you out", p.burn_time <= 0.0)
+	await _step(20)
+	p.global_position = dry
+	field.ignite_at(p.global_position, 3.0)
+	await _step(8)
+	_check("standing in fire sets you alight", p.burn_time > 0.0)
+	p.burn_time = 0.0
+	field.clear()
+
+	# F3. Fire spreads through straw (and leaves it scorched), but not over water or bare stone.
+	var straw := Vector2.INF
+	var wet := Vector2.INF
+	for x in range(1460, 2180, 32):
+		for y in range(660, 1380, 32):
+			var c = field.cell_of(Vector2(x, y))
+			if straw == Vector2.INF and field.kind_at(c) == "straw" and field.kind_at(c + Vector2i(1, 0)) == "straw" and field.kind_at(c + Vector2i(0, 1)) == "straw":
+				straw = field.center_of(c)
+	for x in range(0, 2200, 32):
+		for y in range(0, 1400, 32):
+			if wet == Vector2.INF and field.kind_at(field.cell_of(Vector2(x, y))) == "wet":
+				wet = Vector2(x, y)
+	_check("the Dark Hall has straw to burn", straw != Vector2.INF)
+	field.ignite_at(straw, field.FUEL.spark)
+	await _step(150)
+	var spread_n: int = field.burning.size()
+	_check("fire spreads through straw", spread_n >= 4, spread_n)
+	_check("nothing burns on water or over a hole", wet != Vector2.INF and not field.ignite_at(wet, 5.0), wet)
+	for c in field.burning:
+		field.burning[c].fuel = 0.01
+	await _step(2)
+	_check("burnt straw is scorched and won't burn again", field.scorched.has(field.cell_of(straw)) and not field.ignite_cell(field.cell_of(straw), 0.0, false), field.scorched.size())
+	field.clear()
+	p.global_position = Vector2(80, 80)
+
+	# F4. Grease goes up all at once: WHOOMPH.
+	var gr = load("res://scripts/Grease.gd").new()
+	gr.position = dry
+	scene.add_child(gr)
+	await _step(1)
+	field.touch(dry)
+	_check("a spark in grease lights the whole slick", gr.burning and field.burning.size() >= 12, field.burning.size())
+	field.clear()
+
+	# F5. A fire pot splashes burning pitch, even on stone.
+	var pot = load("res://scripts/Throwable.gd").new()
+	pot.kind = "firepot"
+	pot.stats = {"radius": 60.0}
+	await _step(320)   # The grease burns away.
+	field.clear()
+	pot.setup(dry + Vector2(-200, 0), dry)
+	scene.add_child(pot)
+	await _step(40)
+	_check("a fire pot bursts into a pool of fire", field.is_burning(dry) and field.burning.size() >= 8, field.burning.size())
+	field.clear()
+
+	# F6. Fire arrows: hold a bow or crossbow near a flame, or shoot through one.
+	await _fresh()
+	await _clear_guards()
+	p = scene.get_node("Player")
+	field = get_first_node_in_group("fire_field")
+	p.loadout = p.Loadout.BLADE
+	p.brawler_kit = true
+	p.give_weapon("crossbow")
+	p.bolts = 6
+	br = scene.get_node("Torches/BrazierMiddle")
+	p.global_position = br.global_position + Vector2(-45, 0)
+	await _step(2)
+	_check("a crossbow near a brazier lights the bolt", p.arrow_lit > 0.0)
+	p.global_position = br.global_position + Vector2(0, -200)
+	g = _guard(p.global_position + Vector2(160, 0))
+	g.set_physics_process(false)
+	p.aim = Vector2.RIGHT
+	p.primary_cd = 0.0
+	p.use_primary()
+	_check("firing uses up the flame", p.arrow_lit <= 0.0)
+	await _step(12)
+	_check("a fire bolt sets the guard alight", is_instance_valid(g) and g.burn_time > 0.0, deaths)
+	if is_instance_valid(g):
+		g.queue_free()
+	await _step(70)
+	field.clear()
+	# Through the flame: the shot catches fire passing the brazier.
+	p.global_position = br.global_position + Vector2(-170, 0)
+	g = _guard(br.global_position + Vector2(120, 0))
+	g.set_physics_process(false)
+	await _step(2)
+	_check("not lit when far from a flame", p.arrow_lit <= 0.0)
+	p.aim = Vector2.RIGHT
+	p.primary_cd = 0.0
+	p.use_primary()
+	await _step(20)
+	_check("a bolt shot through a brazier catches and lights the guard", is_instance_valid(g) and g.burn_time > 0.0, deaths)
+	_check("the brazier is still lit (player shots don't douse it in the brawler)", br.lit)
+	if is_instance_valid(g):
+		g.queue_free()
+
+	# F7. Water puts a burning guard out.
+	var puddle := Vector2.INF
+	for x in range(0, 2200, 16):
+		for y in range(0, 2000, 16):
+			if puddle == Vector2.INF and floor_node.material_at(Vector2(x, y)) == "water" and not Fx_in_hazard(Vector2(x, y)):
+				puddle = Vector2(x, y)
+	g = _guard(puddle)
+	g.set_physics_process(false)
+	g.burn_time = 2.0
+	g.set_physics_process(true)
+	await _step(2)
+	_check("water puts out a burning guard", g.burn_time <= 0.0, [puddle, g.burn_time])
+	g.queue_free()
+
+	# L1. A Rift coil charges the iron plating it stands on: a guard far off on it is shocked.
+	await _fresh()
+	await _clear_guards()
+	p = scene.get_node("Player")
+	floor_node = get_first_node_in_group("floor")
+	var coils := get_nodes_in_group("rift_coil")
+	_check("Rift coils are bolted to the Foundry iron", coils.size() >= 3 and floor_node.material_at(coils[0].global_position) == "iron")
+	var coil = coils[0]
+	var reg: Dictionary = floor_node.region(coil.global_position)
+	var far := Vector2.INF
+	for c in reg:
+		var w: Vector2 = floor_node.cell_center(c)
+		if w.distance_to(coil.global_position) > 280.0 and w.distance_to(coil.global_position) < 420.0 and not Fx_in_hazard(w) and floor_node.material_at(w + Vector2(8, 8)) == "iron" and floor_node.material_at(w - Vector2(8, 8)) == "iron":
+			far = w
+			break
+	g = _guard(far)
+	var g_stone = _guard(coil.global_position + Vector2(0, -170))
+	p.global_position = Vector2(200, 1150)
+	await _step(2)
+	g.set_physics_process(false)
+	g_stone.set_physics_process(false)
+	var ghp: int = g.health
+	var shp: int = g_stone.health
+	p.global_position = coil.global_position + Vector2(-36, -24)
+	p.aim = (coil.global_position - p.global_position).normalized()
+	var php: int = p.health
+	var on_iron: bool = floor_node.material_at(p.global_position) == "iron"
+	p.charges = 1
+	p.use_secondary()
+	_check("kicking a coil discharges it", not coil.charged)
+	_check("lightning runs across the plating to a guard 300px away", g.health < ghp and g.state == g.State.STUNNED, [far, ghp, g.health, g.state])
+	_check("a guard off the iron, out of reach, is untouched", g_stone.health == shp, [shp, g_stone.health])
+	if on_iron:
+		_check("standing on the same plates, it gets you too", p.health < php, [php, p.health])
+	coil.kicked(Vector2.RIGHT)
+	_check("a spent coil does nothing until it's recharged", g.health == ghp - 1)
+	coil.rearm()
+	_check("between waves the coil is recharged", coil.charged)
+
+	# L2. Arcs leap far to armoured guards, but only short hops to ordinary ones.
+	await _fresh()
+	await _clear_guards()
+	p = scene.get_node("Player")
+	var o := _dry_spot(get_first_node_in_group("fire_field"), 170.0, 70.0)
+	p.global_position = o + Vector2(0, 300)
+	var a = _guard(o + Vector2(0, -20))
+	var sb = load("res://scenes/Shieldbearer.tscn").instantiate()
+	sb.position = o + Vector2(130, -20)
+	scene.get_node("Enemies").add_child(sb)
+	sb.start_hunting()
+	var plain = _guard(o + Vector2(-130, -20))
+	await _step(2)
+	for e in [a, sb, plain]:
+		e.set_physics_process(false)
+	var hps := [a.health, sb.health, plain.health]
+	var hit: Array = load("res://scripts/Lightning.gd").strike(scene, o)
+	_check("the strike shocks the guard under it", hit.has(a) and a.health < hps[0], hps)
+	_check("it arcs 130px to an armoured Shieldbearer, for double", hit.has(sb) and sb.health == hps[1] - 2, [hps[1], sb.health])
+	_check("it doesn't jump 130px to an unarmoured guard", not hit.has(plain) and plain.health == hps[2])
+	# Mid-roll you're off the ground.
+	p.global_position = o + Vector2(0, 20)
+	p.start_dodge(Vector2.DOWN)
+	php = p.health
+	load("res://scripts/Lightning.gd").strike(scene, o)
+	_check("a roll dodges the lightning", p.health == php)
+	for i in 200:
+		if p.dodge_time <= 0.0:
+			break
+		await _step(1)
+	p.invuln = 0.0
+	p.global_position = o + Vector2(0, 20)
+	php = p.health
+	load("res://scripts/Lightning.gd").strike(scene, o)
+	_check("standing in the strike, it hurts you", p.health == php - 1 and p.shocked > 0.0, [php, p.health])
+
+	# L3. A Rift shard thrown into grease: lightning and a WHOOMPH.
+	field = get_first_node_in_group("fire_field")
+	gr = load("res://scripts/Grease.gd").new()
+	p.global_position = o + Vector2(0, 300)
+	gr.position = o
+	scene.add_child(gr)
+	var shard = load("res://scripts/Throwable.gd").new()
+	shard.kind = "riftshard"
+	shard.setup(o + Vector2(-100, 0), o)
+	scene.add_child(shard)
+	await _step(30)
+	_check("a Rift shard's lightning sets grease alight", gr.burning and field.burning.size() > 5, field.burning.size())
+	field.clear()
+
+	# S1. Fire and shock kills score double, and racks sell the new throwables.
+	_check("fire and shock kills score x2", MainScript.CAUSE_MULT.get("fire") == 2.0 and MainScript.CAUSE_MULT.get("shock") == 2.0)
+	var rack_items := []
+	for r in MainScript.RACKS:
+		rack_items.append(r[1])
+	_check("racks sell fire pots and Rift shards", rack_items.has("firepot") and rack_items.has("riftshard"))
+
+## Sandbox guards out of the way, for element tests.
+func _clear_guards() -> void:
+	for e in get_nodes_in_group("enemy"):
+		e.remove_from_group("enemy")
+		e.queue_free()
+	await _step(1)
+
+## A dry patch of bare floor: every cell within an `rx` x `ry` ellipse of it is bare
+## (no straw, water, holes or walls), so fire only burns there if fuelled.
+func _dry_spot(field: Node, rx: float = 100.0, ry: float = 100.0) -> Vector2:
+	for y in range(48, 1980, 32):
+		for x in range(48, 2160, 32):
+			var c: Vector2 = field.center_of(field.cell_of(Vector2(x, y)))
+			var ok := true
+			for dx in range(-int(rx / 32.0) - 1, int(rx / 32.0) + 2):
+				for dy in range(-int(ry / 32.0) - 1, int(ry / 32.0) + 2):
+					var off := Vector2(dx, dy) * 32.0
+					if (off.x * off.x) / (rx * rx) + (off.y * off.y) / (ry * ry) > 1.0:
+						continue
+					if field.kind_at(field.cell_of(c + off)) != "bare" or Fx_in_hazard(c + off + Vector2(10, 10)):
+						ok = false
+						break
+				if not ok:
+					break
+			if ok:
+				return c
+	push_error("no dry spot")
+	return Vector2(700, 1150)
+
+func Fx_in_hazard(pos: Vector2) -> bool:
+	return load("res://scripts/Fx.gd").in_hazard(scene, pos)

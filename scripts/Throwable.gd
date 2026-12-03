@@ -1,10 +1,12 @@
 extends Node2D
-## A thrown jar of wasps or bucket of grease: lobbed over heads to where you aimed,
-## then it bursts into a swarm (WaspCloud) or a slick (Grease).
+## A thrown jar of wasps, bucket of grease, fire pot or Rift shard: lobbed over heads to
+## where you aimed, then it bursts into a swarm (WaspCloud), a slick (Grease), a pool of
+## burning pitch (FireField) or a lightning strike (Lightning).
 
 const Fx = preload("res://scripts/Fx.gd")
 const WaspCloud = preload("res://scripts/WaspCloud.gd")
 const Grease = preload("res://scripts/Grease.gd")
+const Lightning = preload("res://scripts/Lightning.gd")
 
 const SPEED := 520.0
 
@@ -34,6 +36,19 @@ func _physics_process(delta: float) -> void:
 		_burst()
 
 func _burst() -> void:
+	if kind == "firepot":
+		var field := get_tree().get_first_node_in_group("fire_field")
+		if field != null:
+			field.ignite_area(global_position, stats.get("radius", 60.0), field.FUEL.pitch)
+			field._expose()
+		Fx.popup(self, global_position + Vector2(0, -20), "FWOOSH!", Color(1.0, 0.6, 0.2))
+		Fx.noise(self, global_position, 200.0)
+		queue_free()
+		return
+	if kind == "riftshard":
+		Lightning.strike(self, global_position)
+		queue_free()
+		return
 	var fx: Node2D
 	if kind == "wasps":
 		var c := WaspCloud.new()
@@ -58,7 +73,12 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, -rotation, Vector2.ONE)
 	draw_circle(Vector2.ZERO, 4.0, Color(0, 0, 0, 0.3))
 	draw_set_transform(Vector2(0, -h), 0.0, Vector2.ONE)
-	if kind == "wasps":
+	if kind == "firepot":
+		draw_circle(Vector2.ZERO, 5.0, Color(0.55, 0.3, 0.18))
+		draw_circle(Vector2(0, -6), 2.5 + randf(), Color(1.0, 0.6, 0.2))
+	elif kind == "riftshard":
+		draw_colored_polygon(PackedVector2Array([Vector2(0, -7), Vector2(4, 0), Vector2(0, 6), Vector2(-4, 0)]), Color(0.56, 0.88, 0.78))
+	elif kind == "wasps":
 		draw_circle(Vector2.ZERO, 5.0, Color(0.75, 0.6, 0.3, 0.9))
 		draw_rect(Rect2(-3, -7, 6, 2), Color(0.5, 0.4, 0.3))
 	else:

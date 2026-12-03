@@ -5,7 +5,7 @@ extends Node2D
 ##
 ##   weapon  one of each weapon, kept for the run once bought (the rack is then empty)
 ##   armour  a piece of gear, put on straight away (one per stand)
-##   item    a throwable (wasps, grease); restocks, carry up to 3
+##   item    a throwable (wasps, grease, fire pot, Rift shard); restocks, carry up to 3
 ##   ammo    a bundle of bolts for the crossbow and bow; restocks
 ##   heal    bandages; restock
 
@@ -187,6 +187,12 @@ func _draw_goods() -> void:
 				draw_circle(Vector2(-6, -10) + Vector2.from_angle(_t * 7.0 + k * 1.6) * 9.0, 1.0, Color(0.95, 0.8, 0.15))
 		"grease":
 			draw_rect(Rect2(-7, -16, 14, 14), Color(0.42, 0.34, 0.22)); draw_rect(Rect2(-6, -15, 12, 4), Color(0.7, 0.66, 0.4))
+		"firepot":
+			draw_circle(Vector2(0, -9), 7.0, Color(0.55, 0.3, 0.18)); draw_rect(Rect2(-3, -18, 6, 3), Color(0.85, 0.8, 0.7))
+			draw_circle(Vector2(1, -21), 2.0 + sin(_t * 18.0) * 0.6, Color(1.0, 0.6, 0.2))
+		"riftshard":
+			draw_colored_polygon(PackedVector2Array([Vector2(0, -20), Vector2(6, -10), Vector2(0, 0), Vector2(-6, -10)]), Color(0.25, 0.6, 0.53))
+			draw_line(Vector2(0, -18), Vector2(0, -2), Color(0.56, 0.88, 0.78, 0.6 + 0.4 * sin(_t * 9.0)), 1.5)
 		"armour":
 			var c: Color = GearPickup.TIER_COLORS[clampi(tier, 0, 3)]
 			draw_rect(Rect2(-8, -18, 16, 15), c.darkened(0.25)); draw_rect(Rect2(-8, -18, 16, 4), c)

@@ -123,7 +123,19 @@ var levels := {}
 var forks := {}
 var mastery := {}
 ## Throwables carried (jar of wasps, bucket of grease).
-var items := {"wasps": 0, "grease": 0}
+var items := {"wasps": 0, "grease": 0, "firepot": 0, "riftshard": 0}
+## Fire: you burn like anyone else. Roll (dodge) or step in water to put yourself out.
+const BURN_TIME := 4.0
+const BURN_TICK := 1.1
+var burn_time := 0.0
+var _burn_tick := 0.0
+## Rift lightning: a shock stiffens you for a moment.
+const SHOCK_TIME := 0.6
+var shocked := 0.0
+## Fire arrows: hold the bow or crossbow near a flame (or shoot through one) to light the shot.
+const LIGHT_REACH := 60.0
+const ARROW_LIT_TIME := 12.0
+var arrow_lit := 0.0
 const SWAP_DELAY := 0.2
 ## Bow: holding the draw.
 var drawing := false
@@ -277,7 +289,13 @@ func _physics_process(delta: float) -> void:
 	primary_cd = maxf(primary_cd - delta, 0.0)
 	dodge_cd = maxf(dodge_cd - delta, 0.0)
 	invuln = maxf(invuln - delta, 0.0)
+	shocked = maxf(shocked - delta, 0.0)
 	swing_time = maxf(swing_time - delta, 0.0)
+	if burn_time > 0.0:
+		_burn(delta)
+		if is_dead:
+			return
+	_light_arrow(delta)
 	if _smash_timer > 0.0:
 		_smash_timer -= delta
 		if _smash_timer <= 0.0:
@@ -309,6 +327,8 @@ func _physics_process(delta: float) -> void:
 		var speed := CROUCH_SPEED if crouching else SPEED
 		if drawing:
 			speed *= 0.55   # Drawing a bow: slow, steady steps.
+		if shocked > 0.0:
+			speed *= 0.3
 		velocity = input * speed + hurt_velocity
 		hurt_velocity = hurt_velocity.move_toward(Vector2.ZERO, HURT_FRICTION * delta)
 		if Input.is_action_just_pressed("dodge") and dodge_cd <= 0.0:
@@ -559,7 +579,12 @@ func _update_sprite(delta: float) -> void:
 	var a := 1.0
 	if invuln > 0.0 and int(invuln * 20.0) % 2 == 0:
 		a = 0.35
-	sprite.set_tint(Color(1, 1, 1, a))
+	var tint := Color(1, 1, 1, a)
+	if burn_time > 0.0:
+		tint = Color(1.0, 0.65, 0.45, a)
+	if shocked > 0.0 and fmod(shocked, 0.1) < 0.05:
+		tint = Color(0.7, 1.6, 1.4, a)
+	sprite.set_tint(tint)
 	overlay.queue_redraw()
 
 func _process(delta: float) -> void:
@@ -573,7 +598,7 @@ func add_shake(amount: float) -> void:
 # --- Actions ---------------------------------------------------------------------
 
 func use_primary() -> void:
-	if primary_cd > 0.0 or is_dead:
+	if primary_cd > 0.0 or is_dead or shocked > 0.0:
 		return
 	if loadout == Loadout.CROSSBOW:
 		_fire_bolt()
@@ -680,6 +705,7 @@ func _fire_crossbow() -> void:
 	primary_cd = st.reload
 	_swing("shoot", 0.18, "strike")
 	_spawn_bolt(aim, st.dmg, st.knock, st.get("pierce", 0))
+	arrow_lit = 0.0
 	add_shake(1.5)
 
 func _spawn_bolt(dir: Vector2, dmg: int, knock: float, pierce: int = 0, arrow: bool = false) -> void:
@@ -690,6 +716,7 @@ func _spawn_bolt(dir: Vector2, dmg: int, knock: float, pierce: int = 0, arrow: b
 	b.pierce = pierce
 	b.weapon_id = weapon
 	b.arrow = arrow
+	b.flaming = arrow_lit > 0.0
 	b.position = global_position + dir * (RADIUS + 6.0)
 	get_parent().add_child(b)
 
@@ -718,6 +745,7 @@ func _loose_arrow() -> void:
 		bolts -= 1
 		var spread := (i - (shots - 1) * 0.5) * 0.18
 		_spawn_bolt(aim.rotated(spread), dmg, knock, 0, true)
+	arrow_lit = 0.0
 	if full:
 		add_shake(2.0)
 
@@ -823,6 +851,8 @@ func start_dodge(dir: Vector2) -> void:
 	dodge_dir = dir
 	dodge_time = DODGE_TIME
 	dodge_cd = dodge_cooldown + DODGE_TIME
+	if burn_time > 0.0:
+		extinguish_fire("rolled it out")
 	drawing = false
 	draw_t = 0.0
 	if upgrades.has("shadowstep"):
@@ -868,6 +898,10 @@ func _shove() -> void:
 				if e.is_dying():
 					continue
 			e.apply_knockback(aim * force, kick_stun)
+			hit = true
+	# Braziers tip over and spill their coals; Rift coils discharge.
+	for k in get_tree().get_nodes_in_group("kickable"):
+		if _in_arc(k, SHOVE_RANGE, kick_arc) and k.kicked(aim, self):
 			hit = true
 	if hit:
 		crit_ready = false
@@ -1065,6 +1099,84 @@ func _throw_rock() -> void:
 	r.setup(global_position + aim * (RADIUS + 4.0), _rock_target())
 	get_parent().add_child(r)
 
+# --- Elements ----------------------------------------------------------------------
+
+## Catch fire (standing in flames, or a burning guard's touch). Not mid-roll.
+func ignite() -> void:
+	if is_dead or dodge_time > 0.0 or floor_material == "water":
+		return
+	if burn_time <= 0.0:
+		_burn_tick = BURN_TICK * 0.5
+		Fx.popup(self, global_position + Vector2(0, -44), "ON FIRE! Roll!", Color(1.0, 0.55, 0.2))
+	burn_time = BURN_TIME
+
+func extinguish_fire(why: String = "put out") -> void:
+	if burn_time <= 0.0:
+		return
+	burn_time = 0.0
+	Fx.popup(self, global_position + Vector2(0, -40), why, Color(0.75, 0.85, 0.95))
+	Fx.ring(self, global_position, 22.0, Color(0.8, 0.85, 0.9, 0.8))
+
+func _burn(delta: float) -> void:
+	if floor_material == "water":
+		extinguish_fire("hiss")
+		return
+	burn_time -= delta
+	_burn_tick -= delta
+	var field := get_tree().get_first_node_in_group("fire_field")
+	if field != null:
+		field.touch(global_position)   # You set the straw alight as you run.
+	if _burn_tick <= 0.0:
+		_burn_tick = BURN_TICK
+		_hurt(1, "BURNING")
+
+## Fire and lightning hurt straight through armour, with no knockback.
+func _hurt(amount: int, text: String) -> void:
+	if is_dead:
+		return
+	if amount >= health and second_wind_ready and upgrades.has("secondwind"):
+		second_wind_ready = false
+		amount = health - 1
+		Fx.popup(self, global_position + Vector2(0, -50), "SECOND WIND", Color(1.0, 0.95, 0.6))
+	health = maxi(health - amount, 0)
+	Fx.popup(self, global_position + Vector2(0, -30), text, Color(1.0, 0.5, 0.35))
+	add_shake(4.0)
+	health_changed.emit(health, max_health)
+	if health <= 0:
+		_die()
+
+## Struck by Rift lightning. Mid-roll you're off the ground and it misses you.
+func shock(amount: int = 1) -> bool:
+	if is_dead or dodge_time > 0.0:
+		return false
+	shocked = SHOCK_TIME
+	drawing = false
+	draw_t = 0.0
+	_hurt(amount, "ZAPPED")
+	Fx.hitstop(self, 0.1, 0.05)
+	return true
+
+## Is a lit flame (torch, brazier, or fire on the floor) within reach?
+func near_flame(reach: float = LIGHT_REACH) -> bool:
+	for t in get_tree().get_nodes_in_group("torch"):
+		if t.lit and t.global_position.distance_to(global_position) <= reach + (8.0 if t.brazier else 0.0):
+			return true
+	var field := get_tree().get_first_node_in_group("fire_field")
+	return field != null and field.burning_near(global_position, reach * 0.6)
+
+## A bow or crossbow held near a flame lights the next shot.
+func _light_arrow(delta: float) -> void:
+	if arrow_lit > 0.0:
+		arrow_lit -= delta
+		if arrow_lit <= 0.0:
+			Fx.popup(self, global_position + Vector2(0, -36), "arrow burnt out", Color(0.7, 0.65, 0.6))
+		return
+	if not brawler_kit or not Arsenal.uses_bolts(weapon) or bolts <= 0:
+		return
+	if near_flame():
+		arrow_lit = ARROW_LIT_TIME
+		Fx.popup(self, global_position + Vector2(0, -40), "FIRE ARROW", Color(1.0, 0.6, 0.25))
+
 func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 	if is_dead or invuln > 0.0 or dodge_time > 0.0:
 		return
@@ -1097,6 +1209,7 @@ func _fall(cause: String) -> void:
 	Fx.popup(self, global_position + Vector2(0, -24), "FELL!" if cause == "pit" else "SPLASH!", Color(1.0, 0.5, 0.4))
 	if cause == "water":
 		Fx.ring(self, global_position, 30.0, Color(0.6, 0.8, 1.0, 0.9))
+		burn_time = 0.0
 	Fx.hitstop(self, 0.4, 0.3)
 	health = maxi(health - dmg, 0)
 	health_changed.emit(health, max_health)
@@ -1207,6 +1320,13 @@ func _draw_overlay() -> void:
 				var fade := 1.0 - maxf(t - 0.6, 0.0) / 0.4
 				if u > 0.0:
 					_draw_trail(o, hand, a0 + start, a0 + cur, reach * 0.4, reach, 0.6 * fade)
+	if burn_time > 0.0:
+		_draw_body_flames(o)
+	if arrow_lit > 0.0 and Arsenal.uses_bolts(weapon):
+		var tip := hand + aim * (RADIUS + 14.0)
+		var fl := 1.0 + sin(Time.get_ticks_msec() * 0.03) * 0.25
+		o.draw_circle(tip, 4.0 * fl, Color(1.0, 0.5, 0.15, 0.9))
+		o.draw_circle(tip + Vector2(0, -1), 2.0 * fl, Color(1.0, 0.95, 0.6))
 	if loadout == Loadout.CROSSBOW or (brawler_kit and weapon == "crossbow"):
 		_draw_crossbow(o, hand, alpha)
 	elif brawler_kit:
@@ -1218,6 +1338,17 @@ func _draw_overlay() -> void:
 			var rc := Color(0.85, 0.85, 0.85, 0.35 if charges > 0 else 0.12)
 			o.draw_arc(target_local, 10.0, 0.0, TAU, 16, rc, 1.5)
 			o.draw_dashed_line(aim * (RADIUS + 6.0), target_local, Color(1, 1, 1, 0.08), 1.0, 6.0)
+
+func _draw_body_flames(o: CanvasItem) -> void:
+	var tt := Time.get_ticks_msec() * 0.001
+	for k in 5:
+		var x := -8.0 + k * 4.0
+		var ph := tt * (10.0 + k) + k * 1.9
+		var base := Vector2(x, -1.0 - absf(x) * 0.3)
+		var h := 18.0 * (0.6 + 0.3 * sin(ph)) * (1.0 - absf(x) / 18.0)
+		var tip := base + Vector2(sin(ph * 0.6) * 3.0, -h)
+		o.draw_colored_polygon(PackedVector2Array([base + Vector2(-3.0, 0), tip, base + Vector2(3.0, 0)]), Color(1.0, 0.45, 0.1, 0.75))
+		o.draw_colored_polygon(PackedVector2Array([base + Vector2(-1.5, 0), base.lerp(tip, 0.65), base + Vector2(1.5, 0)]), Color(1.0, 0.88, 0.4, 0.85))
 
 func _draw_crossbow(o: CanvasItem, hand: Vector2, alpha: float) -> void:
 	var base := hand + aim * 4.0
@@ -1293,10 +1424,17 @@ func _draw_weapon(o: CanvasItem, hand: Vector2, wd: Vector2, ext: float, alpha: 
 			o.draw_line(hand, pouch, Color(0.7, 0.6, 0.45, alpha), 1.0)
 			o.draw_circle(pouch, 2.5, Color(0.62, 0.6, 0.56, alpha))
 			_draw_target_ring(o)
-		"wasps", "grease":
+		"wasps", "grease", "firepot", "riftshard":
 			var at := hand + aim * (RADIUS + 3.0)
 			if items.get(weapon, 0) > 0:
-				if weapon == "wasps":
+				if weapon == "firepot":
+					o.draw_circle(at, 5.0, Color(0.55, 0.3, 0.18, alpha))
+					o.draw_line(at + Vector2(0, -5), at + Vector2(1, -9), Color(0.85, 0.8, 0.7, alpha), 1.5)
+					o.draw_circle(at + Vector2(1, -10), 1.8 + sin(Time.get_ticks_msec() * 0.03) * 0.5, Color(1.0, 0.6, 0.2, alpha))
+				elif weapon == "riftshard":
+					o.draw_colored_polygon(PackedVector2Array([at + Vector2(0, -7), at + Vector2(4, 0), at + Vector2(0, 6), at + Vector2(-4, 0)]), Color(0.25, 0.6, 0.53, alpha))
+					o.draw_line(at + Vector2(0, -5), at + Vector2(0, 4), Color(0.56, 0.88, 0.78, alpha), 1.0)
+				elif weapon == "wasps":
 					o.draw_circle(at, 5.0, Color(0.75, 0.6, 0.3, 0.8 * alpha))
 					o.draw_rect(Rect2(at + Vector2(-3, -7), Vector2(6, 2)), Color(0.5, 0.4, 0.3, alpha))
 					for k in 3:

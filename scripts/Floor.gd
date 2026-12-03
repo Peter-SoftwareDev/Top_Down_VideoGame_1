@@ -53,6 +53,44 @@ func material_at(world_pos: Vector2) -> String:
 	var id := int(round(_materials.get_pixel(cx, cy).r * 255.0 / 40.0))
 	return MATERIALS[clampi(id, 0, MATERIALS.size() - 1)]
 
+## The connected patch of floor of the same material as `world_pos` (iron plates, a
+## puddle), as a set of material cells {Vector2i: true}, at most `max_cells` of them.
+## Rift lightning runs across a whole patch of iron or water.
+func region(world_pos: Vector2, max_cells: int = 900) -> Dictionary:
+	var out := {}
+	if _materials == null:
+		return out
+	var origin := global_position - size * 0.5
+	var start := Vector2i(int((world_pos.x - origin.x) / material_cell), int((world_pos.y - origin.y) / material_cell))
+	var w := _materials.get_width()
+	var h := _materials.get_height()
+	if start.x < 0 or start.y < 0 or start.x >= w or start.y >= h:
+		return out
+	var id := int(round(_materials.get_pixel(start.x, start.y).r * 255.0 / 40.0))
+	var queue: Array[Vector2i] = [start]
+	out[start] = true
+	var i := 0
+	while i < queue.size() and out.size() < max_cells:
+		var c := queue[i]
+		i += 1
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = c + d
+			if out.has(n) or n.x < 0 or n.y < 0 or n.x >= w or n.y >= h:
+				continue
+			if int(round(_materials.get_pixel(n.x, n.y).r * 255.0 / 40.0)) == id:
+				out[n] = true
+				queue.append(n)
+	return out
+
+## The material cell a world position falls in (matches the keys of region()).
+func cell_at(world_pos: Vector2) -> Vector2i:
+	var local := world_pos - (global_position - size * 0.5)
+	return Vector2i(int(floor(local.x / material_cell)), int(floor(local.y / material_cell)))
+
+## The world centre of a material cell.
+func cell_center(c: Vector2i) -> Vector2:
+	return global_position - size * 0.5 + (Vector2(c) + Vector2(0.5, 0.5)) * material_cell
+
 func _draw() -> void:
 	if _sprite != null:
 		return

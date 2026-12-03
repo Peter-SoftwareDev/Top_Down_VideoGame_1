@@ -103,7 +103,7 @@ func _draw_status_and_help(vp: Vector2, light: Color) -> void:
 		lines = [
 			"Wave %d   (%d left)" % [main.wave, maxi(main.wave_alive, 0)],
 			"Points %d   Score %d   Best %d" % [main.purse, main.score, maxi(main.best_score, main.score)],
-			"Chain x%d" % main.chain if main.chain > 1 else "Pit / water kills x3, crush x2",
+			"Chain x%d" % main.chain if main.chain > 1 else "Pit / water x3   crush / fire / shock x2",
 		]
 	var box_w := 300.0
 	canvas.draw_rect(Rect2(vp.x - box_w - 12, 12, box_w, 74), Color(0, 0, 0, 0.5))
@@ -121,7 +121,7 @@ func _draw_status_and_help(vp: Vector2, light: Color) -> void:
 
 	var help := [
 		"WASD move  |  Mouse aim  |  LMB attack (hold to draw a bow)  |  RMB kick  |  hit a wind-up to PARRY",
-		"1-9 / wheel switch weapon  |  Space dodge  |  F buy / pick up  |  R restart  |  Esc pause",
+		"1-9 / wheel switch weapon  |  Space dodge (rolls out fire)  |  F buy / pick up  |  Kick braziers and coils  |  Esc pause",
 	]
 	for i in help.size():
 		_text(Vector2(16, vp.y - 34 + i * 18), help[i], 13, Color(0.8, 0.78, 0.72, 0.8))

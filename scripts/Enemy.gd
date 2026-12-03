@@ -163,6 +163,18 @@ var _confuse_target: Node2D
 var _slip_cd := 0.0
 const GREASE_KNOCK_MULT := 1.8
 const GREASE_FRICTION_MULT := 0.4
+## Fire: a burning guard panics, runs about, takes a wound every BURN_TICK and sets light
+## to straw, grease and anyone he bumps into. Water puts him out.
+const BURN_TIME := 3.6
+const BURN_TICK := 1.0
+var burn_time := 0.0
+var _burn_tick := 0.0
+var _panic_dir := Vector2.ZERO
+var _panic_t := 0.0
+## Rift lightning: metal armour conducts. Arcs jump much further to a conductive guard.
+var conductive := false
+var shock_flash := 0.0
+var _death_cause := ""
 var feet: Area2D
 var sprite: Node2D
 var overlay: Node2D
@@ -207,6 +219,8 @@ func _spawn_body() -> void:
 	b.weight = _body_weight()
 	b.radius = radius
 	b.position = global_position
+	if _death_cause == "fire" or _death_cause == "shock":
+		b.modulate = Color(0.32, 0.28, 0.26)   # Charred.
 	get_parent().add_child(b)
 
 func _body_weight() -> float:
@@ -237,6 +251,10 @@ func _update_sprite(delta: float) -> void:
 		tint = Color.WHITE.lerp(Color(1.0, 0.55, 0.25), clampf(state_time / windup_duration, 0.0, 1.0))
 	elif state == State.STUNNED:
 		tint = Color(0.65, 0.7, 1.0)
+	if burn_time > 0.0:
+		tint = Color(1.0, 0.6, 0.4)
+	if shock_flash > 0.0 and fmod(shock_flash, 0.1) < 0.05:
+		tint = Color(0.7, 1.6, 1.4)
 	if hit_flash > 0.0:
 		tint = Color(2.0, 2.0, 2.0)
 	sprite.set_tint(tint)
@@ -322,6 +340,11 @@ func _physics_process(delta: float) -> void:
 	_slip_cd = maxf(_slip_cd - delta, 0.0)
 	if confused_time > 0.0:
 		confused_time -= delta
+	shock_flash = maxf(shock_flash - delta, 0.0)
+	if burn_time > 0.0:
+		_burn(delta)
+		if state == State.DYING:
+			return
 	if player == null or not is_instance_valid(player):
 		player = get_tree().get_first_node_in_group("player") as Node2D
 
@@ -338,7 +361,9 @@ func _physics_process(delta: float) -> void:
 			State.SHOUT:
 				_do_shout(delta)
 			State.ALERT:
-				if confused_time > 0.0:
+				if burn_time > 0.0:
+					_do_panic(delta)
+				elif confused_time > 0.0:
 					_do_confused(delta)
 				else:
 					_do_chase(delta)
@@ -498,6 +523,75 @@ func _do_confused(delta: float) -> void:
 		_do_chase(delta)
 		return
 	_move_toward(to, chase_speed, delta)
+
+## Catch fire (or keep burning).
+func ignite() -> void:
+	if state == State.DYING or _in_water():
+		return
+	if burn_time <= 0.0:
+		_burn_tick = BURN_TICK * 0.6
+		Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "ON FIRE!", Color(1.0, 0.55, 0.2))
+		_panic_t = 0.0
+		if is_unaware() or state == State.SHOUT or state == State.WINDUP or state == State.RECOVER:
+			has_shouted = true
+			_set_state(State.ALERT)
+	burn_time = BURN_TIME
+
+func extinguish_fire() -> void:
+	if burn_time <= 0.0:
+		return
+	burn_time = 0.0
+	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "hiss", Color(0.75, 0.8, 0.85))
+	Fx.ring(self, global_position, 22.0, Color(0.8, 0.85, 0.9, 0.8))
+
+func _in_water() -> bool:
+	var f := get_tree().get_first_node_in_group("floor")
+	return f != null and f.material_at(global_position) == "water"
+
+func _burn(delta: float) -> void:
+	if _in_water():
+		extinguish_fire()
+		return
+	burn_time -= delta
+	_burn_tick -= delta
+	var field := get_tree().get_first_node_in_group("fire_field")
+	if field != null:
+		field.touch(global_position)   # Straw and grease under a burning man go up.
+	# Anyone he runs into catches too.
+	for o in get_tree().get_nodes_in_group("enemy"):
+		if o != self and not o.is_dying() and o.burn_time <= 0.0 \
+				and o.global_position.distance_to(global_position) <= radius + o.radius + 6.0:
+			o.ignite()
+	if _burn_tick <= 0.0:
+		_burn_tick = BURN_TICK
+		take_damage(1, "fire", false)
+
+## Burning: no thought of fighting, just running about trying to put it out.
+func _do_panic(delta: float) -> void:
+	_panic_t -= delta
+	if _panic_t <= 0.0 or get_slide_collision_count() > 0:
+		_panic_t = randf_range(0.35, 0.7)
+		var away := Vector2.ZERO
+		if _player_alive():
+			away = (global_position - player.global_position).normalized() * 0.5
+		_panic_dir = (Vector2.from_angle(randf() * TAU) + away).normalized()
+	velocity = _panic_dir * chase_speed * 1.1
+	facing = facing.slerp(_panic_dir, minf(1.0, delta * 12.0))
+
+## Struck by Rift lightning: hurt and stunned stiff.
+func shock(stun: float, dmg: int = 1) -> void:
+	if state == State.DYING:
+		return
+	shock_flash = 0.5
+	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "ZAP!", Color(0.56, 0.88, 0.78))
+	take_damage(dmg, "shock", false)
+	if state == State.DYING:
+		return
+	knock_velocity = Vector2.ZERO
+	pending_stun = 0.0
+	set_deferred("collision_mask", L.ENEMY_WALK_MASK)
+	stun_duration = maxf(stun, stun_duration - state_time if state == State.STUNNED else 0.0)
+	_set_state(State.STUNNED)
 
 func in_grease() -> bool:
 	for g in get_tree().get_nodes_in_group("grease"):
@@ -917,6 +1011,8 @@ func _check_hazards() -> void:
 			return
 
 func _die(cause: String) -> void:
+	_death_cause = cause
+	burn_time = 0.0
 	state = State.DYING
 	set_deferred("collision_layer", 0)
 	set_deferred("collision_mask", 0)
@@ -949,6 +1045,10 @@ func _die(cause: String) -> void:
 				Fx.drop(self, global_position + Vector2(8, 4), "food", 1)
 			if cause == "sneak":
 				Fx.popup(self, above, "SNEAK KILL", Color(0.75, 1.0, 0.6))
+			elif cause == "fire":
+				Fx.popup(self, above, "BURNED", Color(1.0, 0.5, 0.2))
+			elif cause == "shock":
+				Fx.popup(self, above, "FRIED", Color(0.56, 0.88, 0.78))
 			Fx.hitstop(self, 0.09, 0.05)
 			_spawn_body.call_deferred()
 			if sprite != null:
@@ -972,6 +1072,18 @@ func _update_cone() -> void:
 		if not hit.is_empty():
 			end = hit.position
 		cone_points.append(end - global_position)
+
+## Flames licking up a burning body (drawn over the sprite).
+func _draw_flames(o: CanvasItem, top: float) -> void:
+	var tt := Time.get_ticks_msec() * 0.001
+	for k in 5:
+		var x := -9.0 + k * 4.5
+		var ph := tt * (10.0 + k) + k * 1.7
+		var base := Vector2(x, -2.0 - absf(x) * 0.3)
+		var h := (-top) * (0.55 + 0.25 * sin(ph)) * (1.0 - absf(x) / 20.0)
+		var tip := base + Vector2(sin(ph * 0.6) * 3.0, -h)
+		o.draw_colored_polygon(PackedVector2Array([base + Vector2(-3.5, 0), tip, base + Vector2(3.5, 0)]), Color(1.0, 0.45, 0.1, 0.75))
+		o.draw_colored_polygon(PackedVector2Array([base + Vector2(-1.8, 0), base.lerp(tip, 0.65), base + Vector2(1.8, 0)]), Color(1.0, 0.88, 0.4, 0.85))
 
 ## Extra things enemy types draw above the sprite (a shield, an aiming line).
 func _draw_overlay_extra(_o: Node2D) -> void:
@@ -1057,6 +1169,15 @@ func _draw_overlay() -> void:
 		for k in 5:
 			var a := tt * (6.0 + k) + k * 1.3
 			o.draw_circle(Vector2(cos(a) * 13.0, top - 2.0 + sin(a * 1.7) * 5.0), 1.6, Color(0.95, 0.8, 0.15))
+	if burn_time > 0.0:
+		_draw_flames(o, top)
+	if shock_flash > 0.0:
+		for k in 4:
+			var a := randf() * TAU
+			var p0 := Vector2.from_angle(a) * 6.0 + Vector2(0, top * 0.5)
+			var p1 := p0 + Vector2.from_angle(a + randf_range(-0.8, 0.8)) * 10.0
+			var p2 := p1 + Vector2.from_angle(a + randf_range(-0.8, 0.8)) * 8.0
+			o.draw_polyline(PackedVector2Array([p0, p1, p2]), Color(0.56, 0.88, 0.78, 0.9), 1.5)
 	_draw_overlay_extra(o)
 	var font := ThemeDB.fallback_font
 	if state == State.ALERT or state == State.WINDUP or state == State.LUNGE or state == State.RECOVER or state == State.SHOUT or state == State.CHARGE:

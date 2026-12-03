@@ -42,7 +42,17 @@ const RACKS := [
 	["armour", "hands", 3, Vector2(1100, 1820)],    # in the furnace's heat
 	["item", "grease", 0, Vector2(380, 1600)],
 	["heal", "", 0, Vector2(2100, 1900)],
+	["item", "firepot", 0, Vector2(1560, 1300)],    # the straw-strewn Dark Hall
+	["item", "riftshard", 0, Vector2(1750, 1500)],  # the Foundry doorway
 ]
+## Rift coils bolted to iron: kick one to charge the plating it stands on.
+const COILS := [
+	Vector2(520, 1650),    # the casting pits' plating (runs right along the slag channel)
+	Vector2(1100, 1590),   # in front of the furnace
+	Vector2(1570, 304),    # the foot of the bridge's iron catwalk
+]
+const FireField = preload("res://scripts/FireField.gd")
+const RiftCoil = preload("res://scripts/RiftCoil.gd")
 ## Combat: how many hunters may attack at once (the rest circle). Grows with the waves.
 const BASE_ATTACK_SLOTS := 2
 var drafting := false
@@ -55,7 +65,7 @@ const SPAWNS := [Vector2(80, 80), Vector2(1320, 80), Vector2(80, 470), Vector2(1
 const SPAWN_DIST := 650.0
 const CHAIN_TIME := 3.0          # Kill again within this to keep the chain going.
 const WAVE_BREAK := 3.0
-const CAUSE_MULT := {"pit": 3.0, "water": 3.0, "crush": 2.0, "friendly": 2.0}
+const CAUSE_MULT := {"pit": 3.0, "water": 3.0, "crush": 2.0, "friendly": 2.0, "fire": 2.0, "shock": 2.0}
 
 var wave := 0
 var score := 0
@@ -109,6 +119,14 @@ func _ready() -> void:
 	add_child(pause_menu)
 	var nav := preload("res://scripts/NavGrid.gd").new()
 	add_child(nav)
+	# Fire draws just above the floor, under everyone standing in it.
+	var fire := FireField.new()
+	add_child(fire)
+	move_child(fire, get_node("Floor").get_index() + 1)
+	for pos in COILS:
+		var coil := RiftCoil.new()
+		coil.position = pos
+		get_node("Props").add_child(coil)
 	player.brawler_kit = mode == "combat"
 	if mode == "combat":
 		# The stealth room's guards leave; waves of hunters come in instead.
@@ -118,6 +136,7 @@ func _ready() -> void:
 			e.queue_free()
 		_clear_map_for_waves()
 		_place_racks()
+		get_tree().call_group("kickable", "rearm")   # Every brazier lit, every coil charged.
 		player.bolts = 0   # No bow or crossbow yet.
 		player.died.connect(_on_player_died)
 		hud.setup(self, player)
@@ -275,6 +294,9 @@ func _spawn_wave() -> void:
 		Fx.popup(player, player.global_position + Vector2(0, -80), "+%d interest" % gain, Color(1.0, 0.85, 0.4))
 	hud.show_message("")
 	Fx.popup(player, player.global_position + Vector2(0, -60), "WAVE %d" % wave, Color(1.0, 0.5, 0.4))
+	# Between waves the Pit Master's staff right the braziers and recharge the coils.
+	if wave > 1:
+		get_tree().call_group("kickable", "rearm")
 	var roster := _wave_roster(wave)
 	# Come in from doorways a fair way off (not on top of you, not across the whole map).
 	var spots := SPAWNS.duplicate()

@@ -11,6 +11,7 @@ var _broken_t := 0.0
 
 func _ready() -> void:
 	radius = 15.0
+	conductive = true   # Iron shield and mail: Rift lightning loves him.
 	walk_speed = 55.0
 	chase_speed = 95.0
 	super._ready()

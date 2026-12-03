@@ -3,6 +3,8 @@ extends CharacterBody2D
 ## A heavy crate. Blocks sight, can be kicked or hit by a rock, and slides.
 ## A crate sliding fast crushes guards it hits; it breaks after two hard impacts
 ## (or two weapon hits), making a loud noise and spilling its contents.
+## Crates burn: a crate on fire burns for a while, then collapses. Kick it while it burns and
+## it leaves a trail of fire and sets alight whoever it hits.
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
@@ -21,6 +23,9 @@ const HEAVY_CRUSH_SPEED := 420.0
 const BREAK_SPEED := 300.0      # Impacts faster than this damage the crate.
 const NOISE_RADIUS := 230.0
 
+const BURN_TIME := 6.0
+var burn_time := 0.0
+var _burn_drip := 0.0
 var durability := 2
 var broken := false
 var knock_velocity := Vector2.ZERO
@@ -63,6 +68,26 @@ func apply_knockback(impulse: Vector2, _stun: float, _impact: bool = false) -> v
 	knock_velocity = impulse * WEIGHT
 	set_deferred("collision_mask", L.PROP_KNOCK_MASK)
 
+func ignite() -> void:
+	if broken or burn_time > 0.0:
+		return
+	burn_time = BURN_TIME
+	Fx.popup(self, global_position + Vector2(0, -26), "ablaze", Color(1.0, 0.55, 0.2))
+
+func _burn(delta: float) -> void:
+	burn_time -= delta
+	_burn_drip -= delta
+	var field := get_tree().get_first_node_in_group("fire_field")
+	if _burn_drip <= 0.0 and field != null:
+		_burn_drip = 0.1 if knock_velocity.length() > STOP_SPEED else 0.4
+		field.ignite_at(global_position, field.FUEL.trail if knock_velocity.length() > STOP_SPEED else 1.0)
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if not e.is_dying() and e.global_position.distance_to(global_position) <= RADIUS + e.radius + 6.0:
+			e.ignite()
+	if burn_time <= 0.0:
+		Fx.popup(self, global_position + Vector2(0, -24), "burnt through", Color(0.8, 0.5, 0.3))
+		_break()
+
 func take_damage(amount: int, _cause: String, _allow_sneak: bool = true) -> void:
 	if broken:
 		return
@@ -75,6 +100,10 @@ func _physics_process(delta: float) -> void:
 	if Engine.is_editor_hint() or broken:
 		return
 	hit_flash = maxf(hit_flash - delta, 0.0)
+	if burn_time > 0.0:
+		_burn(delta)
+		if broken:
+			return
 	if knock_velocity.length() < STOP_SPEED:
 		queue_redraw()
 		return
@@ -163,3 +192,14 @@ func _draw() -> void:
 		draw_line(Vector2(-8, -12), Vector2(-2, 2), Color(0.12, 0.08, 0.05), 1.5)
 	if contents != "nothing":
 		draw_circle(Vector2.ZERO, 3.0, Color(1.0, 0.9, 0.6, 0.6))
+	if burn_time > 0.0:
+		var char_k := 1.0 - burn_time / BURN_TIME
+		draw_rect(r, Color(0.05, 0.03, 0.02, 0.6 * char_k))
+		var tt := Time.get_ticks_msec() * 0.001
+		for k in 4:
+			var x := -10.0 + k * 6.5
+			var ph := tt * (9.0 + k) + k * 1.3
+			var base := Vector2(x, -HALF + 4.0)
+			var tip := base + Vector2(sin(ph * 0.7) * 3.0, -12.0 - 6.0 * sin(ph))
+			draw_colored_polygon(PackedVector2Array([base + Vector2(-4, 0), tip, base + Vector2(4, 0)]), Color(1.0, 0.45, 0.1, 0.85))
+			draw_colored_polygon(PackedVector2Array([base + Vector2(-2, 0), base.lerp(tip, 0.65), base + Vector2(2, 0)]), Color(1.0, 0.88, 0.4, 0.9))

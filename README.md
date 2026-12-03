@@ -2,7 +2,7 @@
 
 > **Branch `combat-prototype`: "Pit Fights in the Drop".** An experiment that turns the sandbox into a physics brawler. Waves of hunters pour into the main hall and always know where you are.
 > - **You start weak:** a rusty two-hit blade, one kick charge, 4 health. Points are money, spent in two places:
->   - **The Pit Master's racks** in the hall: weapons, armour, wasps, grease, bolts and bandages. Stand at one and press **F**. They're open even mid-wave, and the good stuff is in risky spots: the pike on the chasm's rim, the maul beside the cistern, the bow out on the bridge.
+>   - **The Pit Master's racks** in the hall: weapons, armour, wasps, grease, fire pots, Rift shards, bolts and bandages. Stand at one and press **F**. They're open even mid-wave, and the good stuff is in risky spots: the pike on the chasm's rim, the maul beside the cistern, the bow out on the bridge.
 >   - **Upgrade trees** between waves: **Boot** (kick), **Hide** (survival) and **Crowd** (points). Each is a chain of small steps with either/or forks, so your build commits.
 > - **The Cinder Foundry:** a new wing south of the Channel and the Dark Hall, through two doorways. Soot-stained brick, iron plates (loud) around a burning furnace and two casting pits, and a cooled slag channel. Waves now come in from doorways a fair way off rather than from the far corners of the map.
 > - **Weapons are yours for the run** (a hotbar: 1-9 or the mouse wheel). Each starts at level I, deliberately modest. **Kills with a weapon build its mastery**; once there, buy its next level in the trees. **Level IV is a fork** between two versions.
@@ -15,7 +15,16 @@
 >   - **Shortbow:** **hold to draw**, tap for quick weak shots, full draw for heavy ones; IV *Volley* or *Hunter*.
 >   - **Sling:** never runs out of stones; stuns; IV *Heavy stone* or *Quick hands*.
 >   - **Jar of wasps:** stung guards go berserk and attack each other (friendly fire, ×2 points).
->   - **Bucket of grease:** guards slip, and slide almost twice as far when hit.
+>   - **Bucket of grease:** guards slip, and slide almost twice as far when hit. It also burns.
+>   - **Fire pot:** a splash of burning pitch, even on bare stone.
+>   - **Rift shard:** shatters into Rift lightning.
+> - **Elements: fire and Rift lightning.** The room never starts them: every fire and every strike is yours.
+>   - **Starting a fire:** kick a **brazier** over and its coals spray the way you kicked. Hold a **bow or crossbow near a flame** to light the next shot, or **shoot through** a torch or brazier and the arrow catches. Or throw a **fire pot**.
+>   - **Spread:** fire spreads through the Dark Hall's **straw** (which is then scorched for good), and a whole **grease** slick goes up at once (WHOOMPH). Pitch and coals burn where they land, then go out. Water and holes never burn. Fire lights up the room.
+>   - **Burning:** guards **panic**, run about, set light to straw and to anyone they touch, and take a wound every second. A burning crate can be kicked into a crowd. Water puts anyone out.
+>   - **It's fully dangerous to you:** stand in it and you catch fire, and it hurts straight through armour. **Roll** (Space) or step in water to put yourself out.
+>   - **Rift lightning:** a **Rift shard**, or one of the three **Rift coils** bolted to the iron (by the casting pits, in front of the furnace, at the foot of the bridge catwalk: kick one). A strike on **iron or water charges the whole connected patch**: everyone standing on it is shocked, you included, unless you're mid-roll. It **arcs** up to 150px to anything conductive (Shieldbearers and Gaolers in their iron, anyone on iron or in water, and you, if you wear mail) and only 55px to anyone else. Shocked guards are hurt and stunned stiff; armoured ones take double. A strike on grease or straw starts a fire.
+>   - Between waves, the braziers are set upright and the coils recharged. Fire and shock kills score ×2.
 > - **Dangerous enemies:**
 >   - **Attack slots:** only the closest few hunters attack at once, while the rest **circle you** and close in. More may attack as the waves go on.
 >   - **Faster attacks:** quicker wind-ups, feints, and two-hit combos.
@@ -33,7 +42,7 @@
 > - **No loot hunting:** the stealth room's scattered gear, ammo and crate contents are cleared in the wave game. Instead, **one hunter per wave drops a piece of gear** when he dies (better gear in later waves; it's lost if he falls into the Drop).
 > - **Gear needs a button:** stand on it and press **F**. A prompt shows what it changes ("armour +2, replaces leather jerkin"). Walking over gear does nothing, and what you take off is set down beside you, not under your feet.
 > - **Esc pauses** (resume, restart, quit, controls). **R restarts the room** any time, even while paused.
-> - **Score (and money):** pit and water kills ×3, crushes ×2, **friendly fire** ×2, and quick kills chain. Some hunters drop food.
+> - **Score (and money):** pit and water kills ×3, crushes, fire, shocks and **friendly fire** ×2, and quick kills chain. Some hunters drop food.
 > - The original stealth sandbox is still here: set `mode` to `sandbox` on the Main node.
 >
 > Run the automated checks: `godot --headless --path . -s tests/run_tests.gd`
@@ -119,7 +128,9 @@ Open `project.godot` in Godot 4.7 and press F5.
 - `scripts/Bolt.gd`, `scripts/Rock.gd`, `scripts/Pickup.gd`: projectiles and ammo pickups.
 - `scripts/Crate.gd`: breakable, kickable crates (set `contents` in the inspector).
 - `scripts/CharacterSprite.gd`: layered character sprites (gear stacking, outline, normal map, animation). Layers come from `tools/pixelart/characters.py`.
-- `scripts/Floor.gd`: shows the baked floor (with its normal map) and answers "what material is here?" for footsteps.
+- `scripts/Floor.gd`: shows the baked floor (with its normal map) and answers "what material is here?" for footsteps, fire and lightning.
+- `scripts/FireField.gd`: fire on a 32px grid: fuel, spread through straw and grease, the light, and who catches.
+- `scripts/Lightning.gd`, `scripts/RiftCoil.gd`, `scripts/fx/LightningFx.gd`: Rift lightning strikes, arcs and the kickable coils.
 - `scripts/Wall.gd`, `scripts/Torch.gd`: gray-box level pieces (tick `low` on a wall to make it a barricade).
 - `scripts/Fx.gd`, `scripts/fx/`: popups, rings, noise and screen shake.
 - `scripts/Layers.gd`: physics layer numbers.

@@ -138,6 +138,16 @@ const WEAPONS := {
 		"desc": "A slick puddle. Guards slip in it and slide twice as far when hit.",
 		"levels": [{"radius": 80.0, "life": 15.0}],
 	},
+	"firepot": {
+		"name": "Fire pot", "short": "Fire", "kind": "throw", "anim": "strike", "price": 150,
+		"desc": "A jar of burning pitch. Splashes a pool of fire. Lights grease and straw. Mind your feet.",
+		"levels": [{"radius": 60.0}],
+	},
+	"riftshard": {
+		"name": "Rift shard", "short": "Rift", "kind": "throw", "anim": "strike", "price": 180,
+		"desc": "Shatters into Rift lightning. Arcs through iron floors, water and armoured guards.",
+		"levels": [{}],
+	},
 }
 
 static func max_level(id: String) -> int:

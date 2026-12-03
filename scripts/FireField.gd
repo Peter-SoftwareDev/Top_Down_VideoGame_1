@@ -1,0 +1,313 @@
+extends Node2D
+## Fire. The room never starts one on its own: every fire is the player's doing (a kicked
+## brazier's coals, a fire arrow, a fire pot, a lightning strike on grease or straw).
+##
+## The floor is split into CELL-sized squares. A burning cell burns until its fuel runs out
+## and keeps trying to light its neighbours, but only neighbours that can burn: straw bedding
+## (which then stays scorched) and grease slicks (which go up all at once). Pitch and coals
+## burn where they land, even on stone, and then go out. Water and holes never burn.
+##
+## Anything standing in a burning cell catches fire: guards (who panic, run, and spread it),
+## crates, and you. Roll or step in water to put yourself out.
+
+const L = preload("res://scripts/Layers.gd")
+const Fx = preload("res://scripts/Fx.gd")
+
+const CELL := 32.0
+const SPREAD_INTERVAL := 0.4
+const SPREAD_CHANCE := 0.55       # Per flammable side neighbour, per spread tick.
+const SPREAD_CHANCE_DIAG := 0.3
+const EXPOSE_INTERVAL := 0.1
+const MAX_LIGHTS := 14
+## Seconds of burning per fuel.
+const FUEL := {"straw": 7.0, "grease": 5.0, "pitch": 5.5, "coals": 4.5, "spark": 2.5, "trail": 1.2}
+
+## Vector2i cell -> {fuel, age, spread}
+var burning := {}
+## Straw that has burnt away and won't burn again.
+var scorched := {}
+## Vector2i cell -> "straw", "bare", "wet" or "solid"
+var _kind := {}
+var _expose_t := 0.0
+var _lights: Array[PointLight2D] = []
+var _t := 0.0
+
+static func of(node: Node) -> Node:
+	return node.get_tree().get_first_node_in_group("fire_field")
+
+func _ready() -> void:
+	add_to_group("fire_field")
+	z_index = 0   # Drawn just after the floor, under the people standing in it.
+	for i in MAX_LIGHTS:
+		var l := PointLight2D.new()
+		l.texture = Fx.radial_texture()
+		l.color = Color(1.0, 0.55, 0.25)
+		l.height = 20.0
+		l.enabled = false
+		add_child(l)
+		_lights.append(l)
+
+func cell_of(pos: Vector2) -> Vector2i:
+	return Vector2i(floori(pos.x / CELL), floori(pos.y / CELL))
+
+func center_of(c: Vector2i) -> Vector2:
+	return (Vector2(c) + Vector2(0.5, 0.5)) * CELL
+
+## What a cell is made of, as far as fire cares.
+func kind_at(c: Vector2i) -> String:
+	if _kind.has(c):
+		return _kind[c]
+	var p := center_of(c)
+	var k := "bare"
+	var floor_node := get_tree().get_first_node_in_group("floor")
+	var space := get_world_2d().direct_space_state
+	var q := PhysicsPointQueryParameters2D.new()
+	q.position = p
+	q.collision_mask = L.WORLD
+	q.collide_with_bodies = true
+	if not space.intersect_point(q, 1).is_empty():
+		k = "solid"
+	elif Fx.in_hazard(self, p):
+		k = "wet"   # Water, or a hole: nothing to burn.
+	elif floor_node != null:
+		var straw := 0
+		for o in [Vector2.ZERO, Vector2(-8, -8), Vector2(8, -8), Vector2(-8, 8), Vector2(8, 8)]:
+			var m: String = floor_node.material_at(p + o)
+			if m == "water" and o == Vector2.ZERO:
+				k = "wet"
+				break
+			if m == "straw":
+				straw += 1
+		if k == "bare" and straw >= 2:
+			k = "straw"
+	_kind[c] = k
+	return k
+
+func _grease_at(p: Vector2) -> Node:
+	for g in get_tree().get_nodes_in_group("grease"):
+		if g.contains(p):
+			return g
+	return null
+
+## Can fire spread into this cell by itself?
+func flammable(c: Vector2i) -> bool:
+	var k := kind_at(c)
+	if k == "wet" or k == "solid":
+		return false
+	if k == "straw" and not scorched.has(c):
+		return true
+	var g := _grease_at(center_of(c))
+	return g != null and not g.burning   # A slick that has already gone up is spent.
+
+func is_burning(pos: Vector2) -> bool:
+	return burning.has(cell_of(pos))
+
+## Is there fire within `reach` of `pos`?
+func burning_near(pos: Vector2, reach: float) -> bool:
+	var c := cell_of(pos)
+	var n := ceili(reach / CELL)
+	for dx in range(-n, n + 1):
+		for dy in range(-n, n + 1):
+			var cc := c + Vector2i(dx, dy)
+			if burning.has(cc) and center_of(cc).distance_to(pos) <= reach + CELL * 0.5:
+				return true
+	return false
+
+## Light one cell. `forced`: pitch or coals that burn even on bare stone. Returns true if it burns.
+func ignite_cell(c: Vector2i, fuel: float, forced: bool = true) -> bool:
+	var k := kind_at(c)
+	if k == "wet" or k == "solid":
+		return false
+	if burning.has(c):
+		burning[c].fuel = maxf(burning[c].fuel, fuel)
+		return true
+	var g := _grease_at(center_of(c))
+	if not forced and not flammable(c):
+		return false
+	if k == "straw" and not scorched.has(c):
+		fuel = maxf(fuel, FUEL.straw * randf_range(0.8, 1.2))
+	if g != null and not g.burning:
+		fuel = maxf(fuel, FUEL.grease)
+	if fuel <= 0.0:
+		return false
+	burning[c] = {"fuel": fuel, "age": 0.0, "spread": SPREAD_INTERVAL * randf_range(0.3, 1.0)}
+	if g != null and g.has_method("ignite"):
+		g.ignite()
+	queue_redraw()
+	return true
+
+func ignite_at(pos: Vector2, fuel: float) -> bool:
+	return ignite_cell(cell_of(pos), fuel, true)
+
+## Only catches if there's something to burn there (straw, grease). Used by burning guards,
+## lightning, and anything else that's a spark rather than a fuel.
+func touch(pos: Vector2) -> bool:
+	return ignite_cell(cell_of(pos), FUEL.spark, false)
+
+## A splash of burning stuff: every cell whose centre is inside the circle.
+func ignite_area(pos: Vector2, radius: float, fuel: float) -> int:
+	var n := 0
+	var c0 := cell_of(pos)
+	var r := ceili(radius / CELL) + 1
+	for dx in range(-r, r + 1):
+		for dy in range(-r, r + 1):
+			var c := c0 + Vector2i(dx, dy)
+			if center_of(c).distance_to(pos) <= radius and ignite_cell(c, fuel * randf_range(0.85, 1.15)):
+				n += 1
+	return n
+
+## A spray of coals from a kicked brazier: a cone from `pos` along `dir`.
+func ignite_cone(pos: Vector2, dir: Vector2, length: float, half_angle_deg: float, fuel: float) -> int:
+	var n := 0
+	var c0 := cell_of(pos)
+	var r := ceili(length / CELL) + 1
+	var half := deg_to_rad(half_angle_deg)
+	for dx in range(-r, r + 1):
+		for dy in range(-r, r + 1):
+			var c := c0 + Vector2i(dx, dy)
+			var to := center_of(c) - pos
+			if to.length() > length:
+				continue
+			if to.length() > CELL * 0.75 and absf(dir.angle_to(to)) > half:
+				continue
+			# Walls stop the spray.
+			var space := get_world_2d().direct_space_state
+			if not space.intersect_ray(PhysicsRayQueryParameters2D.create(pos, center_of(c), L.WORLD)).is_empty():
+				continue
+			if ignite_cell(c, fuel * randf_range(0.8, 1.2)):
+				n += 1
+	return n
+
+## Put fire out around a point (water splash).
+func douse(pos: Vector2, radius: float) -> void:
+	for c in burning.keys():
+		if center_of(c).distance_to(pos) <= radius:
+			burning.erase(c)
+	queue_redraw()
+
+func clear() -> void:
+	burning.clear()
+	queue_redraw()
+
+func _physics_process(delta: float) -> void:
+	_t += delta
+	if burning.is_empty():
+		for l in _lights:
+			l.enabled = false
+		return
+	var to_light: Array[Vector2i] = []
+	for c in burning.keys():
+		var b: Dictionary = burning[c]
+		b.fuel -= delta
+		b.age += delta
+		b.spread -= delta
+		if b.spread <= 0.0:
+			b.spread = SPREAD_INTERVAL * randf_range(0.7, 1.3)
+			for dx in [-1, 0, 1]:
+				for dy in [-1, 0, 1]:
+					if dx == 0 and dy == 0:
+						continue
+					var n: Vector2i = c + Vector2i(dx, dy)
+					if burning.has(n):
+						continue
+					var chance := SPREAD_CHANCE if dx == 0 or dy == 0 else SPREAD_CHANCE_DIAG
+					if randf() < chance and flammable(n):
+						to_light.append(n)
+		if b.fuel <= 0.0:
+			burning.erase(c)
+			if kind_at(c) == "straw":
+				scorched[c] = true
+	for n in to_light:
+		ignite_cell(n, 0.0, false)
+	_expose_t -= delta
+	if _expose_t <= 0.0:
+		_expose_t = EXPOSE_INTERVAL
+		_expose()
+	_update_lights()
+	queue_redraw()
+
+## Everyone standing in fire catches it.
+func _expose() -> void:
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if not e.is_dying() and e.has_method("ignite") and burning.has(cell_of(e.global_position)):
+			e.ignite()
+	for c in get_tree().get_nodes_in_group("crate"):
+		if not c.is_dying() and c.has_method("ignite") and burning.has(cell_of(c.global_position)):
+			c.ignite()
+	for p in get_tree().get_nodes_in_group("player"):
+		if p.has_method("ignite") and burning.has(cell_of(p.global_position)):
+			p.ignite()
+
+## One light per patch of fire (cells grouped into 4x4 blocks), so a big blaze lights the room
+## without hundreds of lights.
+func _update_lights() -> void:
+	var blocks := {}
+	for c in burning.keys():
+		var bk := Vector2i(floori(c.x / 4.0), floori(c.y / 4.0))
+		if not blocks.has(bk):
+			blocks[bk] = [Vector2.ZERO, 0]
+		blocks[bk][0] += center_of(c)
+		blocks[bk][1] += 1
+	var keys := blocks.keys()
+	keys.sort_custom(func(a, b): return blocks[a][1] > blocks[b][1])
+	for i in _lights.size():
+		var l := _lights[i]
+		if i >= keys.size():
+			l.enabled = false
+			continue
+		var blk: Array = blocks[keys[i]]
+		l.enabled = true
+		l.position = blk[0] / float(blk[1])
+		l.texture_scale = (90.0 + sqrt(float(blk[1])) * 45.0) / 128.0
+		l.energy = 0.9 + sin(_t * 11.0 + i) * 0.1 + sin(_t * 6.7 + i * 2.0) * 0.08
+
+func _draw() -> void:
+	# Scorched straw: soft black ash.
+	for c in scorched:
+		if burning.has(c):
+			continue
+		var p := center_of(c)
+		var sd := float(c.x * 73 + c.y * 31)
+		draw_circle(p, 19.0, Color(0.05, 0.04, 0.04, 0.32))
+		draw_circle(p + Vector2(sin(sd) * 6.0, cos(sd) * 5.0), 11.0, Color(0.02, 0.02, 0.02, 0.4))
+	# A glowing bed of embers under every burning cell. Overlapping circles merge neighbours
+	# into one blaze instead of a grid of squares.
+	for c in burning:
+		var b: Dictionary = burning[c]
+		var size := _size(b)
+		var p := center_of(c)
+		draw_circle(p, 24.0 * size, Color(0.5, 0.1, 0.02, 0.22))
+		draw_circle(p, 15.0 * size, Color(0.85, 0.28, 0.05, 0.35))
+	for c in burning:
+		var b: Dictionary = burning[c]
+		var size := _size(b)
+		var p := center_of(c)
+		var sd := float(c.x * 73 + c.y * 31)
+		draw_circle(p + Vector2(sin(sd * 3.1) * 5.0, 2.0), 8.0 * size, Color(1.0, 0.6, 0.15, 0.45))
+		# Tongues of flame: each its own height and sway.
+		for k in 3:
+			var hk := 0.6 + 0.6 * fposmod(sin(sd * 1.3 + k * 4.7) * 43.7, 1.0)
+			var ph := _t * (8.0 + k * 2.3 + hk * 2.0) + sd + k * 2.1
+			var base := p + Vector2(sin(sd * 1.7 + k * 2.4) * 10.0, cos(sd * 2.3 + k * 1.9) * 8.0 + 4.0)
+			var h := (13.0 + 5.0 * sin(ph)) * size * hk
+			var w := (4.5 + 1.5 * hk) * size
+			_tongue(base, h, w, sin(ph * 0.7) * 3.0)
+		# A rising ember now and then.
+		var em := fmod(_t * 0.8 + sd * 0.13, 1.0)
+		draw_circle(p + Vector2(sin(sd + _t * 3.0) * 8.0, -em * 30.0), 1.2, Color(1.0, 0.7, 0.3, 1.0 - em))
+
+func _size(b: Dictionary) -> float:
+	return clampf(b.age / 0.25, 0.2, 1.0) * lerpf(0.45, 1.0, clampf(b.fuel / 1.2, 0.0, 1.0))
+
+## One flame: a teardrop that licks up from `base`, swaying `sway` px at the tip.
+func _tongue(base: Vector2, h: float, w: float, sway: float) -> void:
+	var tip := base + Vector2(sway, -h)
+	var outer := PackedVector2Array([base + Vector2(-w, 0), base + Vector2(-w * 0.85, -h * 0.35) + Vector2(sway * 0.3, 0), tip,
+		base + Vector2(w * 0.85, -h * 0.35) + Vector2(sway * 0.3, 0), base + Vector2(w, 0), base + Vector2(0, w * 0.5)])
+	draw_colored_polygon(outer, Color(0.95, 0.32, 0.06, 0.8))
+	var w2 := w * 0.6
+	var mid := base.lerp(tip, 0.75)
+	draw_colored_polygon(PackedVector2Array([base + Vector2(-w2, 0), base + Vector2(-w2 * 0.8, -h * 0.3) + Vector2(sway * 0.25, 0), mid,
+		base + Vector2(w2 * 0.8, -h * 0.3) + Vector2(sway * 0.25, 0), base + Vector2(w2, 0)]), Color(1.0, 0.62, 0.15, 0.9))
+	var w3 := w * 0.3
+	draw_colored_polygon(PackedVector2Array([base + Vector2(-w3, 0), base.lerp(tip, 0.4), base + Vector2(w3, 0)]), Color(1.0, 0.93, 0.6, 0.95))

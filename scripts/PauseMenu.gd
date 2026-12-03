@@ -37,6 +37,9 @@ func _ready() -> void:
 		"Space dodge   |   C / Ctrl crouch",
 		"Attack into a guard's wind-up to PARRY",
 		"Kick guards into pits, water and each other",
+		"Kick a brazier over to spill burning coals; kick a Rift coil to charge the iron",
+		"Hold a bow or crossbow near a flame to light the shot",
+		"On fire? Roll (Space) or step in water",
 		"G try on gear (sandbox)",
 	]), 14, Color(0.68, 0.66, 0.6))
 	column.add_child(controls)

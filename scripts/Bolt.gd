@@ -25,6 +25,18 @@ var arrow := false
 ## What a kill by this bolt counts as ("friendly" once a skillet swats it back).
 var cause := "bolt"
 var _hit: Array = []
+## A fire arrow: sets alight whatever it hits, and where it lands. The player's shots catch
+## fire passing through a torch or brazier's flame (instead of putting it out).
+var flaming := false
+
+func _field() -> Node:
+	return get_tree().get_first_node_in_group("fire_field")
+
+## Burn where the shot ends (a flaming bolt is used up: no pickup).
+func _land_fire(at: Vector2) -> void:
+	var f := _field()
+	if f != null:
+		f.ignite_at(at, f.FUEL.spark)
 
 func _ready() -> void:
 	collision_layer = 0
@@ -43,9 +55,17 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	position += direction * speed * delta
 	life -= delta
+	if flaming:
+		queue_redraw()
+		for g in get_tree().get_nodes_in_group("grease"):
+			if g.contains(global_position):
+				g.ignite()
 	if life <= 0.0 and not done:
 		done = true
-		Fx.drop(self, global_position, "bolt")
+		if flaming:
+			_land_fire(global_position)
+		else:
+			Fx.drop(self, global_position, "bolt")
 		queue_free()
 
 ## Batted back by a skillet: now it's the player's bolt, flying at whoever shot it.
@@ -68,6 +88,13 @@ func _on_area_entered(area: Area2D) -> void:
 func _hit_torch(torch: Node) -> bool:
 	if done or torch == null or not torch.has_method("extinguish") or not torch.lit:
 		return false
+	if weapon_id != "" and not hostile:
+		# The player's arrows and bolts fly through the flame and catch.
+		if not flaming:
+			flaming = true
+			Fx.popup(self, global_position + Vector2(0, -14), "lit!", Color(1.0, 0.6, 0.25))
+			queue_redraw()
+		return true
 	done = true
 	torch.extinguish()
 	Fx.drop(self, global_position - direction * 22.0, "bolt")
@@ -77,7 +104,7 @@ func _hit_torch(torch: Node) -> bool:
 func _on_body_entered(body: Node) -> void:
 	if done:
 		return
-	if _hit_torch(body.get_parent()):   # A brazier's solid base.
+	if _hit_torch(body.get_parent()):   # A brazier's solid base (player shots fly over the bowl).
 		return
 	if body == shooter:
 		return
@@ -103,17 +130,26 @@ func _on_body_entered(body: Node) -> void:
 			body.last_weapon = weapon_id
 		body.take_damage(damage, cause)
 		body.apply_knockback(direction * knock, 0.0)
+		if flaming and body.has_method("ignite"):
+			body.ignite()
 		Fx.hitstop(self, 0.05, 0.05)
 		if pierce > 0:
 			pierce -= 1
 			Fx.popup(body, body.global_position + Vector2(0, -40), "PIERCE", Color(1.0, 0.85, 0.6))
 			return
 		done = true
-		body.embedded_bolts += 1
+		if not flaming:
+			body.embedded_bolts += 1
 	elif body.is_in_group("crate"):
 		done = true
 		body.take_damage(1, "bolt")
-		Fx.drop(self, global_position - direction * 18.0, "bolt")
+		if flaming:
+			body.ignite()
+		else:
+			Fx.drop(self, global_position - direction * 18.0, "bolt")
+	elif flaming:
+		done = true
+		_land_fire(global_position - direction * 14.0)
 	else:
 		done = true
 		Fx.ring(self, global_position, 8.0, Color(0.8, 0.7, 0.5))
@@ -132,4 +168,9 @@ func _draw() -> void:
 	if cause == "friendly":
 		c = Color(1.0, 0.85, 0.4)
 	draw_line(Vector2(-12, 0), Vector2(6, 0), c, 2.0)
+	if flaming:
+		var fl := 1.0 + sin(Time.get_ticks_msec() * 0.04) * 0.25
+		draw_circle(Vector2(6, 0), 4.5 * fl, Color(1.0, 0.45, 0.12, 0.9))
+		draw_circle(Vector2(7, 0), 2.2 * fl, Color(1.0, 0.95, 0.6))
+		draw_line(Vector2(2, 0), Vector2(-10, 0), Color(1.0, 0.5, 0.15, 0.5), 3.0)
 	draw_primitive(PackedVector2Array([Vector2(10, 0), Vector2(4, -3), Vector2(4, 3)]), PackedColorArray([c, c, c]), PackedVector2Array())

@@ -39,6 +39,7 @@ func _ready() -> void:
 	recover_time = 0.7
 	shout_text = "INTRUDER!"
 	knock_scale = 0.0
+	conductive = true   # All that iron.
 	super._ready()
 
 func _make_sprite() -> Node2D:
