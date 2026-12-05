@@ -12,6 +12,7 @@ extends Node2D
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const SteamCloud = preload("res://scripts/SteamCloud.gd")
 
 const CELL := 32.0
 const SPREAD_INTERVAL := 0.4
@@ -26,7 +27,7 @@ const FUEL := {"straw": 7.0, "grease": 5.0, "pitch": 5.5, "coals": 4.5, "spark":
 var burning := {}
 ## Straw that has burnt away and won't burn again.
 var scorched := {}
-## Vector2i cell -> "straw", "bare", "wet" or "solid"
+## Vector2i cell -> "straw", "bare", "water", "hole" or "solid"
 var _kind := {}
 var _expose_t := 0.0
 var _lights: Array[PointLight2D] = []
@@ -67,14 +68,14 @@ func kind_at(c: Vector2i) -> String:
 	q.collide_with_bodies = true
 	if not space.intersect_point(q, 1).is_empty():
 		k = "solid"
-	elif Fx.in_hazard(self, p):
-		k = "wet"   # Water, or a hole: nothing to burn.
+	elif Fx.hazard_at(self, p) != "":
+		k = "water" if Fx.hazard_at(self, p) == "water" else "hole"   # Nothing to burn.
 	elif floor_node != null:
 		var straw := 0
 		for o in [Vector2.ZERO, Vector2(-8, -8), Vector2(8, -8), Vector2(-8, 8), Vector2(8, 8)]:
 			var m: String = floor_node.material_at(p + o)
 			if m == "water" and o == Vector2.ZERO:
-				k = "wet"
+				k = "water"
 				break
 			if m == "straw":
 				straw += 1
@@ -92,7 +93,7 @@ func _grease_at(p: Vector2) -> Node:
 ## Can fire spread into this cell by itself?
 func flammable(c: Vector2i) -> bool:
 	var k := kind_at(c)
-	if k == "wet" or k == "solid":
+	if k == "water" or k == "hole" or k == "solid":
 		return false
 	if k == "straw" and not scorched.has(c):
 		return true
@@ -116,7 +117,9 @@ func burning_near(pos: Vector2, reach: float) -> bool:
 ## Light one cell. `forced`: pitch or coals that burn even on bare stone. Returns true if it burns.
 func ignite_cell(c: Vector2i, fuel: float, forced: bool = true) -> bool:
 	var k := kind_at(c)
-	if k == "wet" or k == "solid":
+	if k == "water" and forced and fuel >= FUEL.spark:
+		steam_at(center_of(c), 34.0)   # Fire on water: a hiss and a puff of steam.
+	if k == "water" or k == "hole" or k == "solid":
 		return false
 	if burning.has(c):
 		burning[c].fuel = maxf(burning[c].fuel, fuel)
@@ -131,12 +134,18 @@ func ignite_cell(c: Vector2i, fuel: float, forced: bool = true) -> bool:
 	if fuel <= 0.0:
 		return false
 	burning[c] = {"fuel": fuel, "age": 0.0, "spread": SPREAD_INTERVAL * randf_range(0.3, 1.0)}
+	_set_nav(c, true)
 	if g != null and g.has_method("ignite"):
 		g.ignite()
 	queue_redraw()
 	return true
 
 func ignite_at(pos: Vector2, fuel: float) -> bool:
+	# Landing in a puddle (finer than the fire grid): a hiss of steam, no fire.
+	var f := get_tree().get_first_node_in_group("floor")
+	if f != null and fuel >= FUEL.spark and f.material_at(pos) == "water":
+		steam_at(pos, 34.0)
+		return false
 	return ignite_cell(cell_of(pos), fuel, true)
 
 ## Only catches if there's something to burn there (straw, grease). Used by burning guards,
@@ -183,11 +192,73 @@ func douse(pos: Vector2, radius: float) -> void:
 	for c in burning.keys():
 		if center_of(c).distance_to(pos) <= radius:
 			burning.erase(c)
+			_set_nav(c, false)
 	queue_redraw()
 
 func clear() -> void:
+	for c in burning:
+		_set_nav(c, false)
 	burning.clear()
 	queue_redraw()
+
+# --- For the guards' feet and eyes ----------------------------------------------------
+
+## Pathfinding: burning ground costs a lot to cross, so paths go round fire.
+const NAV_FIRE_WEIGHT := 40.0
+func _set_nav(c: Vector2i, on: bool) -> void:
+	var nav := get_tree().get_first_node_in_group("nav")
+	if nav == null or not nav.ready_to_use:
+		return
+	var base := Vector2i(c.x * 2, c.y * 2)
+	for d in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+		var n: Vector2i = base + d
+		if nav.astar.is_in_boundsv(n):
+			nav.astar.set_point_weight_scale(n, NAV_FIRE_WEIGHT if on else 1.0)
+
+## Does a walk from `a` to `b` cross burning ground?
+func line_burning(a: Vector2, b: Vector2) -> bool:
+	if burning.is_empty():
+		return false
+	var n := maxi(int(a.distance_to(b) / 12.0), 1)
+	for i in range(1, n + 1):
+		if burning.has(cell_of(a.lerp(b, float(i) / n))):
+			return true
+	return false
+
+## A push away from nearby fire, for steering (zero if none within `reach`).
+func repel(pos: Vector2, reach: float = 56.0) -> Vector2:
+	var push := Vector2.ZERO
+	if burning.is_empty():
+		return push
+	var c0 := cell_of(pos)
+	var r := ceili(reach / CELL)
+	for dx in range(-r, r + 1):
+		for dy in range(-r, r + 1):
+			var c := c0 + Vector2i(dx, dy)
+			if not burning.has(c):
+				continue
+			var d := pos - center_of(c)
+			var l := maxf(d.length(), 4.0)
+			if l < reach:
+				push += d / l * (1.0 - l / reach)
+	return push
+
+## Steam: fire meeting water. Puffs that land close together join into one cloud.
+var _steam_cd := {}
+func steam_at(pos: Vector2, radius: float) -> void:
+	var key := cell_of(pos)
+	var now := Time.get_ticks_msec()
+	if _steam_cd.get(key, 0) > now:
+		return
+	_steam_cd[key] = now + 1200
+	for s in get_tree().get_nodes_in_group("steam"):
+		if s.global_position.distance_to(pos) < s.radius * 0.6:
+			s.feed(radius)
+			return
+	var cloud := SteamCloud.new()
+	cloud.radius = radius
+	cloud.position = pos
+	get_parent().add_child(cloud)
 
 func _physics_process(delta: float) -> void:
 	_t += delta
@@ -215,6 +286,7 @@ func _physics_process(delta: float) -> void:
 						to_light.append(n)
 		if b.fuel <= 0.0:
 			burning.erase(c)
+			_set_nav(c, false)
 			if kind_at(c) == "straw":
 				scorched[c] = true
 	for n in to_light:

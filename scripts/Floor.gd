@@ -82,6 +82,41 @@ func region(world_pos: Vector2, max_cells: int = 900) -> Dictionary:
 				queue.append(n)
 	return out
 
+## Puddles you can stand in (water floor, not deep water): where burning guards run to.
+var _water_spots: Array = []
+var _water_done := false
+func water_spots() -> Array:
+	if _water_done or _materials == null:
+		return _water_spots
+	_water_done = true
+	var fx = load("res://scripts/Fx.gd")
+	var layers = load("res://scripts/Layers.gd")
+	var space := get_world_2d().direct_space_state
+	var q := PhysicsShapeQueryParameters2D.new()
+	var circle := CircleShape2D.new()
+	circle.radius = 16.0
+	q.shape = circle
+	q.collision_mask = layers.WORLD | layers.LOW_WALL | layers.HAZARD_EDGE | layers.HAZARD_ZONE
+	q.collide_with_areas = true
+	for y in _materials.get_height():
+		for x in _materials.get_width():
+			if int(round(_materials.get_pixel(x, y).r * 255.0 / 40.0)) == 4:
+				var w := cell_center(Vector2i(x, y))
+				q.transform = Transform2D(0.0, w)
+				if space.intersect_shape(q, 1).is_empty():   # Somewhere a body can actually stand.
+					_water_spots.append(w)
+	return _water_spots
+
+func nearest_water(pos: Vector2, max_dist: float) -> Vector2:
+	var best := Vector2.INF
+	var bd := max_dist
+	for w in water_spots():
+		var d: float = pos.distance_to(w)
+		if d < bd:
+			bd = d
+			best = w
+	return best
+
 ## The material cell a world position falls in (matches the keys of region()).
 func cell_at(world_pos: Vector2) -> Vector2i:
 	var local := world_pos - (global_position - size * 0.5)

@@ -105,12 +105,16 @@ func _draw_status_and_help(vp: Vector2, light: Color) -> void:
 			"Points %d   Score %d   Best %d" % [main.purse, main.score, maxi(main.best_score, main.score)],
 			"Chain x%d" % main.chain if main.chain > 1 else "Pit / water x3   crush / fire / shock x2",
 		]
-	var box_w := 300.0
-	canvas.draw_rect(Rect2(vp.x - box_w - 12, 12, box_w, 74), Color(0, 0, 0, 0.5))
+		if not main.challenge.is_empty():
+			var ch: Dictionary = main.challenge
+			var st := "DONE" if ch.done else ("failed" if ch.failed else "%d/%d" % [ch.have, ch.need])
+			lines.append("Crowd: %s  (%s, +%d)" % [main.challenge_text(), st, ch.reward])
+	var box_w := 300.0 if lines.size() <= 3 else 380.0
+	canvas.draw_rect(Rect2(vp.x - box_w - 12, 12, box_w, 14 + lines.size() * 20), Color(0, 0, 0, 0.5))
 	for i in lines.size():
 		_text(Vector2(vp.x - box_w, 34 + i * 20), lines[i], 14, light)
 	if main.mode == "combat" and main.chain_timer > 0.0:
-		canvas.draw_rect(Rect2(vp.x - box_w, 82, (box_w - 24) * main.chain_timer / (main.CHAIN_TIME + main.chain_bonus), 3), Color(1.0, 0.75, 0.3))
+		canvas.draw_rect(Rect2(vp.x - box_w, 22 + lines.size() * 20, (box_w - 24) * main.chain_timer / (main.CHAIN_TIME + main.chain_bonus), 3), Color(1.0, 0.75, 0.3))
 	if player.crit_ready:
 		_text(Vector2(24, 160), "CRITICAL READY: next hit counts double", 14, Color(0.7, 0.95, 1.0))
 

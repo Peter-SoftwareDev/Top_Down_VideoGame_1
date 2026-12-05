@@ -19,6 +19,30 @@ const HOUND_SCENE = preload("res://scenes/Hound.tscn")
 const GAOLER_SCENE = preload("res://scenes/Gaoler.tscn")
 const XBOW_SCENE = preload("res://scenes/Crossbowman.tscn")
 const SHIELD_SCENE = preload("res://scenes/Shieldbearer.tscn")
+const FURNACE_SCENE = preload("res://scenes/FurnaceHand.tscn")
+const TOUCHED_SCENE = preload("res://scenes/RiftTouched.tscn")
+const SteamValve = preload("res://scripts/SteamValve.gd")
+## Steam valves on the Foundry's pipes: [position, which way the jet blows].
+const VALVES := [
+	[Vector2(160, 1448), Vector2.DOWN],     # under the west divider
+	[Vector2(2050, 1448), Vector2.DOWN],    # under the east divider
+	[Vector2(1100, 1792), Vector2.DOWN],    # the furnace stack's south face
+	[Vector2(16, 1700), Vector2.RIGHT],     # the Foundry's west wall
+]
+## The crowd's demand each wave (from wave 2): meet it for a purse of bonus points.
+## "causes": kills that count. "kind": untouched (take no hit) or chain (a chain this long).
+const CHALLENGES := [
+	{"id": "fire", "text": "Burn %d of them", "need": 2, "causes": ["fire"]},
+	{"id": "shock", "text": "Fry %d with lightning", "need": 2, "causes": ["shock"]},
+	{"id": "drop", "text": "Send %d into the Drop", "need": 2, "causes": ["pit"]},
+	{"id": "drown", "text": "Drown %d", "need": 1, "causes": ["water"]},
+	{"id": "crush", "text": "Crush %d", "need": 1, "causes": ["crush"]},
+	{"id": "friendly", "text": "Make them kill %d of their own", "need": 1, "causes": ["friendly"]},
+	{"id": "steam", "text": "Scald %d with steam", "need": 1, "causes": ["steam"]},
+	{"id": "untouched", "text": "Clear the wave without a scratch", "need": 1, "kind": "untouched"},
+	{"id": "chain", "text": "Chain %d kills", "need": 3, "kind": "chain"},
+]
+var challenge := {}
 const UpgradeTree = preload("res://scripts/UpgradeTree.gd")
 const Rack = preload("res://scripts/Rack.gd")
 ## The Pit Master's racks: [kind, item/slot, tier, position]. The good stuff is in risky spots.
@@ -65,7 +89,7 @@ const SPAWNS := [Vector2(80, 80), Vector2(1320, 80), Vector2(80, 470), Vector2(1
 const SPAWN_DIST := 650.0
 const CHAIN_TIME := 3.0          # Kill again within this to keep the chain going.
 const WAVE_BREAK := 3.0
-const CAUSE_MULT := {"pit": 3.0, "water": 3.0, "crush": 2.0, "friendly": 2.0, "fire": 2.0, "shock": 2.0}
+const CAUSE_MULT := {"pit": 3.0, "water": 3.0, "crush": 2.0, "friendly": 2.0, "fire": 2.0, "shock": 2.0, "steam": 2.0}
 
 var wave := 0
 var score := 0
@@ -127,6 +151,11 @@ func _ready() -> void:
 		var coil := RiftCoil.new()
 		coil.position = pos
 		get_node("Props").add_child(coil)
+	for v in VALVES:
+		var valve := SteamValve.new()
+		valve.position = v[0]
+		valve.vent = v[1]
+		get_node("Props").add_child(valve)
 	player.brawler_kit = mode == "combat"
 	if mode == "combat":
 		# The stealth room's guards leave; waves of hunters come in instead.
@@ -139,6 +168,7 @@ func _ready() -> void:
 		get_tree().call_group("kickable", "rearm")   # Every brazier lit, every coil charged.
 		player.bolts = 0   # No bow or crossbow yet.
 		player.died.connect(_on_player_died)
+		player.health_changed.connect(_on_player_health)
 		hud.setup(self, player)
 		_apply_loadout(1)   # Blade + kick
 		# A weak start: everything else is earned between waves.
@@ -252,7 +282,7 @@ func _wave_roster(n: int) -> Array:
 		1: return [GUARD_SCENE, GUARD_SCENE, GUARD_SCENE]
 		2: return [GUARD_SCENE, GUARD_SCENE, GUARD_SCENE, XBOW_SCENE]
 		3: return [GUARD_SCENE, GUARD_SCENE, SHIELD_SCENE, XBOW_SCENE, HOUND_SCENE]
-		4: return [GUARD_SCENE, GUARD_SCENE, GUARD_SCENE, HOUND_SCENE, HOUND_SCENE, GAOLER_SCENE]
+		4: return [GUARD_SCENE, GUARD_SCENE, FURNACE_SCENE, HOUND_SCENE, HOUND_SCENE, GAOLER_SCENE]
 		5: return [GUARD_SCENE, GUARD_SCENE, SHIELD_SCENE, SHIELD_SCENE, XBOW_SCENE, XBOW_SCENE]
 	var r := []
 	for i in 2 + n / 2: r.append(GUARD_SCENE)
@@ -260,6 +290,8 @@ func _wave_roster(n: int) -> Array:
 	for i in n / 3: r.append(XBOW_SCENE)
 	for i in n / 2 - 1: r.append(HOUND_SCENE)
 	if n % 3 == 1: r.append(GAOLER_SCENE)
+	for i in n / 4: r.append(FURNACE_SCENE)
+	for i in (n - 3) / 3: r.append(TOUCHED_SCENE)
 	return r
 
 ## Between waves: the shop, where points buy upgrades.
@@ -297,6 +329,7 @@ func _spawn_wave() -> void:
 	# Between waves the Pit Master's staff right the braziers and recharge the coils.
 	if wave > 1:
 		get_tree().call_group("kickable", "rearm")
+	_new_challenge()
 	var roster := _wave_roster(wave)
 	# Come in from doorways a fair way off (not on top of you, not across the whole map).
 	var spots := SPAWNS.duplicate()
@@ -338,6 +371,7 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 		var base := 400 if enemy.max_health >= 6 else (60 if enemy.max_health <= 1 else 100)
 		chain = chain + 1 if chain_timer > 0.0 else 1
 		chain_timer = CHAIN_TIME + chain_bonus
+		_challenge_kill(cause)
 		var mult: float = CAUSE_MULT.get(cause, 1.0)
 		if player.upgrades.has("bloodsport") and (cause == "pit" or cause == "water" or cause == "crush"):
 			mult *= 1.5
@@ -358,6 +392,8 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 			player.collect("food", 1)
 		wave_alive -= 1
 		if wave_alive <= 0:
+			if challenge.get("kind", "") == "untouched" and not challenge.failed:
+				_challenge_progress(1)
 			wave_break = WAVE_BREAK
 			player.armor = player.armor_max
 			Fx.popup(player, player.global_position + Vector2(0, -60), "WAVE %d CLEARED" % wave, Color(0.7, 1.0, 0.6))
@@ -366,6 +402,54 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 	enemies_left -= 1
 	if enemies_left <= 0 and not player.is_dead:
 		hud.show_message("Room cleared!\nPress R to reset the room and try another approach.")
+
+# --- The crowd's demands -----------------------------------------------------------------
+
+func _new_challenge() -> void:
+	challenge = {}
+	if wave < 2:
+		return
+	var options := CHALLENGES.duplicate()
+	options.shuffle()
+	var last: String = get_meta("last_challenge", "")
+	var pick: Dictionary = options[0] if options[0].id != last else options[1]
+	set_meta("last_challenge", pick.id)
+	challenge = pick.duplicate(true)
+	challenge.have = 0
+	challenge.done = false
+	challenge.failed = false
+	challenge.reward = 100 + 30 * wave
+	Fx.popup(player, player.global_position + Vector2(0, -82), "THE CROWD WANTS: " + challenge_text(), Color(1.0, 0.75, 0.45))
+
+func challenge_text() -> String:
+	if challenge.is_empty():
+		return ""
+	var t: String = challenge.text
+	return t % challenge.need if t.contains("%d") else t
+
+func _challenge_kill(cause: String) -> void:
+	if challenge.is_empty() or challenge.done or challenge.failed:
+		return
+	if challenge.has("causes") and challenge.causes.has(cause):
+		_challenge_progress(1)
+	elif challenge.get("kind", "") == "chain" and chain >= challenge.need:
+		_challenge_progress(challenge.need)
+
+func _challenge_progress(n: int) -> void:
+	challenge.have = mini(challenge.have + n, challenge.need)
+	if challenge.have >= challenge.need:
+		challenge.done = true
+		score += challenge.reward
+		purse += challenge.reward
+		Fx.popup(player, player.global_position + Vector2(0, -90), "THE CROWD ROARS!  +%d" % challenge.reward, Color(1.0, 0.85, 0.3))
+		Fx.shake(self, 4.0)
+
+func _on_player_health(current: int, _max: int) -> void:
+	if challenge.get("kind", "") == "untouched" and not challenge.done and current < get_meta("last_health", current):
+		if not challenge.failed:
+			challenge.failed = true
+			Fx.popup(player, player.global_position + Vector2(0, -70), "The crowd jeers", Color(0.8, 0.5, 0.45))
+	set_meta("last_health", current)
 
 func _on_player_died() -> void:
 	if mode == "combat":

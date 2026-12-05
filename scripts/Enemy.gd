@@ -173,6 +173,11 @@ var _panic_dir := Vector2.ZERO
 var _panic_t := 0.0
 ## Rift lightning: metal armour conducts. Arcs jump much further to a conductive guard.
 var conductive := false
+## Walks through fire without a care (the Furnace hand).
+var fire_immune := false
+var _water_goal := Vector2.INF
+var _water_stuck := 0.0
+var _cough_t := 0.0
 var shock_flash := 0.0
 var _death_cause := ""
 var feet: Area2D
@@ -434,6 +439,9 @@ func _sight_range(alerted: bool) -> float:
 func _can_see_player(alerted: bool) -> bool:
 	if not _player_alive():
 		return false
+	# Steam: nobody sees into a cloud or out of one, except right up close.
+	if Fx.in_steam(self, global_position) or Fx.in_steam(self, player.global_position):
+		return global_position.distance_to(player.global_position) <= 40.0
 	if hunting:
 		return true
 	var to := player.global_position - global_position
@@ -541,6 +549,11 @@ func extinguish_fire() -> void:
 	if burn_time <= 0.0:
 		return
 	burn_time = 0.0
+	_water_goal = Vector2.INF
+	if _in_water():
+		var field := get_tree().get_first_node_in_group("fire_field")
+		if field != null:
+			field.steam_at(global_position, 30.0)
 	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "hiss", Color(0.75, 0.8, 0.85))
 	Fx.ring(self, global_position, 22.0, Color(0.8, 0.85, 0.9, 0.8))
 
@@ -568,6 +581,19 @@ func _burn(delta: float) -> void:
 
 ## Burning: no thought of fighting, just running about trying to put it out.
 func _do_panic(delta: float) -> void:
+	# Run for the nearest puddle if there's one close enough; otherwise flail about.
+	if _water_goal == Vector2.INF and _panic_t <= 0.0:
+		var f := get_tree().get_first_node_in_group("floor")
+		if f != null:
+			_water_goal = f.nearest_water(global_position, 320.0)
+			_water_stuck = 0.0
+	if _water_goal != Vector2.INF:
+		_move_toward(_water_goal, chase_speed * 1.15, delta)
+		_water_stuck = _water_stuck + delta if get_real_velocity().length() < 20.0 else 0.0
+		if global_position.distance_to(_water_goal) < 10.0 or _water_stuck > 0.4:
+			_water_goal = Vector2.INF   # There (or stuck): flail for a moment, then look again.
+			_panic_t = 0.6
+		return
 	_panic_t -= delta
 	if _panic_t <= 0.0 or get_slide_collision_count() > 0:
 		_panic_t = randf_range(0.35, 0.7)
@@ -690,7 +716,12 @@ func _update_suspicion(delta: float) -> bool:
 # --- Behaviours ------------------------------------------------------------------
 
 ## Is the way to `p` clear for a body this wide? (Three rays: centre and both shoulders.)
+## Burning ground counts as in the way (unless he's fireproof, or already alight).
 func _clear_walk(p: Vector2) -> bool:
+	if _fears_fire():
+		var field := get_tree().get_first_node_in_group("fire_field")
+		if field != null and field.line_burning(global_position, p):
+			return false
 	var space := get_world_2d().direct_space_state
 	var to := p - global_position
 	if to.length() < 1.0:
@@ -741,12 +772,40 @@ func _move_toward(target: Vector2, speed: float, delta: float) -> void:
 		velocity = Vector2.ZERO
 		return
 	var dir := (_steer_point(target, delta) - global_position).normalized()
-	dir = (dir + _separation() * 0.8).normalized()
+	dir = (dir + _separation() * 0.8 + _danger_push() * 1.8).normalized()
+	if Fx.in_steam(self, global_position):
+		speed *= 0.55   # Groping blind through the steam.
+		_cough_t -= delta
+		if _cough_t <= 0.0:
+			_cough_t = randf_range(1.2, 2.2)
+			Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 6), "*cough*", Color(0.85, 0.88, 0.9))
 	if detour_time > 0.0:
 		detour_time -= delta
 		dir = (dir + detour_dir * 1.5).normalized()
 	velocity = dir * speed
 	_face_dir(to.normalized(), delta, 6.0)
+
+func _fears_fire() -> bool:
+	return not fire_immune and burn_time <= 0.0
+
+## Keep out of trouble: fire on the ground, live steam jets, and (when hunting you) the
+## braziers, coils and valves you could kick at him.
+func _danger_push() -> Vector2:
+	var push := Vector2.ZERO
+	if _fears_fire():
+		var field := get_tree().get_first_node_in_group("fire_field")
+		if field != null:
+			push += field.repel(global_position)
+	for k in get_tree().get_nodes_in_group("kickable"):
+		var d: Vector2 = global_position - k.global_position
+		var l := maxf(d.length(), 1.0)
+		if k.has_method("in_jet") and k.jetting():
+			if l < k.JET_LENGTH + 30.0:
+				var side: Vector2 = k.vent.orthogonal()
+				push += side * signf(side.dot(d) + 0.01) * 1.5
+		elif hunting and l < 48.0 and (k.get("charged") == true or (k.get("lit") == true and k.get("tipped") == false)):
+			push += d / l * (1.0 - l / 48.0)
+	return push
 
 func _face_dir(dir: Vector2, delta: float, rate: float) -> void:
 	if dir == Vector2.ZERO:
@@ -1049,6 +1108,8 @@ func _die(cause: String) -> void:
 				Fx.popup(self, above, "BURNED", Color(1.0, 0.5, 0.2))
 			elif cause == "shock":
 				Fx.popup(self, above, "FRIED", Color(0.56, 0.88, 0.78))
+			elif cause == "steam":
+				Fx.popup(self, above, "SCALDED", Color(0.9, 0.93, 0.97))
 			Fx.hitstop(self, 0.09, 0.05)
 			_spawn_body.call_deferred()
 			if sprite != null:

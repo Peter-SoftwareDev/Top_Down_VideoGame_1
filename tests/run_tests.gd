@@ -1200,6 +1200,7 @@ func _run() -> void:
 	MainScript.mode_override = "sandbox"
 
 	await _elements()
+	await _elements2()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -1275,7 +1276,7 @@ func _elements() -> void:
 				straw = field.center_of(c)
 	for x in range(0, 2200, 32):
 		for y in range(0, 1400, 32):
-			if wet == Vector2.INF and field.kind_at(field.cell_of(Vector2(x, y))) == "wet":
+			if wet == Vector2.INF and field.kind_at(field.cell_of(Vector2(x, y))) in ["water", "hole"]:
 				wet = Vector2(x, y)
 	_check("the Dark Hall has straw to burn", straw != Vector2.INF)
 	field.ignite_at(straw, field.FUEL.spark)
@@ -1490,6 +1491,175 @@ func _dry_spot(field: Node, rx: float = 100.0, ry: float = 100.0) -> Vector2:
 				return c
 	push_error("no dry spot")
 	return Vector2(700, 1150)
+
+## Guards and the elements: fire avoidance, steam, valves, the Furnace hand, the Rift-touched,
+## and the crowd's demands.
+func _elements2() -> void:
+	MainScript.mode_override = "sandbox"
+	await _fresh()
+	await _clear_guards()
+	var p = scene.get_node("Player")
+	var field = get_first_node_in_group("fire_field")
+	var floor_node = get_first_node_in_group("floor")
+	var o := _dry_spot(field, 170.0, 110.0)
+
+	# G1. Guards won't walk through fire to get at you.
+	for dy in range(-3, 4):
+		field.ignite_at(o + Vector2(0, dy * 32), 30.0)
+	p.global_position = o + Vector2(90, 0)
+	var g = _guard(o + Vector2(-90, 0))
+	var burned := false
+	for i in 150:
+		await _step(1)
+		p.global_position = o + Vector2(90, 0)
+		p.invuln = 1.0
+		if g.burn_time > 0.0:
+			burned = true
+	_check("a guard won't walk through a wall of fire to reach you", not burned and not g.is_dying(), g.global_position)
+	g.queue_free()
+	field.clear()
+
+	# G2. A burning guard runs for water.
+	var puddle: Vector2 = floor_node.nearest_water(Vector2(1000, 600), 2000.0)
+	var start := puddle + Vector2(140, 0)
+	if field.kind_at(field.cell_of(start)) != "bare":
+		start = puddle + Vector2(-140, 0)
+	g = _guard(start)
+	g.max_health = 20
+	g.health = 20
+	p.global_position = start + Vector2(0, 300)
+	await _step(2)
+	g.ignite()
+	var put_out := false
+	for i in 190:   # Less than the time it takes to burn out by itself.
+		await _step(1)
+		if g.burn_time <= 0.0:
+			put_out = true
+			break
+	_check("a burning guard runs to a puddle and puts himself out", put_out, [puddle, g.global_position, g.burn_time])
+	g.queue_free()
+
+	# S1. Fire meeting water makes steam; nobody sees into it or out of it.
+	await _step(2)
+	for c in get_nodes_in_group("steam"):
+		c.queue_free()
+	await _step(1)
+	field.ignite_at(puddle, field.FUEL.coals)
+	await _step(1)
+	var clouds := get_nodes_in_group("steam")
+	_check("coals in a puddle make a cloud of steam", clouds.size() >= 1)
+	if clouds.size() >= 1:
+		clouds[0].radius = 70.0
+		clouds[0].feed(70.0)
+		var cpos: Vector2 = clouds[0].global_position
+		g = _guard(cpos + Vector2(10, 0))
+		p.global_position = cpos + Vector2(140, 0)
+		await _step(12)
+		_check("a guard in steam is blind", not g._can_see_player(true))
+		g.global_position = cpos + Vector2(-200, 0)
+		p.global_position = cpos
+		await _step(1)
+		_check("and can't see you hiding in it", not g._can_see_player(true))
+		g.queue_free()
+
+	# S2. A kicked steam valve scalds and shoves whoever is in the jet.
+	await _fresh()
+	await _clear_guards()
+	p = scene.get_node("Player")
+	var valves := get_nodes_in_group("steam_valve")
+	_check("steam valves are fitted to the Foundry pipes", valves.size() >= 3)
+	var v = valves[0]
+	g = _guard(v.global_position + v.vent * 80.0)
+	g.set_physics_process(false)
+	var ghp: int = g.health
+	p.global_position = v.global_position + v.vent * 40.0 + v.vent.orthogonal() * 50.0
+	p.aim = (v.global_position - p.global_position).normalized()
+	await _step(2)
+	p.charges = 1
+	p.use_secondary()
+	_check("kicking a valve opens the jet", v.jetting())
+	g.set_physics_process(true)
+	await _step(6)
+	_check("the jet scalds and shoves a guard", g.health < ghp and g.state == g.State.KNOCKED or deaths.size() > 0, [ghp, g.health])
+	var php: int = p.health
+	p.global_position = v.global_position + v.vent * 60.0
+	await _step(30)
+	_check("the jet scalds you too", p.health < php, [php, p.health])
+	for i in 200:
+		if not v.jetting():
+			break
+		await _step(1)
+	await _step(2)
+	_check("when it stops it leaves a cloud of steam", get_nodes_in_group("steam").size() >= 1)
+	_check("a spent valve is recharged between waves", not v.charged)
+	v.rearm()
+
+	# N1. The Furnace hand: fireproof, and his gust carries fire onto you.
+	await _fresh()
+	await _clear_guards()
+	p = scene.get_node("Player")
+	field = get_first_node_in_group("fire_field")
+	o = _dry_spot(field, 170.0, 110.0)
+	var fh = load("res://scenes/FurnaceHand.tscn").instantiate()
+	fh.position = o + Vector2(-120, 0)
+	scene.get_node("Enemies").add_child(fh)
+	fh.start_hunting()
+	await _step(2)
+	fh.set_physics_process(false)
+	field.ignite_at(fh.global_position, 5.0)
+	field._expose()
+	_check("the Furnace hand doesn't catch fire", fh.burn_time <= 0.0)
+	field.clear()
+	p.global_position = o + Vector2(20, 0)
+	p.burn_time = 0.0
+	p.arrow_lit = 5.0
+	fh.gust(Vector2.RIGHT)
+	_check("his gust shoves you and snuffs a lit arrow", p.hurt_velocity.x > 200.0 and p.arrow_lit <= 0.0, p.hurt_velocity)
+	_check("with no fire about, the gust doesn't set you alight", p.burn_time <= 0.0)
+	await _step(30)
+	p.global_position = o + Vector2(20, 0)
+	field.ignite_at(o + Vector2(-50, 0), 5.0)
+	fh.gust(Vector2.RIGHT)
+	_check("a gust through fire carries it onto you", p.burn_time > 0.0)
+	_check("and spreads the fire downwind", field.is_burning(o + Vector2(-50, 0) + Vector2(64, 0)))
+	p.burn_time = 0.0
+	field.clear()
+	fh.queue_free()
+
+	# N2. The Rift-touched: lightning overcharges him; he discharges when he dies.
+	var rt = load("res://scenes/RiftTouched.tscn").instantiate()
+	rt.position = o
+	scene.get_node("Enemies").add_child(rt)
+	rt.start_hunting()
+	var near = _guard(o + Vector2(36, 0))
+	p.global_position = o + Vector2(0, 300)
+	await _step(2)
+	rt.set_physics_process(false)
+	near.set_physics_process(false)
+	var rhp: int = rt.health
+	rt.shock(1.6, 2)
+	_check("lightning overcharges a Rift-touched instead of hurting him", rt.health == rhp and rt.overcharge > 0.0)
+	var nhp: int = near.health
+	rt.take_damage(10, "blade", false)
+	await _step(8)
+	_check("when he dies he discharges into whoever is next to him", near.is_dying() or near.health < nhp, [nhp, near.health])
+
+	# C1. The crowd's demand pays a bonus.
+	MainScript.mode_override = "combat"
+	await _fresh()
+	scene.wave_break = 9999.0
+	scene.wave = 3
+	scene._new_challenge()
+	_check("from wave 2 the crowd makes a demand", not scene.challenge.is_empty() and scene.challenge_text() != "")
+	scene.challenge = MainScript.CHALLENGES[0].duplicate(true)
+	scene.challenge.merge({"have": 0, "done": false, "failed": false, "reward": 190})
+	var purse0: int = scene.purse
+	scene._challenge_kill("fire")
+	scene._challenge_kill("blade")
+	_check("only the kills it asks for count", scene.challenge.have == 1)
+	scene._challenge_kill("fire")
+	_check("meeting the demand pays a bonus", scene.challenge.done and scene.purse == purse0 + 190, [scene.purse, purse0])
+	MainScript.mode_override = "sandbox"
 
 func Fx_in_hazard(pos: Vector2) -> bool:
 	return load("res://scripts/Fx.gd").in_hazard(scene, pos)

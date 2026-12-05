@@ -51,6 +51,26 @@ static func in_hazard(node: Node, pos: Vector2) -> bool:
 	q.collide_with_bodies = false
 	return not node.get_tree().current_scene.get_world_2d().direct_space_state.intersect_point(q, 1).is_empty()
 
+## Is this point inside a cloud of steam?
+static func in_steam(node: Node, pos: Vector2) -> bool:
+	for s in node.get_tree().get_nodes_in_group("steam"):
+		if s.contains(pos):
+			return true
+	return false
+
+## What hazard is at a point: "pit", "water", or "" for solid floor.
+static func hazard_at(node: Node, pos: Vector2) -> String:
+	var q := PhysicsPointQueryParameters2D.new()
+	q.position = pos
+	q.collision_mask = L.HAZARD_ZONE
+	q.collide_with_areas = true
+	q.collide_with_bodies = false
+	for hit in node.get_tree().current_scene.get_world_2d().direct_space_state.intersect_point(q, 4):
+		var h = hit.collider.get_parent()
+		if h != null and h.has_method("kill_cause"):
+			return h.kill_cause()
+	return ""
+
 ## Drop ammo on the floor. Anything that lands in a pit or water is lost.
 static func drop(node: Node, pos: Vector2, kind: String, amount: int = 1) -> void:
 	if amount <= 0:

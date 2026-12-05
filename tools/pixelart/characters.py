@@ -243,6 +243,8 @@ BODIES = {
     "prisoner": dict(skin="skin", hair="hair", tunic="rags", pants="trousers", eyes="stone0", patch=True, belt=True),
     "guard": dict(skin="skin_pale", hair="hair_dark", tunic="grey_cloth", pants="dark_trousers", eyes="red2", patch=False, belt=False),
     "brute": dict(skin="skin_pale", hair="hair_dark", tunic="dark_leather", pants="dark_leather", eyes="red2", patch=False, belt=False),
+    "smith": dict(skin="skin", hair="hair_dark", tunic="dark_leather", pants="dark_trousers", eyes="fire4", patch=False, belt=True),
+    "touched": dict(skin="skin_pale", hair="hair_dark", tunic="grey_cloth", pants="dark_trousers", eyes="rift3", patch=False, belt=False),
 }
 
 def draw_body(c, g, v):
@@ -475,6 +477,46 @@ def draw_gaoler_extras(c, g):
         for i in range(4):
             c.px(x + 3 + i * 3, y + 4 + (i % 2), "metal2")
 
+# --- Furnace hand: a heavy leather apron, soot, singed forearms -----------------------------
+def draw_furnace_extras(c, g):
+    x, y, w, h = g["torso"]
+    d = g["dir"]
+    if d != "up":
+        ax = x + (1 if d == "down" else 0)
+        aw = w - (2 if d == "down" else 1)
+        c.shaded(ax, y + 2, aw, h + 5, "leather")                          # the apron, down past the knees
+        c.rect(ax, y + 2, aw, 1, "wood0")                                  # neck strap
+        for i in range(2, h + 4, 3):
+            c.px(ax + (i % aw), y + 2 + i, "stone2")                       # soot smudges
+            c.px(ax + ((i * 3) % aw), y + 3 + i, "stone1")
+        c.px(ax + aw // 2, y + h + 1, "fire3")                             # a scorch mark glowing
+    else:
+        c.rect(x + 1, y + 2, w - 2, 1, "wood0")                            # apron straps cross the back
+        c.px(x + 2, y + 4, "wood0"); c.px(x + w - 3, y + 4, "wood0")
+    for name, far in arms(g):
+        ex, ey, ew, eh = limb_end(g, name, 5)
+        c.px(ex, ey, "stone2")                                             # soot up the forearms
+    hx, hy, hw, hh = g["head"]
+    c.rect(hx - 1, hy - 1, hw + 2, 2, "stone3")                            # a sooty cloth cap
+    if d == "down":
+        c.rect(hx + 1, hy + 4, hw - 2, 1, "stone2")                        # goggles
+        c.px(hx + 2, hy + 4, "fire4"); c.px(hx + hw - 3, hy + 4, "fire4")
+
+# --- Rift-touched: shards of Rift-glass growing out of him, glowing cracks ---------------------
+def draw_touched_extras(c, g):
+    x, y, w, h = g["torso"]
+    d = g["dir"]
+    for sx in ((x - 1, x + w) if d != "right" else (x - 2,)):
+        c.px(sx, y - 1, "rift2"); c.px(sx, y - 2, "rift3"); c.px(sx, y, "rift1")      # shoulder shards
+    if d != "up":
+        c.px(x + 2, y + 3, "rift3"); c.px(x + 3, y + 4, "rift2"); c.px(x + 3, y + 5, "rift2")  # a glowing crack
+        c.px(x + w - 3, y + 6, "rift3"); c.px(x + w - 4, y + 7, "rift2")
+    hx, hy, hw, hh = g["head"]
+    c.px(hx + 1, hy - 1, "rift3"); c.px(hx + hw - 2, hy - 2, "rift2"); c.px(hx + hw - 2, hy - 1, "rift3")  # crown of shards
+    for name, far in arms(g):
+        ex, ey, ew, eh = limb_end(g, name, 2)
+        c.px(ex, ey, "rift2")                                              # glowing fingertips
+
 # --- Sheets ---------------------------------------------------------------------------
 def frame_slots():
     for di, d in enumerate(DIRS):
@@ -637,6 +679,8 @@ def main():
             sheet(R, lambda c, g, fn=fn, t=t: fn(c, g, t)).save(os.path.join(hum, f"{slot}_{t}.png"))
     compose(BRUTE, "brute", GAOLER_GEAR, draw_gaoler_extras).save(os.path.join(OUT, "gaoler.png"))
     hound_sheet().save(os.path.join(OUT, "hound.png"))
+    compose(R, "smith", {"hands": 2, "feet": 2}, draw_furnace_extras).save(os.path.join(OUT, "furnace_hand.png"))
+    compose(R, "touched", {"back": 3, "hands": 1, "feet": 1, "torso": 1}, draw_touched_extras).save(os.path.join(OUT, "rift_touched.png"))
     previews()
     print("Wrote character layers to", OUT)
 

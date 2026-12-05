@@ -1120,6 +1120,9 @@ func extinguish_fire(why: String = "put out") -> void:
 func _burn(delta: float) -> void:
 	if floor_material == "water":
 		extinguish_fire("hiss")
+		var f := get_tree().get_first_node_in_group("fire_field")
+		if f != null:
+			f.steam_at(global_position, 30.0)
 		return
 	burn_time -= delta
 	_burn_tick -= delta
@@ -1145,6 +1148,15 @@ func _hurt(amount: int, text: String) -> void:
 	if health <= 0:
 		_die()
 
+## Caught in a steam valve's jet: scalded and shoved along it.
+func scald(push: Vector2) -> void:
+	if is_dead:
+		return
+	_hurt(1, "SCALDED")
+	hurt_velocity = push
+	knocked = true
+	collision_mask = L.PLAYER_KNOCK_MASK
+
 ## Struck by Rift lightning. Mid-roll you're off the ground and it misses you.
 func shock(amount: int = 1) -> bool:
 	if is_dead or dodge_time > 0.0:
@@ -1152,7 +1164,8 @@ func shock(amount: int = 1) -> bool:
 	shocked = SHOCK_TIME
 	drawing = false
 	draw_t = 0.0
-	_hurt(amount, "ZAPPED")
+	if amount > 0:
+		_hurt(amount, "ZAPPED")
 	Fx.hitstop(self, 0.1, 0.05)
 	return true
 

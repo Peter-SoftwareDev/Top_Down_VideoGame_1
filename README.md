@@ -25,6 +25,12 @@
 >   - **It's fully dangerous to you:** stand in it and you catch fire, and it hurts straight through armour. **Roll** (Space) or step in water to put yourself out.
 >   - **Rift lightning:** a **Rift shard**, or one of the three **Rift coils** bolted to the iron (by the casting pits, in front of the furnace, at the foot of the bridge catwalk: kick one). A strike on **iron or water charges the whole connected patch**: everyone standing on it is shocked, you included, unless you're mid-roll. It **arcs** up to 150px to anything conductive (Shieldbearers and Gaolers in their iron, anyone on iron or in water, and you, if you wear mail) and only 55px to anyone else. Shocked guards are hurt and stunned stiff; armoured ones take double. A strike on grease or straw starts a fire.
 >   - Between waves, the braziers are set upright and the coils recharged. Fire and shock kills score ×2.
+>   - **Steam:** fire meeting water makes a thick white cloud (coals or a fire pot on a puddle, a burning guard diving in). Four **steam valves** stand on pipes round the hall and the Foundry: kick one and it vents a scalding jet for a couple of seconds (it hurts and shoves guards, puts out fire, and hurts you too unless you roll), then leaves a cloud. Nobody sees into or out of steam: guards inside cough, slow down and lose you; guards outside can't see you through it. Steam kills score ×2.
+>   - **Guards respect the elements:** they route round burning ground instead of walking through it, sidestep valve jets, and while hunting they shy away from lit braziers and charged coils and valves (so you can bait them into a kick). A burning guard runs for the nearest puddle if there's one close by.
+> - **New enemies:**
+>   - **Furnace hand** (from wave 4): a fireproof soot-black stoker with a bellows. From range he winds up and blows a gust: it pushes you back, snuffs a lit arrow, scatters steam, and if there's fire in front of him, carries it along at you (and at any guard in the way).
+>   - **Rift-touched** (later waves): crackling with Rift energy and conductive. Lightning doesn't hurt him; it overcharges him (faster, and his lunge shocks you). When he dies he discharges a strike where he falls, so kill him next to his friends, not next to you.
+> - **Crowd challenges:** from wave 2 the crowd demands something each wave ("2 kills by fire", "3 into the Drop", "don't get hit", "a chain of 4", and so on). It's shown in the wave box; do it for a bonus.
 > - **Dangerous enemies:**
 >   - **Attack slots:** only the closest few hunters attack at once, while the rest **circle you** and close in. More may attack as the waves go on.
 >   - **Faster attacks:** quicker wind-ups, feints, and two-hit combos.
@@ -131,6 +137,8 @@ Open `project.godot` in Godot 4.7 and press F5.
 - `scripts/Floor.gd`: shows the baked floor (with its normal map) and answers "what material is here?" for footsteps, fire and lightning.
 - `scripts/FireField.gd`: fire on a 32px grid: fuel, spread through straw and grease, the light, and who catches.
 - `scripts/Lightning.gd`, `scripts/RiftCoil.gd`, `scripts/fx/LightningFx.gd`: Rift lightning strikes, arcs and the kickable coils.
+- `scripts/SteamCloud.gd`, `scripts/SteamValve.gd`: steam clouds (blind everyone, put out fire) and the kickable valves.
+- `scripts/FurnaceHand.gd`, `scripts/RiftTouched.gd`: the bellows stoker and the charged guard.
 - `scripts/Wall.gd`, `scripts/Torch.gd`: gray-box level pieces (tick `low` on a wall to make it a barricade).
 - `scripts/Fx.gd`, `scripts/fx/`: popups, rings, noise and screen shake.
 - `scripts/Layers.gd`: physics layer numbers.
