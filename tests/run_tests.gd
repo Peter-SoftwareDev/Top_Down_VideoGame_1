@@ -6,11 +6,16 @@ extends SceneTree
 
 const MainScript = preload("res://scripts/Main.gd")
 const EnemyScript = preload("res://scripts/Enemy.gd")
+const SaveData = preload("res://scripts/SaveData.gd")
+const PlayerScript = preload("res://scripts/Player.gd")
 var fails := 0
 var scene: Node
 var deaths := {}
 
 func _initialize() -> void:
+	# Never touch the real save: best scores and tips go to a scratch file for the tests.
+	SaveData.use_file("user://test_save.cfg")
+	SaveData.wipe()
 	_run.call_deferred()
 
 func _fresh() -> void:
@@ -1203,6 +1208,7 @@ func _run() -> void:
 	await _elements()
 	await _elements2()
 	await _sounds()
+	await _quickwins()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -1767,3 +1773,113 @@ func _players_with(sound: String) -> int:
 		if c.stream == want and c.playing:
 			n += 1
 	return n
+
+## A fresh Pit Fights (combat) room.
+func _combat_scene() -> void:
+	MainScript.mode_override = "combat"
+	if scene != null:
+		scene.queue_free()
+		await process_frame
+	scene = load("res://scenes/Main.tscn").instantiate()
+	root.add_child(scene)
+	current_scene = scene
+	var p = scene.get_node("Player")
+	p.mouse_aim = false
+	p.light_override = 1.0
+	await _step(2)
+
+## Saved best score, gamepad, the debug panel, the first waves' tips.
+func _quickwins() -> void:
+	# Q1. The best score is kept on disk.
+	SaveData.wipe()
+	var first := SaveData.record_run(1200, 5)
+	var worse := SaveData.record_run(300, 2)
+	SaveData.use_file(SaveData.path)   # Forget what's loaded: read it back from disk.
+	_check("the best score and wave are saved and read back", first and not worse and SaveData.best_score() == 1200 and SaveData.best_wave() == 5 and SaveData.value("runs", 0) == 2,
+		[SaveData.best_score(), SaveData.best_wave(), SaveData.value("runs", 0)])
+	SaveData.wipe()
+
+	# Q2. Every main action has a gamepad button or stick.
+	var unbound: Array = []
+	for act in ["move_up", "move_down", "move_left", "move_right", "aim_up", "aim_down", "aim_left", "aim_right",
+			"primary", "secondary", "dodge", "interact", "menu", "restart", "weapon_next", "weapon_prev"]:
+		var pad := false
+		for ev in InputMap.action_get_events(act):
+			if ev is InputEventJoypadButton or ev is InputEventJoypadMotion:
+				pad = true
+		if not pad:
+			unbound.append(act)
+	_check("every action can be done on a gamepad", unbound.is_empty(), unbound)
+
+	await _combat_scene()
+	var p = scene.get_node("Player")
+	var panel = scene.debug_panel
+
+	# Q3. The tips for wave 1 show (fresh save), in the right buttons.
+	await _step(150)
+	_check("wave 1 shows a tip about kicking", scene.wave == 1 and scene.hud.hint.contains("KICK") and scene.hud.hint.contains("RMB") and scene.hud.hint_pad.contains("LT"),
+		[scene.wave, scene.hud.hint])
+
+	# Q4. Debug panel: start any wave, spawn, give, points, god mode.
+	panel.start_wave(6)
+	await _step(2)
+	var n_enemies := get_nodes_in_group("enemy").size()
+	_check("the debug panel starts wave 6", scene.wave == 6 and n_enemies > 0 and scene.wave_alive == n_enemies, [scene.wave, n_enemies, scene.wave_alive])
+	var alive0: int = scene.wave_alive
+	var h = panel.spawn("res://scenes/Hound.tscn")
+	await _step(1)
+	_check("the debug panel spawns a hunting hound", is_instance_valid(h) and h.hunting and scene.wave_alive == alive0 + 1)
+	panel.give_all()
+	panel.add_points(500)
+	var purse0: int = scene.purse
+	_check("the debug panel gives every weapon and points", p.owns("maul") and p.owns("bow") and p.items.get("firepot", 0) > 0 and purse0 >= 500, [p.owned, purse0])
+	p.god = true
+	var hp0: int = p.health
+	p.invuln = 0.0
+	p.take_damage(3, p.global_position + Vector2(20, 0))
+	p._hurt(2, "BURNING")
+	_check("god mode: nothing hurts", p.health == hp0 and not p.is_dead, p.health)
+	p.god = false
+	_check("reaching wave 4 ends the tips for good", not scene.tips and SaveData.value("tips_done", false))
+	panel.clear_wave()
+	await _step(3)
+
+	# Q5. Gamepad: the right stick aims, with a little assist onto a guard nearly in line.
+	panel.start_wave(1)
+	for e in get_nodes_in_group("enemy"):
+		e.queue_free()
+	await _step(2)
+	PlayerScript.using_pad = true
+	Input.action_press("aim_right", 1.0)
+	await _step(2)
+	var straight: Vector2 = p.aim
+	var g = _guard(p.global_position + Vector2(250, 0).rotated(deg_to_rad(14)))
+	g.set_physics_process(false)
+	await _step(2)
+	var bent: Vector2 = p.aim
+	Input.action_release("aim_right")
+	_check("the right stick aims", straight.x > 0.97, straight)
+	_check("aim assist bends a near-miss onto the guard", rad_to_deg(bent.angle()) > 8.0 and rad_to_deg(bent.angle()) <= 14.5, rad_to_deg(bent.angle()))
+	g.queue_free()
+	# LB / RB switch weapons.
+	var w0: String = p.weapon
+	Input.action_press("weapon_next")
+	await _step(1)
+	Input.action_release("weapon_next")
+	await _step(1)
+	_check("RB switches weapon", p.weapon != w0, [w0, p.weapon])
+	PlayerScript.using_pad = false
+
+	# Q6. Dying writes the run to the save, and a new best is announced.
+	scene.score = 4321
+	p.god = false
+	p.invuln = 0.0
+	p.health = 1
+	p.take_damage(5, p.global_position + Vector2(20, 0))
+	await _step(2)
+	_check("a new best score is saved and announced", SaveData.best_score() == 4321 and scene.hud.message.begins_with("NEW BEST"), [SaveData.best_score(), scene.hud.message])
+	# A new room remembers it, and no more tips.
+	await _combat_scene()
+	await _step(150)
+	_check("a new room knows the best score and skips the tips", scene.best_score == 4321 and scene.hud.hint == "", [scene.best_score, scene.hud.hint])
+	MainScript.mode_override = "sandbox"

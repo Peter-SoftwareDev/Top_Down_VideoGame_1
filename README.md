@@ -50,6 +50,10 @@
 > - **Gear needs a button:** stand on it and press **F**. A prompt shows what it changes ("armour +2, replaces leather jerkin"). Walking over gear does nothing, and what you take off is set down beside you, not under your feet.
 > - **Esc pauses** (resume, restart, quit, controls). **R restarts the room** any time, even while paused.
 > - **Score (and money):** pit and water kills ×3, crushes, fire, shocks and **friendly fire** ×2, and quick kills chain. Some hunters drop food.
+> - **Best score is saved** (with the wave you reached) in `user://pitfights.cfg`, shown in the wave box and when you fall ("NEW BEST!").
+> - **Gamepad:** left stick moves, right stick aims (with a little aim assist onto a guard nearly in line; with the stick at rest you face where you walk), RT attacks (hold to draw a bow), LT kicks, A dodges, X buys and picks up, B crouches, LB/RB switch weapons, Start pauses, Back restarts. Menus work with the D-pad and A. The on-screen prompts switch to pad buttons when you pick it up.
+> - **First-wave tips:** waves 1-3 each show a tip (kicking into the Drop, the racks and the braziers, parry and perfect dodge) until you've once reached wave 4.
+> - **Debug panel (F1):** start any wave, spawn any enemy beside you, give yourself any weapon or item, add points, heal, god mode, reset the save.
 > - The original stealth sandbox is still here: set `mode` to `sandbox` on the Main node.
 >
 > Run the automated checks: `godot --headless --path . -s tests/run_tests.gd`
@@ -110,6 +114,9 @@ A gray-box test area for physics combat, before building real floors, keys and p
 | Pick up gear you're standing on | F |
 | Cycle whole gear sets (testing, sandbox only) | G |
 | Reset room | R |
+| Debug panel (start a wave, spawn enemies, give items, god mode) | F1 |
+
+**Gamepad** (Xbox layout): left stick move, right stick aim, RT attack, LT kick, A dodge, X buy / pick up, B crouch, LB / RB switch weapon, Start pause, Back restart.
 
 ## Floor art
 
@@ -138,6 +145,8 @@ Open `project.godot` in Godot 4.7 and press F5.
 - `scripts/Floor.gd`: shows the baked floor (with its normal map) and answers "what material is here?" for footsteps, fire and lightning.
 - `scripts/FireField.gd`: fire on a 32px grid: fuel, spread through straw and grease, the light, and who catches.
 - `scripts/Lightning.gd`, `scripts/RiftCoil.gd`, `scripts/fx/LightningFx.gd`: Rift lightning strikes, arcs and the kickable coils.
+- `scripts/SaveData.gd`: what's kept between sessions (best score and wave, runs, tips seen).
+- `scripts/DebugPanel.gd`: the F1 testing panel.
 - `scripts/Sfx.gd`: plays sound effects (variations, positional or not, loops, the echo bus). The sounds come from `tools/audio/sfx.py` (needs numpy and scipy).
 - `scripts/SteamCloud.gd`, `scripts/SteamValve.gd`: steam clouds (blind everyone, put out fire) and the kickable valves.
 - `scripts/FurnaceHand.gd`, `scripts/RiftTouched.gd`: the bellows stoker and the charged guard.

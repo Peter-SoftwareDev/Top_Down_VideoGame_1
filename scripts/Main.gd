@@ -4,6 +4,8 @@ extends Node2D
 const Fx = preload("res://scripts/Fx.gd")
 const Sfx = preload("res://scripts/Sfx.gd")
 const LoadoutSelect = preload("res://scripts/LoadoutSelect.gd")
+const SaveData = preload("res://scripts/SaveData.gd")
+const DebugPanel = preload("res://scripts/DebugPanel.gd")
 
 ## The loadout picked on the select screen. Survives room resets (R); the pause menu's
 ## "Change loadout" clears it.
@@ -13,7 +15,11 @@ static var chosen_loadout := -1
 ## "sandbox": the original stealth test room. Tests set mode_override.
 @export var mode: String = "combat"
 static var mode_override := ""
-static var best_score := 0
+## Your best score ever (kept on disk, see SaveData.gd).
+var best_score := 0
+## Show the first three waves' tips: until you've once reached wave 4.
+var tips := true
+var debug_panel: Node
 
 const GUARD_SCENE = preload("res://scenes/Enemy.tscn")
 const HOUND_SCENE = preload("res://scenes/Hound.tscn")
@@ -143,6 +149,8 @@ func _ready() -> void:
 	var pause_menu := preload("res://scripts/PauseMenu.gd").new()
 	pause_menu.main = self
 	add_child(pause_menu)
+	best_score = SaveData.best_score()
+	tips = not SaveData.value("tips_done", false)
 	var nav := preload("res://scripts/NavGrid.gd").new()
 	add_child(nav)
 	# Fire draws just above the floor, under everyone standing in it.
@@ -159,6 +167,9 @@ func _ready() -> void:
 		valve.vent = v[1]
 		get_node("Props").add_child(valve)
 	player.brawler_kit = mode == "combat"
+	debug_panel = DebugPanel.new()
+	debug_panel.main = self
+	add_child(debug_panel)
 	if mode == "combat":
 		# The stealth room's guards leave; waves of hunters come in instead.
 		for e in get_tree().get_nodes_in_group("enemy"):
@@ -335,6 +346,7 @@ func _spawn_wave() -> void:
 	if wave > 1:
 		get_tree().call_group("kickable", "rearm")
 	_new_challenge()
+	_tutorial()
 	var roster := _wave_roster(wave)
 	# Come in from doorways a fair way off (not on top of you, not across the whole map).
 	var spots := SPAWNS.duplicate()
@@ -351,6 +363,30 @@ func _spawn_wave() -> void:
 		if wave >= 6:
 			e.lunge_damage = 2   # Late waves hit twice as hard.
 	wave_alive = roster.size()
+
+## Debug panel: jump straight to wave `n` (whatever was fighting has been cleared away).
+func debug_start_wave(n: int) -> void:
+	wave = n - 1
+	wave_alive = 0
+	wave_break = 0.0
+	_spawn_wave()
+
+## The first three waves teach the basics, once (until you've reached wave 4).
+const TIPS := {
+	1: ["Wave 1.  %s to attack,  %s to KICK.\nKick guards over a pit's edge or into deep water: those kills score x3.", ["LMB", "RMB"], ["RT", "LT"]],
+	2: ["Points are money. Stand at a rack and press %s to buy, even mid-wave.\nKick a brazier over to spill burning coals, or a Rift coil for lightning.", ["F"], ["X"]],
+	3: ["Swing just as a guard's wind-up ends to PARRY him.\n%s just before a hit lands: a PERFECT DODGE slows time and your next hit counts double.", ["Dodge (Space)"], ["Dodge (A)"]],
+}
+func _tutorial() -> void:
+	if not tips:
+		return
+	if wave >= 4:
+		tips = false
+		SaveData.store("tips_done", true)
+		return
+	var t: Array = TIPS.get(wave, [])
+	if not t.is_empty():
+		hud.show_hint(t[0] % t[1], t[0] % t[2], 14.0)
 
 func _process(_delta: float) -> void:
 	if _slow_until_ms > 0 and Time.get_ticks_msec() >= _slow_until_ms:
@@ -466,7 +502,12 @@ func _on_player_health(current: int, _max: int) -> void:
 func _on_player_died() -> void:
 	if mode == "combat":
 		Sfx.ui(self, "crowd_roar", -4.0)
-		best_score = maxi(best_score, score)
-		hud.show_message("You fell on wave %d.  Score %d   (best %d)\nPress R to fight again." % [wave, score, best_score])
+		var new_best := SaveData.record_run(score, wave)
+		best_score = SaveData.best_score()
+		var again := "Press %s to fight again." % ("Back" if player.using_pad else "R")
+		if new_best:
+			hud.show_message("NEW BEST!  Score %d on wave %d\n%s" % [score, wave, again])
+		else:
+			hud.show_message("You fell on wave %d.  Score %d   (best %d, wave %d)\n%s" % [wave, score, best_score, SaveData.best_wave(), again])
 		return
 	hud.show_message("You died.\nPress R to try again.")

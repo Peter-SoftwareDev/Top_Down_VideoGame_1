@@ -1,10 +1,16 @@
 extends CanvasLayer
+
+const Player = preload("res://scripts/Player.gd")
 ## Health, loadout, cooldowns, room status, kill tally and controls.
 
 var main: Node
 var player: Node
 var message := ""
 var canvas: Control
+## A tip box near the top (the first waves' tutorial): keyboard and gamepad wording.
+var hint := ""
+var hint_pad := ""
+var hint_time := 0.0
 
 func _ready() -> void:
 	layer = 10
@@ -21,7 +27,18 @@ func setup(main_node: Node, player_node: Node) -> void:
 func show_message(text: String) -> void:
 	message = text
 
-func _process(_delta: float) -> void:
+## Show a tip for `seconds`. `pad_text` is the same tip in gamepad buttons.
+func show_hint(text: String, pad_text: String = "", seconds: float = 12.0) -> void:
+	hint = text
+	hint_pad = pad_text if pad_text != "" else text
+	hint_time = seconds
+
+## The button for an action, in whatever you're playing with.
+func key(kb: String, pad: String) -> String:
+	return pad if Player.using_pad else kb
+
+func _process(delta: float) -> void:
+	hint_time = maxf(hint_time - delta, 0.0)
 	canvas.queue_redraw()
 
 func _text(pos: Vector2, text: String, font_size: int, color: Color) -> void:
@@ -67,7 +84,7 @@ func _draw_pickup_prompt() -> void:
 	var line2 := ""
 	var g: Node = player.gear_at_feet()
 	if g != null:
-		line1 = "[F]  Put on " + g.item_name()
+		line1 = "[%s]  Put on " % key("F", "X") + g.item_name()
 		line2 = player.gear_change_text(g.slot, g.tier)
 	else:
 		var r: Node = player.rack_at_feet()
@@ -77,7 +94,7 @@ func _draw_pickup_prompt() -> void:
 		if r.sold_out:
 			line1 = r.title() + "  (sold)"
 		else:
-			line1 = ("[F]  Buy " if why == "" else "") + r.title() + "  -  %d points" % r.price
+			line1 = ("[%s]  Buy " % key("F", "X") if why == "" else "") + r.title() + "  -  %d points" % r.price
 		line2 = why if why != "" else r.detail(player)
 	var xf := canvas.get_viewport().get_canvas_transform()
 	var at: Vector2 = xf * player.global_position + Vector2(0, -62)
@@ -127,10 +144,32 @@ func _draw_status_and_help(vp: Vector2, light: Color) -> void:
 		"WASD move  |  Mouse aim  |  LMB attack (hold to draw a bow)  |  RMB kick  |  hit a wind-up to PARRY",
 		"1-9 / wheel switch weapon  |  Space dodge (rolls out fire)  |  F buy / pick up  |  Kick braziers and coils  |  Esc pause",
 	]
+	if Player.using_pad:
+		help = [
+			"Left stick move  |  Right stick aim  |  RT attack (hold to draw a bow)  |  LT kick  |  hit a wind-up to PARRY",
+			"LB / RB switch weapon  |  A dodge (rolls out fire)  |  X buy / pick up  |  B crouch  |  Start pause  |  Back restart",
+		]
 	for i in help.size():
 		_text(Vector2(16, vp.y - 34 + i * 18), help[i], 13, Color(0.8, 0.78, 0.72, 0.8))
 
+	_draw_hint(vp)
 	_draw_message(vp, light)
+
+func _draw_hint(vp: Vector2) -> void:
+	if hint_time <= 0.0 or hint == "":
+		return
+	var a := clampf(hint_time / 0.8, 0.0, 1.0)
+	var parts := (hint_pad if Player.using_pad else hint).split("\n")
+	var w := 0.0
+	for s in parts:
+		w = maxf(w, _text_width(s, 15))
+	w += 36.0
+	var h := parts.size() * 22.0 + 18.0
+	var top := 128.0
+	canvas.draw_rect(Rect2((vp.x - w) * 0.5, top, w, h), Color(0.05, 0.04, 0.03, 0.78 * a))
+	canvas.draw_rect(Rect2((vp.x - w) * 0.5, top, 4, h), Color(1.0, 0.75, 0.4, a))
+	for i in parts.size():
+		_text(Vector2((vp.x - w) * 0.5 + 18, top + 26 + i * 22), parts[i], 15, Color(1.0, 0.93, 0.8, a))
 
 ## Bottom centre: every weapon and throwable you own, its level, ammo and mastery.
 func _draw_hotbar(vp: Vector2) -> void:
@@ -189,8 +228,8 @@ func _draw_hud() -> void:
 	if gs != "":
 		_text(Vector2(ax + player.armor_max * 16 + 8, 38), gs, 13, Color(0.78, 0.82, 0.9))
 	_text(Vector2(24, 62), player.loadout_name(), 16, light)
-	_bar(Vector2(24, 72), "LMB  " + player.primary_name(), player.primary_ready())
-	_bar(Vector2(160, 72), "RMB  " + player.secondary_name(), player.secondary_ready())
+	_bar(Vector2(24, 72), key("LMB", "RT") + "  " + player.primary_name(), player.primary_ready())
+	_bar(Vector2(160, 72), key("RMB", "LT") + "  " + player.secondary_name(), player.secondary_ready())
 	_bar(Vector2(296, 72), "Dodge", player.dodge_ready())
 	# Charge pips for the kick / rock.
 	for i in player.secondary_max_charges:

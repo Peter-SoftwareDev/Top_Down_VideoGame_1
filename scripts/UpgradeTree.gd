@@ -118,8 +118,11 @@ func finish() -> void:
 	queue_free()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo \
-			and (event.physical_keycode == KEY_SPACE or event.physical_keycode == KEY_ENTER):
+	var go: bool = event is InputEventKey and event.pressed and not event.echo \
+			and (event.physical_keycode == KEY_SPACE or event.physical_keycode == KEY_ENTER)
+	# Start or Y on a gamepad (A presses whichever button has focus).
+	go = go or (event is InputEventJoypadButton and event.pressed and event.button_index in [JOY_BUTTON_START, JOY_BUTTON_Y])
+	if go:
 		get_viewport().set_input_as_handled()
 		finish()
 
@@ -170,6 +173,7 @@ func _build() -> void:
 	go.pressed.connect(finish)
 	_style(go, true, GOLD)
 	bottom.add_child(go)
+	go.grab_focus.call_deferred()   # So a gamepad (or the arrow keys) can move round the buttons.
 
 func _panel(title: String, sub: String) -> Array:
 	var panel := PanelContainer.new()

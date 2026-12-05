@@ -45,6 +45,14 @@ enum Loadout { CROSSBOW, BLADE }
 @export var crouch_hold: bool = false
 ## Aim at the mouse. Tests turn this off and set `aim` directly.
 @export var mouse_aim: bool = true
+## True while you're playing with a gamepad (the last thing you touched). Switches aiming to the
+## right stick and the on-screen prompts to pad buttons. Static so menus and the HUD can ask.
+static var using_pad := false
+## Gamepad aim assist: aim within this angle of a guard snaps most of the way onto him.
+const ASSIST_ANGLE := 20.0
+const ASSIST_RANGE := 360.0
+## Debug panel: nothing hurts you.
+var god := false
 
 const RADIUS := 12.0
 const TARGET_RADIUS := 14.0
@@ -310,12 +318,21 @@ func _physics_process(delta: float) -> void:
 			charges += 1
 			charge_cd = _secondary_cooldown() if charges < secondary_max_charges else 0.0
 
-	if mouse_aim:
+	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if using_pad:
+		# Twin-stick: the right stick aims; with it at rest you face where you're walking.
+		var stick := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down")
+		if stick.length() > 0.3:
+			aim = _assist(stick.normalized())
+		elif input.length() > 0.3 and not drawing:
+			aim = _assist(input.normalized())
+	elif mouse_aim:
 		var to_mouse := get_global_mouse_position() - global_position
 		if to_mouse.length() > 2.0:
 			aim = to_mouse.normalized()
-
-	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if god:
+		health = max_health
+		invuln = maxf(invuln, 0.2)
 	crouching = (crouch_hold or Input.is_action_pressed("crouch")) and dodge_time <= 0.0 and not knocked
 	if dodge_time > 0.0:
 		dodge_time -= delta
@@ -338,6 +355,10 @@ func _physics_process(delta: float) -> void:
 			cycle_gear()
 		if Input.is_action_just_pressed("interact"):
 			pick_up()
+		if brawler_kit and Input.is_action_just_pressed("weapon_next"):
+			cycle_weapon(1)
+		if brawler_kit and Input.is_action_just_pressed("weapon_prev"):
+			cycle_weapon(-1)
 		if allow_loadout_swap and Input.is_action_just_pressed("swap_loadout"):
 			loadout = Loadout.BLADE if loadout == Loadout.CROSSBOW else Loadout.CROSSBOW
 			primary_cd = 0.0
@@ -667,6 +688,31 @@ func switch_slot(i: int) -> void:
 func cycle_weapon(step: int) -> void:
 	if owned.size() > 1:
 		switch_slot(posmod(owned.find(weapon) + step, owned.size()))
+
+## Notice whether you're on the mouse and keyboard or a gamepad.
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.5):
+		using_pad = true
+	elif (event is InputEventMouseMotion and event.relative.length() > 3.0) or event is InputEventMouseButton or event is InputEventKey:
+		using_pad = false
+
+## A little help on a stick: bend the aim onto a guard who's nearly in line.
+func _assist(dir: Vector2) -> Vector2:
+	var best: Node2D = null
+	var best_angle := deg_to_rad(ASSIST_ANGLE)
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if e.is_dying():
+			continue
+		var to: Vector2 = e.global_position - global_position
+		if to.length() > ASSIST_RANGE:
+			continue
+		var a := absf(dir.angle_to(to))
+		if a < best_angle:
+			best_angle = a
+			best = e
+	if best == null:
+		return dir
+	return dir.slerp((best.global_position - global_position).normalized(), 0.75)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not brawler_kit or is_dead or get_tree().paused:
@@ -1133,7 +1179,7 @@ func apply_upgrade(id: String) -> void:
 	health_changed.emit(health, max_health)
 
 func _rock_target() -> Vector2:
-	var to := (get_global_mouse_position() - global_position) if mouse_aim else aim * ROCK_RANGE
+	var to := (get_global_mouse_position() - global_position) if mouse_aim and not using_pad else aim * ROCK_RANGE
 	return global_position + to.limit_length(ROCK_RANGE)
 
 func _throw_rock() -> void:
@@ -1181,7 +1227,7 @@ func _burn(delta: float) -> void:
 
 ## Fire and lightning hurt straight through armour, with no knockback.
 func _hurt(amount: int, text: String) -> void:
-	if is_dead:
+	if is_dead or god:
 		return
 	if amount >= health and second_wind_ready and upgrades.has("secondwind"):
 		second_wind_ready = false
@@ -1240,7 +1286,7 @@ func _light_arrow(delta: float) -> void:
 		Sfx.play(self, "ignite_small", Vector2.INF, -6.0)
 
 func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
-	if is_dead or invuln > 0.0 or dodge_time > 0.0:
+	if is_dead or invuln > 0.0 or dodge_time > 0.0 or god:
 		return
 	if armor > 0:
 		var absorbed := mini(armor, amount)
@@ -1270,7 +1316,7 @@ func _fall(cause: String) -> void:
 	knocked = false
 	hurt_velocity = Vector2.ZERO
 	collision_mask = L.PLAYER_MASK
-	var dmg := PIT_FALL_DAMAGE if cause == "pit" else WATER_FALL_DAMAGE
+	var dmg := 0 if god else (PIT_FALL_DAMAGE if cause == "pit" else WATER_FALL_DAMAGE)
 	Fx.popup(self, global_position + Vector2(0, -24), "FELL!" if cause == "pit" else "SPLASH!", Color(1.0, 0.5, 0.4))
 	Sfx.play(self, "splash" if cause == "water" else "body_fall")
 	Sfx.play(self, "player_hurt")
