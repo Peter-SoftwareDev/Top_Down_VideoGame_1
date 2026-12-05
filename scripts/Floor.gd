@@ -122,6 +122,57 @@ func cell_at(world_pos: Vector2) -> Vector2i:
 	var local := world_pos - (global_position - size * 0.5)
 	return Vector2i(int(floor(local.x / material_cell)), int(floor(local.y / material_cell)))
 
+# --- Flooding (the Sluice Mother opens the sluices) -----------------------------------------
+
+## Cells turned to water, with what they were before: {Vector2i: Color}.
+var _flooded := {}
+## The flooded areas, for drawing the water: [Rect2].
+var flood_rects: Array[Rect2] = []
+
+## Turn every material cell inside `world_rect` to water (shallow: you can stand in it).
+## Lightning then runs through it, footsteps splash, fire won't burn there.
+## Returns how many cells changed.
+func flood(world_rect: Rect2) -> int:
+	if _materials == null:
+		return 0
+	var water_id := MATERIALS.find("water")
+	var a := cell_at(world_rect.position)
+	var b := cell_at(world_rect.end - Vector2(0.01, 0.01))
+	var n := 0
+	for y in range(maxi(a.y, 0), mini(b.y + 1, _materials.get_height())):
+		for x in range(maxi(a.x, 0), mini(b.x + 1, _materials.get_width())):
+			var px := _materials.get_pixel(x, y)
+			if int(round(px.r * 255.0 / 40.0)) == water_id:
+				continue
+			_flooded[Vector2i(x, y)] = px
+			_materials.set_pixel(x, y, Color(water_id * 40.0 / 255.0, px.g, px.b, px.a))
+			n += 1
+	flood_rects.append(world_rect)
+	_water_done = false
+	_water_spots.clear()
+	var field := get_tree().get_first_node_in_group("fire_field")
+	if field != null:
+		field.forget_floor(world_rect)
+	queue_redraw()
+	return n
+
+## Drain every flood: the floor goes back to what it was.
+func drain() -> void:
+	for c in _flooded:
+		_materials.set_pixel(c.x, c.y, _flooded[c])
+	_flooded.clear()
+	var field := get_tree().get_first_node_in_group("fire_field")
+	for r in flood_rects:
+		if field != null:
+			field.forget_floor(r)
+	flood_rects.clear()
+	_water_done = false
+	_water_spots.clear()
+	queue_redraw()
+
+func is_flooded(world_pos: Vector2) -> bool:
+	return _flooded.has(cell_at(world_pos))
+
 ## The world centre of a material cell.
 func cell_center(c: Vector2i) -> Vector2:
 	return global_position - size * 0.5 + (Vector2(c) + Vector2(0.5, 0.5)) * material_cell

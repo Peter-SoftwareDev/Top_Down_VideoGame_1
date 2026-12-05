@@ -53,6 +53,11 @@ const ASSIST_ANGLE := 20.0
 const ASSIST_RANGE := 360.0
 ## Debug panel: nothing hurts you.
 var god := false
+## Shackled by the Gaolwarden's manacles: slow, and no dodging, until they fall off.
+const MANACLE_SLOW := 0.5
+var manacled := 0.0
+## Hooked by a lasso or a harpoon: whoever is reeling you in. A dodge breaks free.
+var hooked_by: Node = null
 
 const RADIUS := 12.0
 const TARGET_RADIUS := 14.0
@@ -299,6 +304,7 @@ func _physics_process(delta: float) -> void:
 	dodge_cd = maxf(dodge_cd - delta, 0.0)
 	invuln = maxf(invuln - delta, 0.0)
 	shocked = maxf(shocked - delta, 0.0)
+	manacled = maxf(manacled - delta, 0.0)
 	swing_time = maxf(swing_time - delta, 0.0)
 	if burn_time > 0.0:
 		_burn(delta)
@@ -347,9 +353,11 @@ func _physics_process(delta: float) -> void:
 			speed *= 0.55   # Drawing a bow: slow, steady steps.
 		if shocked > 0.0:
 			speed *= 0.3
+		if manacled > 0.0:
+			speed *= MANACLE_SLOW
 		velocity = input * speed + hurt_velocity
 		hurt_velocity = hurt_velocity.move_toward(Vector2.ZERO, HURT_FRICTION * delta)
-		if Input.is_action_just_pressed("dodge") and dodge_cd <= 0.0:
+		if Input.is_action_just_pressed("dodge") and dodge_cd <= 0.0 and manacled <= 0.0:
 			start_dodge(input if input != Vector2.ZERO else aim)
 		if Input.is_action_just_pressed("gear_preset") and not brawler_kit:
 			cycle_gear()
@@ -1240,6 +1248,25 @@ func _hurt(amount: int, text: String) -> void:
 	health_changed.emit(health, max_health)
 	if health <= 0:
 		_die()
+
+## Thrown or dragged by something (a boss's chain, a harpoon line): no damage, just the push.
+## Like a hit, it can carry you over a pit's rim.
+func yank(push: Vector2) -> void:
+	if is_dead:
+		return
+	hurt_velocity = push
+	knocked = true
+	drawing = false
+	draw_t = 0.0
+	collision_mask = L.PLAYER_KNOCK_MASK
+
+## Shackled: half speed and no dodging for `t` seconds.
+func manacle(t: float) -> void:
+	if is_dead or god:
+		return
+	manacled = maxf(manacled, t)
+	Fx.popup(self, global_position + Vector2(0, -40), "MANACLED", Color(0.75, 0.75, 0.8))
+	Sfx.play(self, "manacle")
 
 ## Caught in a steam valve's jet: scalded and shoved along it.
 func scald(push: Vector2) -> void:

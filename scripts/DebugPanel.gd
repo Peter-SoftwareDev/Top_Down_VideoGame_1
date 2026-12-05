@@ -11,7 +11,9 @@ const ENEMIES := [
 	["Guard", "res://scenes/Enemy.tscn"], ["Crossbowman", "res://scenes/Crossbowman.tscn"],
 	["Shieldbearer", "res://scenes/Shieldbearer.tscn"], ["Hound", "res://scenes/Hound.tscn"],
 	["Gaoler", "res://scenes/Gaoler.tscn"], ["Furnace hand", "res://scenes/FurnaceHand.tscn"],
-	["Rift-touched", "res://scenes/RiftTouched.tscn"],
+	["Rift-touched", "res://scenes/RiftTouched.tscn"], ["Prisoner", "res://scripts/Prisoner.gd"],
+	["Gaolwarden", "res://scripts/Gaolwarden.gd"], ["Sluice Mother", "res://scripts/SluiceMother.gd"],
+	["Forgemaster", "res://scripts/Forgemaster.gd"], ["Pit Master", "res://scripts/PitMaster.gd"],
 ]
 
 var main: Node
@@ -133,9 +135,16 @@ func clear_wave() -> void:
 			e.take_damage(999, "blade", false)
 
 ## Spawn an enemy a short way off in the direction you're aiming, already hunting you.
+## Scenes are instanced; scripts (bosses, prisoners) are built with new().
 func spawn(scene_path: String) -> Node:
 	var p: Node2D = main.player
-	var e: Node2D = load(scene_path).instantiate()
+	var res: Resource = load(scene_path)
+	var e: Node2D = res.instantiate() if res is PackedScene else res.new()
+	if e.get_node_or_null("CollisionShape2D") == null:
+		var cs := CollisionShape2D.new()
+		cs.name = "CollisionShape2D"
+		cs.shape = CircleShape2D.new()
+		e.add_child(cs)
 	var spot: Vector2 = p.global_position + p.aim * 160.0
 	var space := p.get_world_2d().direct_space_state
 	var q := PhysicsRayQueryParameters2D.create(p.global_position, spot, 1 | 8 | 64)   # walls, pit rims, half walls
@@ -148,6 +157,8 @@ func spawn(scene_path: String) -> Node:
 		e.died.connect(main._on_enemy_died)
 		main.wave_alive += 1
 	e.start_hunting()
+	if "boss_name" in e:
+		main._announce_boss(e)
 	return e
 
 func give(id: String) -> void:

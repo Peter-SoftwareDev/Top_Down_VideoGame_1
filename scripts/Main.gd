@@ -28,6 +28,15 @@ const XBOW_SCENE = preload("res://scenes/Crossbowman.tscn")
 const SHIELD_SCENE = preload("res://scenes/Shieldbearer.tscn")
 const FURNACE_SCENE = preload("res://scenes/FurnaceHand.tscn")
 const TOUCHED_SCENE = preload("res://scenes/RiftTouched.tscn")
+## The bosses, at waves 5, 10, 15 and 20. The Pit Master is the last fight of the run.
+const GAOLWARDEN = preload("res://scripts/Gaolwarden.gd")
+const SLUICE_MOTHER = preload("res://scripts/SluiceMother.gd")
+const FORGEMASTER = preload("res://scripts/Forgemaster.gd")
+const PIT_MASTER = preload("res://scripts/PitMaster.gd")
+const BOSS_WAVES := {5: GAOLWARDEN, 10: SLUICE_MOTHER, 15: FORGEMASTER, 20: PIT_MASTER}
+const LAST_WAVE := 20
+## The Pit Master has fallen: the run is won.
+var won := false
 const SteamValve = preload("res://scripts/SteamValve.gd")
 ## Steam valves on the Foundry's pipes: [position, which way the jet blows].
 const VALVES := [
@@ -75,6 +84,7 @@ const RACKS := [
 	["heal", "", 0, Vector2(2100, 1900)],
 	["item", "firepot", 0, Vector2(1560, 1300)],    # the straw-strewn Dark Hall
 	["item", "riftshard", 0, Vector2(1750, 1500)],  # the Foundry doorway
+	["item", "riftshard", 0, Vector2(1340, 840)],   # the cistern's east walk
 ]
 ## Rift coils bolted to iron: kick one to charge the plating it stands on.
 const COILS := [
@@ -263,7 +273,7 @@ func _apply_loadout(loadout: int) -> void:
 	player.charges = player.secondary_max_charges
 
 func _physics_process(delta: float) -> void:
-	if mode != "combat" or player.is_dead:
+	if mode != "combat" or player.is_dead or won:
 		return
 	chain_timer = maxf(chain_timer - delta, 0.0)
 	if chain_timer <= 0.0:
@@ -278,7 +288,7 @@ func _physics_process(delta: float) -> void:
 func _update_attack_slots() -> void:
 	var melee := []
 	for e in get_tree().get_nodes_in_group("enemy"):
-		if e.hunting and not e.ranged and not e.is_dying():
+		if e.hunting and not e.ranged and not e.is_dying() and not e.is_in_group("boss"):
 			melee.append(e)
 	melee.sort_custom(func(a, b):
 		var a_busy: bool = a.state == a.State.WINDUP or a.state == a.State.LUNGE or a.state == a.State.CHARGE
@@ -290,14 +300,18 @@ func _update_attack_slots() -> void:
 	for i in melee.size():
 		melee[i].has_token = i < slots
 
-## Each wave brings something new, then mixes everything.
+## Each wave brings something new, then mixes everything. Every fifth wave is a boss with
+## a small escort (the boss scripts are built with .new(); everything else is a scene).
 func _wave_roster(n: int) -> Array:
 	match n:
 		1: return [GUARD_SCENE, GUARD_SCENE, GUARD_SCENE]
 		2: return [GUARD_SCENE, GUARD_SCENE, GUARD_SCENE, XBOW_SCENE]
 		3: return [GUARD_SCENE, GUARD_SCENE, SHIELD_SCENE, XBOW_SCENE, HOUND_SCENE]
 		4: return [GUARD_SCENE, GUARD_SCENE, FURNACE_SCENE, HOUND_SCENE, HOUND_SCENE, GAOLER_SCENE]
-		5: return [GUARD_SCENE, GUARD_SCENE, SHIELD_SCENE, SHIELD_SCENE, XBOW_SCENE, XBOW_SCENE]
+		5: return [GAOLWARDEN, GUARD_SCENE, GUARD_SCENE]
+		10: return [SLUICE_MOTHER, XBOW_SCENE, XBOW_SCENE, SHIELD_SCENE]
+		15: return [FORGEMASTER, FURNACE_SCENE, FURNACE_SCENE, SHIELD_SCENE]
+		20: return [PIT_MASTER]
 	var r := []
 	for i in 2 + n / 2: r.append(GUARD_SCENE)
 	for i in n / 3: r.append(SHIELD_SCENE)
@@ -353,16 +367,37 @@ func _spawn_wave() -> void:
 	spots.sort_custom(func(a, b): return absf(a.distance_to(player.global_position) - SPAWN_DIST) < absf(b.distance_to(player.global_position) - SPAWN_DIST))
 	var parent := get_node("Enemies")
 	for i in roster.size():
-		var e: Node2D = roster[i].instantiate()
+		var e: Node2D = roster[i].instantiate() if roster[i] is PackedScene else roster[i].new()
 		e.position = spots[i % 4] + Vector2(randf_range(-30, 30), randf_range(-30, 30))
 		if roster[i] == GUARD_SCENE:
 			e.max_health = 3 + wave / 4
+		var boss := "boss_name" in e
 		parent.add_child(e)
+		if boss and e.arena_spot != Vector2.INF and e.arena_spot.distance_to(player.global_position) > 260.0:
+			e.global_position = e.arena_spot   # Bosses walk in on their home ground.
+			e.last_safe = e.arena_spot
+			e.home = e.arena_spot
 		e.died.connect(_on_enemy_died)
 		e.start_hunting()
 		if wave >= 6:
 			e.lunge_damage = 2   # Late waves hit twice as hard.
+		if boss:
+			_announce_boss(e)
 	wave_alive = roster.size()
+
+func _announce_boss(b: Node) -> void:
+	hud.announce_boss(b.boss_name, b.boss_title)
+	hud.show_hint(b.boss_hint, b.boss_hint_pad, 12.0 + hud.CARD_TIME)
+	Sfx.ui(self, "crowd_roar", -2.0)
+	Fx.shake(self, 6.0)
+
+## A boss calls in help (prisoners, hounds): they join the wave.
+func add_minion(e: Node2D) -> void:
+	get_node("Enemies").add_child(e)
+	if mode == "combat":
+		e.died.connect(_on_enemy_died)
+		wave_alive += 1
+	e.start_hunting()
 
 ## Debug panel: jump straight to wave `n` (whatever was fighting has been cleared away).
 func debug_start_wave(n: int) -> void:
@@ -407,9 +442,20 @@ func hitstop(duration: float, time_scale: float) -> void:
 	Engine.time_scale = _slow_scale
 
 func _on_enemy_died(enemy: Node, cause: String) -> void:
+	if cause == "fled":
+		# A boss's helpers scatter when it falls: they leave the wave, no points.
+		wave_alive -= 1
+		if wave_alive <= 0 and mode == "combat" and not won:
+			_wave_cleared()
+		return
 	kills[cause] = kills.get(cause, 0) + 1
+	var boss := enemy.is_in_group("boss")
+	if boss and mode == "combat":
+		_boss_down(enemy)
 	if mode == "combat":
 		var base := 400 if enemy.max_health >= 6 else (60 if enemy.max_health <= 1 else 100)
+		if boss:
+			base = enemy.bounty
 		chain = chain + 1 if chain_timer > 0.0 else 1
 		chain_timer = CHAIN_TIME + chain_bonus
 		_challenge_kill(cause)
@@ -436,18 +482,44 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 		if (cause == "pit" or cause == "water") and player.upgrades.has("drop"):
 			player.collect("food", 1)
 		wave_alive -= 1
-		if wave_alive <= 0:
-			if challenge.get("kind", "") == "untouched" and not challenge.failed:
-				_challenge_progress(1)
-			wave_break = WAVE_BREAK
-			player.armor = player.armor_max
-			Fx.popup(player, player.global_position + Vector2(0, -60), "WAVE %d CLEARED" % wave, Color(0.7, 1.0, 0.6))
-			Sfx.ui(self, "crowd_cheer", -2.0)
-			get_tree().create_timer(1.2).timeout.connect(func(): if not player.is_dead: _open_draft())
+		if wave_alive <= 0 and not won:
+			_wave_cleared()
 		return
 	enemies_left -= 1
 	if enemies_left <= 0 and not player.is_dead:
 		hud.show_message("Room cleared!\nPress R to reset the room and try another approach.")
+
+func _wave_cleared() -> void:
+	if challenge.get("kind", "") == "untouched" and not challenge.failed:
+		_challenge_progress(1)
+	wave_break = WAVE_BREAK
+	player.armor = player.armor_max
+	Fx.popup(player, player.global_position + Vector2(0, -60), "WAVE %d CLEARED" % wave, Color(0.7, 1.0, 0.6))
+	Sfx.ui(self, "crowd_cheer", -2.0)
+	get_tree().create_timer(1.2).timeout.connect(func(): if not player.is_dead and not won: _open_draft())
+
+## A boss is down: its helpers scatter, you're patched up, and after the Pit Master, it's over.
+func _boss_down(b: Node) -> void:
+	for m in get_tree().get_nodes_in_group("minion"):
+		if not m.is_dying():
+			m.flee.call_deferred()   # After the boss itself has left the wave.
+	player.health = player.max_health
+	player.health_changed.emit(player.health, player.max_health)
+	Fx.popup(player, player.global_position + Vector2(0, -100), "THE CROWD GOES WILD", Color(1.0, 0.85, 0.4))
+	if b.get_script() == PIT_MASTER:
+		won = true
+		_victory.call_deferred()
+
+## The run is won.
+func _victory() -> void:
+	won = true
+	Sfx.ui(self, "gong")
+	Sfx.ui(self, "crowd_cheer")
+	var new_best := SaveData.record_run(score, wave, true)
+	best_score = SaveData.best_score()
+	var again := "Press %s to fight again." % ("Back" if player.using_pad else "R")
+	var head := "VICTORY!  The Pit Master has fallen."
+	hud.show_message("%s\nScore %d%s   Runs won: %d\n%s" % [head, score, "  (NEW BEST!)" if new_best else "", SaveData.victories(), again])
 
 # --- The crowd's demands -----------------------------------------------------------------
 
@@ -500,6 +572,8 @@ func _on_player_health(current: int, _max: int) -> void:
 	set_meta("last_health", current)
 
 func _on_player_died() -> void:
+	if won:
+		return
 	if mode == "combat":
 		Sfx.ui(self, "crowd_roar", -4.0)
 		var new_best := SaveData.record_run(score, wave)

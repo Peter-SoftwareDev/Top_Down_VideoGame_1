@@ -178,6 +178,8 @@ var _panic_t := 0.0
 var conductive := false
 ## Walks through fire without a care (the Furnace hand).
 var fire_immune := false
+## Health pips under the feet. Bosses show a bar on the HUD instead.
+var show_pips := true
 var _water_goal := Vector2.INF
 var _water_stuck := 0.0
 var _cough_t := 0.0
@@ -1151,6 +1153,21 @@ func _die(cause: String) -> void:
 			tw.tween_property(self, "modulate", Color(1, 1, 1, 0), 0.15)
 	tw.chain().tween_callback(queue_free)
 
+## Its master has fallen: off it runs, out of the fight (no body, no points).
+func flee() -> void:
+	if state == State.DYING:
+		return
+	state = State.DYING
+	set_deferred("collision_layer", 0)
+	set_deferred("collision_mask", 0)
+	velocity = Vector2.ZERO
+	cone_points.clear()
+	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 6), "FLED", Color(0.8, 0.8, 0.8))
+	died.emit(self, "fled")
+	var tw := create_tween()
+	tw.tween_property(self, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(queue_free)
+
 func _death_sounds(cause: String) -> void:
 	match cause:
 		"pit":
@@ -1265,7 +1282,7 @@ func _draw_overlay() -> void:
 			var a := state_time * 4.0 + k * TAU / 3.0
 			o.draw_circle(Vector2(cos(a) * 12.0, top - 4.0 + sin(a) * 4.0), 2.5, Color(1.0, 1.0, 0.6))
 
-	if state != State.DYING and health < max_health:
+	if show_pips and state != State.DYING and health < max_health:
 		for i in max_health:
 			var pc := Color(0.9, 0.3, 0.25) if i < health else Color(0.2, 0.2, 0.2)
 			o.draw_rect(Rect2(-12.0 + i * 9.0, 4.0, 7.0, 3.0), pc)

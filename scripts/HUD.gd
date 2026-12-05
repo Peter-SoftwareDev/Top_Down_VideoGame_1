@@ -11,6 +11,11 @@ var canvas: Control
 var hint := ""
 var hint_pad := ""
 var hint_time := 0.0
+## The boss's name card when it walks in.
+var card_name := ""
+var card_title := ""
+var card_time := 0.0
+const CARD_TIME := 3.5
 
 func _ready() -> void:
 	layer = 10
@@ -37,8 +42,15 @@ func show_hint(text: String, pad_text: String = "", seconds: float = 12.0) -> vo
 func key(kb: String, pad: String) -> String:
 	return pad if Player.using_pad else kb
 
+## A boss walks in: its name, large, across the top of the screen for a few seconds.
+func announce_boss(boss_name: String, title: String) -> void:
+	card_name = boss_name
+	card_title = title
+	card_time = CARD_TIME
+
 func _process(delta: float) -> void:
 	hint_time = maxf(hint_time - delta, 0.0)
+	card_time = maxf(card_time - delta, 0.0)
 	canvas.queue_redraw()
 
 func _text(pos: Vector2, text: String, font_size: int, color: Color) -> void:
@@ -152,12 +164,57 @@ func _draw_status_and_help(vp: Vector2, light: Color) -> void:
 	for i in help.size():
 		_text(Vector2(16, vp.y - 34 + i * 18), help[i], 13, Color(0.8, 0.78, 0.72, 0.8))
 
+	_draw_boss(vp)
 	_draw_hint(vp)
 	_draw_message(vp, light)
 
-func _draw_hint(vp: Vector2) -> void:
-	if hint_time <= 0.0 or hint == "":
+## Top centre while a boss is up: name, title, its bar (health, or the Pit Master's poise),
+## act pips and what state it's in. Plus the name card when it first walks in.
+func _draw_boss(vp: Vector2) -> void:
+	var boss: Node = null
+	for b in get_tree().get_nodes_in_group("boss"):
+		if not b.is_dying():
+			boss = b
+			break
+	if card_time > 0.0:
+		var a := clampf(card_time / 0.6, 0.0, 1.0) * clampf((CARD_TIME - card_time) / 0.3, 0.0, 1.0)
+		var nw := _text_width(card_name, 40)
+		canvas.draw_rect(Rect2(0, vp.y * 0.28 - 50, vp.x, 92), Color(0, 0, 0, 0.55 * a))
+		_text(Vector2((vp.x - nw) * 0.5, vp.y * 0.28), card_name, 40, Color(1.0, 0.82, 0.55, a))
+		var tw := _text_width(card_title, 18)
+		_text(Vector2((vp.x - tw) * 0.5, vp.y * 0.28 + 30), card_title, 18, Color(0.9, 0.85, 0.75, a))
+	if boss == null:
 		return
+	var w := minf(460.0, vp.x - 2.0 * 450.0)
+	w = maxf(w, 260.0)
+	var x := (vp.x - w) * 0.5
+	var y := 14.0
+	canvas.draw_rect(Rect2(x - 10, y - 4, w + 20, 62), Color(0, 0, 0, 0.55))
+	_text(Vector2(x, y + 14), boss.boss_name, 17, Color(1.0, 0.8, 0.55))
+	_text(Vector2(x, y + 50), boss.boss_title, 12, Color(0.75, 0.72, 0.66))
+	var ratio: float = boss.bar_ratio()
+	var label: String = boss.bar_label()
+	var bar := Rect2(x, y + 22, w, 12)
+	canvas.draw_rect(bar, Color(0.15, 0.1, 0.1))
+	var col := Color(0.85, 0.22, 0.18) if label == "" else Color(0.95, 0.8, 0.35)
+	canvas.draw_rect(Rect2(bar.position, Vector2(w * ratio, 12)), col)
+	canvas.draw_rect(bar, Color(0.6, 0.5, 0.4, 0.8), false, 1.0)
+	if label != "":
+		_text(Vector2(x + 4, y + 32), label, 10, Color(0.1, 0.08, 0.05))
+	var pips: Vector2i = boss.phase_pips()
+	for i in pips.y:
+		var pc := Color(1.0, 0.8, 0.4) if i < pips.x else Color(0.3, 0.27, 0.22)
+		canvas.draw_rect(Rect2(x + w - (pips.y - i) * 16.0, y + 4, 12, 12), pc)
+	var st: String = boss.status_text()
+	if st != "":
+		var sc := Color(0.7, 0.9, 1.0)
+		if st.begins_with("STAGGER") or st.begins_with("BRITTLE"):
+			sc = Color(0.6, 1.0, 0.7)
+		_text(Vector2(x + w - _text_width(st, 13), y + 51), st, 13, sc)
+
+func _draw_hint(vp: Vector2) -> void:
+	if hint_time <= 0.0 or hint == "" or card_time > 0.0:
+		return   # (A boss's name card goes first.)
 	var a := clampf(hint_time / 0.8, 0.0, 1.0)
 	var parts := (hint_pad if Player.using_pad else hint).split("\n")
 	var w := 0.0

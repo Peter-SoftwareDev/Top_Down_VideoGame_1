@@ -25,9 +25,11 @@ static func best_score() -> int:
 static func best_wave() -> int:
 	return int(value("best_wave", 0))
 
-## A run is over. Returns true if it beat the best score.
-static func record_run(score: int, wave: int) -> bool:
+## A run is over (`won`: the Pit Master fell). Returns true if it beat the best score.
+static func record_run(score: int, wave: int, won: bool = false) -> bool:
 	var d := _data()
+	if won:
+		d.set_value("run", "victories", victories() + 1)
 	var new_best := score > best_score()
 	if new_best:
 		d.set_value("run", "best_score", score)
@@ -36,6 +38,10 @@ static func record_run(score: int, wave: int) -> bool:
 	d.set_value("run", "runs", int(value("runs", 0)) + 1)
 	d.save(path)
 	return new_best
+
+## How many runs have ended with the Pit Master in the Drop.
+static func victories() -> int:
+	return int(value("victories", 0))
 
 ## Use another file (tests), or forget what's loaded so it's read again.
 static func use_file(new_path: String) -> void:

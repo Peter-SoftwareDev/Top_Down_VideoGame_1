@@ -46,6 +46,10 @@ HUMAN = dict(FW=24, FH=32, cx=12, head_w=8, head_h=8, head_y=3, torso_w=10, tors
              arm_w=2, leg_w=3, leg_gap=2, leg_y=20, leg_h=8)
 BRUTE = dict(FW=32, FH=40, cx=16, head_w=6, head_h=6, head_y=9, torso_w=18, torso_y=12, torso_h=13,
              arm_w=4, leg_w=4, leg_gap=2, leg_y=25, leg_h=11)
+# Bosses: a head taller than a brute and much broader. The Sluice Mother is bloated.
+BOSS = dict(FW=40, FH=52, cx=20, head_w=8, head_h=8, head_y=8, torso_w=22, torso_y=17, torso_h=16,
+            arm_w=5, leg_w=6, leg_gap=2, leg_y=33, leg_h=15)
+BLOAT = dict(BOSS, torso_w=28, head_w=10, head_h=9, head_y=7, arm_w=6, leg_w=7, leg_gap=4)
 
 # Shading ramps: (highlight, base, shadow).
 RAMP = {
@@ -57,6 +61,9 @@ RAMP = {
     "iron": ("metal2", "metal1", "metal0"), "red": ("red2", "red1", "red0"),
     "bronze": ("fire4", "wood3", "wood2"), "teal": ("rift2", "rift1", "rift0"),
     "hood": ("stone5", "stone4", "stone3"), "fur": ("wood3", "wood2", "wood1"),
+    "drowned": ("stone7", "stone6", "rift0"), "weed": ("rift1", "rift0", "stone1"),
+    "molten": ("fire5", "fire3", "fire1"), "gold": ("fire5", "fire4", "wood3"),
+    "coat": ("red2", "red1", "red0"), "black": ("stone2", "stone1", "stone0"),
 }
 
 def C(name):
@@ -245,6 +252,10 @@ BODIES = {
     "brute": dict(skin="skin_pale", hair="hair_dark", tunic="dark_leather", pants="dark_leather", eyes="red2", patch=False, belt=False),
     "smith": dict(skin="skin", hair="hair_dark", tunic="dark_leather", pants="dark_trousers", eyes="fire4", patch=False, belt=True),
     "touched": dict(skin="skin_pale", hair="hair_dark", tunic="grey_cloth", pants="dark_trousers", eyes="rift3", patch=False, belt=False),
+    "warden": dict(skin="skin_pale", hair="hair_dark", tunic="dark_leather", pants="dark_trousers", eyes="red2", patch=False, belt=True),
+    "drowned": dict(skin="drowned", hair="weed", tunic="weed", pants="weed", eyes="fire5", patch=False, belt=False),
+    "forge": dict(skin="skin", hair="hair_dark", tunic="dark_leather", pants="dark_leather", eyes="fire5", patch=False, belt=True),
+    "showman": dict(skin="skin", hair="hair_dark", tunic="coat", pants="black", eyes="stone0", patch=False, belt=False),
 }
 
 def draw_body(c, g, v):
@@ -517,6 +528,157 @@ def draw_touched_extras(c, g):
         ex, ey, ew, eh = limb_end(g, name, 2)
         c.px(ex, ey, "rift2")                                              # glowing fingertips
 
+# --- Bosses ---------------------------------------------------------------------------------
+def _hands(g):
+    """Where each hand is: [(x, y)], near hand last."""
+    out = []
+    for name, far in arms(g):
+        x, y, w, h = limb_end(g, name, 2)
+        out.append((x, y))
+    return out
+
+# The Gaolwarden: an iron mask with a red eye-slit, a red cloak, a great ring of keys, chains.
+def draw_warden_extras(c, g):
+    x, y, w, h = g["torso"]
+    d = g["dir"]
+    hx, hy, hw, hh = g["head"]
+    if d == "up":
+        c.shaded(x - 2, y - 1, w + 4, h + 9, "red")                        # the cloak, down past the knees
+        for i in range(2, h + 7, 3):
+            c.px(x + (i * 5) % (w + 2), y + i, "red0")                     # folds
+        c.shaded(hx - 1, hy - 1, hw + 2, hh + 1, "iron")                   # back of the mask
+        c.rect(hx - 1, hy + 3, hw + 2, 1, "wood0")                         # its strap
+        return
+    side = (x - 3, x + w) if d == "down" else (x - 3,)
+    for sx in side:
+        c.shaded(sx, y - 1, 3, h + 8, "red")                               # cloak edges
+    c.shaded(x - 1, y - 2, w + 2, 3, "red")                                # the cloak's collar over the shoulders
+    c.shaded(hx - 1, hy - 1, hw + 2, hh + 2, "iron")                       # the iron mask
+    for i in range(hw):
+        c.px(hx + i, hy + hh // 2 - 1, "void")                             # eye slit...
+    if d == "down":
+        c.px(hx + 1, hy + hh // 2 - 1, "red2"); c.px(hx + hw - 2, hy + hh // 2 - 1, "red2")   # ...and the eyes in it
+        for i in range(0, hw, 2):
+            c.px(hx + i, hy + hh - 1, "metal0")                            # breathing holes
+    else:
+        c.px(hx + hw - 1, hy + hh // 2 - 1, "red2")
+    c.px(hx - 1, hy + 1, "metal2"); c.px(hx + hw, hy + 1, "metal0")        # rivets
+    # Chains across the chest and the great key ring at the hip.
+    if d == "down":
+        for i in range(6):
+            c.px(x + 2 + i * 3, y + 3 + (i % 2), "metal2"); c.px(x + 3 + i * 3, y + 4 - (i % 2), "metal1")
+    kx, ky = (x + w - 3, y + h - 1) if d == "down" else (x + w - 1, y + h - 1)
+    for a in range(0, 360, 45):
+        c.px(kx + round(2.5 * math.cos(math.radians(a))), ky + round(2.5 * math.sin(math.radians(a))), "fire4")
+    for i, (dx, ln) in enumerate(((-2, 4), (0, 5), (2, 3))):
+        for k in range(ln):
+            c.px(kx + dx, ky + 3 + k, "wood3" if k < ln - 1 else "fire3")  # the keys hanging off it
+
+# The Sluice Mother: bloated, drowned-grey, hung with weed, a lantern in one hand, a harpoon in the other.
+def draw_sluice_extras(c, g):
+    x, y, w, h = g["torso"]
+    d = g["dir"]
+    hx, hy, hw, hh = g["head"]
+    if d != "up":
+        c.rect(x + 3, y + h - 6, w - 6, 4, "stone6")                       # the swollen belly
+        c.rect(x + 4, y + h - 6, w - 9, 1, "stone7")
+        for i in range(5):
+            c.px(x + 2 + (i * 7) % (w - 3), y + 4 + (i * 5) % (h - 4), "stone7")   # barnacles
+    # Weed hanging off the shoulders, the head and the arms, in long strands.
+    strands = [(x - 1, 9), (x + 3, 6), (x + w - 4, 7), (x + w, 10), (hx + 1, 5), (hx + hw - 2, 6)]
+    for i, (sx, ln) in enumerate(strands):
+        top = y - 1 if sx not in (hx + 1, hx + hw - 2) else hy + 1
+        for k in range(ln):
+            c.px(sx + (1 if (k // 3) % 2 else 0), top + k, "rift1" if k % 3 else "rift2")
+    c.rect(hx, hy + hh - 2, hw, 2, "rift0") if d == "down" else None    # weed beard
+    hands = _hands(g)
+    if d == "up":
+        return
+    # Lantern in the far hand: an iron cage with a warm flame.
+    lx, ly = hands[0]
+    c.rect(lx - 1, ly + 1, 4, 5, "metal0"); c.px(lx, ly + 2, "fire5"); c.px(lx + 1, ly + 3, "fire4"); c.px(lx + 1, ly + 2, "fire6")
+    c.px(lx, ly, "metal1"); c.px(lx + 1, ly, "metal1")
+    # The harpoon in the near hand: a long shaft and a barbed iron head.
+    px_, py_ = hands[-1]
+    if d == "right":
+        for k in range(-8, 14):
+            c.px(px_ + k, py_ + 1, "wood2")
+        c.px(px_ + 14, py_ + 1, "metal2"); c.px(px_ + 15, py_ + 1, "metal2"); c.px(px_ + 13, py_, "metal1"); c.px(px_ + 13, py_ + 2, "metal1")
+    else:
+        for k in range(-16, 6):
+            c.px(px_ + 1, py_ + k, "wood2")
+        c.px(px_ + 1, py_ - 17, "metal2"); c.px(px_ + 1, py_ - 18, "metal2"); c.px(px_, py_ - 16, "metal1"); c.px(px_ + 2, py_ - 16, "metal1")
+
+# The Forgemaster: plate armour glowing from the forge, a visored helm, a hammer as big as a man.
+def draw_forge_extras(c, g):
+    x, y, w, h = g["torso"]
+    d = g["dir"]
+    hx, hy, hw, hh = g["head"]
+    c.shaded(x, y, w, h - 2, "molten")                                     # breastplate (or backplate)
+    for i in range(2, w - 1, 5):
+        c.rect(x + i, y + 1, 1, h - 4, "fire1")                            # dark seams between the plates
+    c.rect(x, y + h // 2, w, 1, "fire0")
+    if d != "up":
+        c.px(x + w // 2, y + 3, "fire6"); c.px(x + w // 2 - 1, y + 4, "fire6")   # white-hot heart
+    for sx in ((x - 3, x + w - 2) if d != "right" else (x - 2,)):
+        c.shaded(sx, y - 2, 5, 5, "molten")                                # pauldrons
+    c.shaded(hx - 1, hy - 1, hw + 2, hh + 1, "iron")                       # helm
+    if d == "down":
+        c.rect(hx, hy + 3, hw, 2, "fire5")                                 # the glowing visor
+        c.rect(hx + 1, hy + 4, hw - 2, 1, "fire6")
+    elif d == "right":
+        c.rect(hx + hw - 3, hy + 3, 4, 2, "fire5")
+    c.px(hx + hw // 2, hy - 2, "fire3")                                    # a crest of heat
+    for name, far in legs(g):
+        lx, ly, lw, lh = g[name]
+        c.rect(lx, ly + 2, lw, 3, "fire2" if not far else "fire1")         # glowing greaves
+    if d == "up":
+        return
+    hxn, hyn = _hands(g)[-1]
+    if d == "right":
+        for k in range(-6, 10):
+            c.px(hxn + k, hyn + 1, "wood1")                                # the hammer's haft...
+        c.shaded(hxn + 9, hyn - 4, 6, 10, "iron")                          # ...and its head
+        c.rect(hxn + 9, hyn - 4, 1, 10, "fire4")
+    else:
+        for k in range(-12, 4):
+            c.px(hxn + 1, hyn + k, "wood1")
+        c.shaded(hxn - 3, hyn - 18, 9, 6, "iron")
+        c.rect(hxn - 3, hyn - 13, 9, 1, "fire4")
+
+# The Pit Master: the showman. Top hat, long red coat with gold, white gloves, moustache, a cane.
+def draw_showman_extras(c, g):
+    x, y, w, h = g["torso"]
+    d = g["dir"]
+    hx, hy, hw, hh = g["head"]
+    if d == "up":
+        c.shaded(x - 1, y, w + 2, h + 10, "coat")                          # coat tails
+        c.rect(x + w // 2, y + h, 1, 10, "red0")                           # the split
+    else:
+        for sx in ((x - 2, x + w - 1) if d == "down" else (x - 2,)):
+            c.shaded(sx, y, 3, h + 10, "coat")                             # tails flaring past the knees
+        c.rect(x + w // 2 - 3, y, 6, h - 2, "stone7")                      # white shirt front
+        c.rect(x + w // 2 - 1, y + 1, 2, 2, "red0")                        # a cravat
+        for i in range(3):
+            c.px(x + 3, y + 4 + i * 4, "fire5"); c.px(x + w - 4, y + 4 + i * 4, "fire5")   # gold buttons
+        for i in range(w - 6):
+            c.px(x + 3 + i, y + h - 3 + (1 if 2 < i < w - 9 else 0), "fire4")             # watch chain
+        c.rect(x - 1, y - 1, w + 2, 2, "fire4")                            # gold epaulettes
+    # The top hat.
+    c.shaded(hx - 2, hy - 1, hw + 4, 2, "black")                           # brim
+    c.shaded(hx, hy - 8, hw, 7, "black")                                   # crown
+    c.rect(hx, hy - 3, hw, 1, "red1")                                      # band
+    if d == "down":
+        c.rect(hx + 1, hy + 5, hw - 2, 1, "hair_dark" if False else "stone1")   # moustache
+        c.px(hx, hy + 6, "stone1"); c.px(hx + hw - 1, hy + 6, "stone1")
+    for hxp, hyp in _hands(g):
+        c.rect(hxp, hyp, 2, 2, "stone7")                                   # white gloves
+    if d != "up":
+        cx_, cy_ = _hands(g)[-1]
+        for k in range(1, 14):
+            c.px(cx_ + (k if d == "right" else 0), cy_ + (0 if d == "right" else k), "wood1")   # the cane
+        c.px(cx_, cy_ - 1, "fire5"); c.px(cx_ + 1, cy_ - 1, "fire4")       # its gold knob
+
 # --- Sheets ---------------------------------------------------------------------------
 def frame_slots():
     for di, d in enumerate(DIRS):
@@ -681,6 +843,11 @@ def main():
     hound_sheet().save(os.path.join(OUT, "hound.png"))
     compose(R, "smith", {"hands": 2, "feet": 2}, draw_furnace_extras).save(os.path.join(OUT, "furnace_hand.png"))
     compose(R, "touched", {"back": 3, "hands": 1, "feet": 1, "torso": 1}, draw_touched_extras).save(os.path.join(OUT, "rift_touched.png"))
+    bosses = os.path.join(OUT, "bosses"); os.makedirs(bosses, exist_ok=True)
+    compose(BOSS, "warden", {"hands": 2, "feet": 3}, draw_warden_extras).save(os.path.join(bosses, "gaolwarden.png"))
+    compose(BLOAT, "drowned", {}, draw_sluice_extras).save(os.path.join(bosses, "sluice_mother.png"))
+    compose(BOSS, "forge", {"hands": 3, "feet": 3}, draw_forge_extras).save(os.path.join(bosses, "forgemaster.png"))
+    compose(BOSS, "showman", {"feet": 2}, draw_showman_extras).save(os.path.join(bosses, "pit_master.png"))
     previews()
     print("Wrote character layers to", OUT)
 

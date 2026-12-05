@@ -1209,6 +1209,7 @@ func _run() -> void:
 	await _elements2()
 	await _sounds()
 	await _quickwins()
+	await _bosses()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -1882,4 +1883,345 @@ func _quickwins() -> void:
 	await _combat_scene()
 	await _step(150)
 	_check("a new room knows the best score and skips the tips", scene.best_score == 4321 and scene.hud.hint == "", [scene.best_score, scene.hud.hint])
+	MainScript.mode_override = "sandbox"
+
+# --- Bosses ------------------------------------------------------------------------------------
+
+## A boss built straight from its script, already hunting, at `pos`.
+func _boss(script_path: String, pos: Vector2) -> Node:
+	var b: Node = load(script_path).new()
+	b.position = pos
+	scene.get_node("Enemies").add_child(b)
+	b.died.connect(func(en, cause): deaths[str(en.get_instance_id())] = cause)
+	b.start_hunting()
+	return b
+
+func _free_enemies() -> void:
+	for e in get_nodes_in_group("enemy"):
+		e.remove_from_group("enemy")
+		e.remove_from_group("pushable")
+		e.remove_from_group("boss")
+		e.remove_from_group("minion")
+		e.queue_free()
+	# A boss's fall slows time for a moment: don't let it run into the next check.
+	scene._slow_until_ms = 0
+	Engine.time_scale = 1.0
+	await _step(2)
+
+## The run's shape, and each boss's signature mechanics.
+func _bosses() -> void:
+	# B1. Bosses every fifth wave, the Pit Master last.
+	await _combat_scene()
+	var p = scene.get_node("Player")
+	var shape := []
+	for n in [5, 10, 15, 20]:
+		shape.append(scene._wave_roster(n)[0] == scene.BOSS_WAVES[n])
+	var plain := true
+	for n in [1, 4, 6, 9, 11, 19]:
+		for r in scene._wave_roster(n):
+			if r is GDScript:
+				plain = false
+	_check("bosses come at waves 5, 10, 15 and 20, and only then", shape == [true, true, true, true] and plain, shape)
+
+	# B2. Wave 5: the Gaolwarden walks in with an escort, announced, with a bar on the HUD.
+	scene.debug_panel.start_wave(5)
+	await _step(2)
+	var w = get_first_node_in_group("boss")
+	_check("wave 5 brings the Gaolwarden, announced by name", w != null and w.boss_name == "THE GAOLWARDEN" and scene.hud.card_name == "THE GAOLWARDEN" and scene.wave_alive == 3,
+		[w, scene.hud.card_name, scene.wave_alive])
+	_check("a boss has no health pips but a bar", not w.show_pips and is_equal_approx(w.bar_ratio(), 1.0))
+
+	# B3. He won't be kicked about... until he's staggered.
+	await _free_enemies()
+	p.god = true
+	p.global_position = Vector2(200, 300)
+	w = _boss("res://scripts/Gaolwarden.gd", Vector2(330, 560))
+	await _step(3)
+	var hp0: int = w.health
+	w.apply_knockback(Vector2(0, 600), 0.35)
+	await _step(1)
+	_check("a boss braces against a kick", w.state != w.State.KNOCKED)
+	w.take_damage(4, "blade", true)
+	_check("no sneak kills on a boss", w.health == hp0 - 4 and not w.is_dying(), w.health)
+
+	# B4. Staggered and kicked into the cell pit: a third of his health, then he climbs out.
+	w.health = w.max_health
+	w.stagger(3.0)
+	await _step(1)
+	w.apply_knockback(Vector2(0, 950), 0.35)
+	var fell := false
+	for i in 60:
+		await physics_frame
+		if w.move == "climb":
+			fell = true
+			break
+	_check("a staggered boss can be kicked into a pit", fell and w.health == w.max_health - ceili(w.max_health * w.fall_share), [fell, w.health])
+	await _step(150)
+	_check("...and climbs back out at the rim, winded", w.move == "" and not w.invulnerable and not Fx_in_hazard(w.global_position) and w.state == w.State.STUNNED and w.modulate.a > 0.9,
+		[w.move, w.global_position, w.state])
+
+	# B5. The lasso: caught, then a dodge tears free and leaves him off balance.
+	w.health = w.max_health
+	w._wake_alert()
+	w.global_position = Vector2(560, 760)
+	p.global_position = Vector2(800, 780)
+	w.set_physics_process(true)
+	w.move = "lasso"
+	w._launch("lasso")
+	var caught := false
+	for i in 40:
+		await physics_frame
+		if w.move == "reel":
+			caught = true
+			break
+	_check("the lasso catches you", caught and p.hooked_by == w)
+	p.start_dodge(Vector2.RIGHT)
+	await _step(2)
+	_check("a dodge breaks the lasso and staggers him", p.hooked_by == null and w.state == w.State.STUNNED and w.move == "", [w.state, w.move])
+
+	# B6. Caught and not dodging: flung at the nearest pit.
+	await _step(int(2.0 * 60))
+	w._wake_alert()
+	p.god = false
+	p.health = p.max_health
+	p.invuln = 0.0
+	w.global_position = Vector2(300, 330)
+	p.global_position = Vector2(300, 560)
+	await _step(2)
+	w.move = "lasso"
+	w._launch("lasso")
+	var hp_p: int = p.health
+	var thrown := false
+	for i in 120:
+		await physics_frame
+		if p.health < hp_p:
+			thrown = true
+			break
+	_check("not dodging the reel: thrown into the pit", thrown and p.health == hp_p - p.PIT_FALL_DAMAGE, [p.health, hp_p])
+	p.god = true
+
+	# B7. Manacles: no dodging for a while.
+	p.god = false
+	w._manacle_hit(p)
+	p.dodge_cd = 0.0
+	Input.action_press("dodge")
+	await _step(1)
+	Input.action_release("dodge")
+	_check("manacled: you can't dodge", p.manacled > 0.0 and p.dodge_time <= 0.0, [p.manacled, p.dodge_time])
+	p.manacled = 0.0
+	p.god = true
+
+	# B8. Worn down, he opens the cells: prisoners who attack whoever's nearest.
+	scene.wave_alive = 1
+	w.died.connect(scene._on_enemy_died)
+	w.global_position = Vector2(560, 760)
+	p.global_position = Vector2(900, 160)
+	w._wake_alert()
+	w.take_damage(int(w.max_health * 0.35), "blade", false)
+	var prisoners := 0
+	for i in 120:
+		await physics_frame
+		prisoners = get_nodes_in_group("prisoner").size()
+		if prisoners > 0:
+			break
+	_check("at 70% the Gaolwarden lets two prisoners out", prisoners == 2 and scene.wave_alive == 3, [prisoners, scene.wave_alive])
+	var pr = get_nodes_in_group("prisoner")[0]
+	pr.global_position = w.global_position + Vector2(40, 0)
+	pr._pick_foe()
+	_check("a prisoner goes for the nearest body, the Warden included", pr.foe == w, pr.foe)
+
+	# B9. The Warden falls: his prisoners flee, the wave's over, and the bounty is paid.
+	var score0: int = scene.score
+	w.take_damage(999, "blade", false)
+	await _step(3)
+	_check("the Warden's death scatters the prisoners and ends the wave", w.is_dying() and get_nodes_in_group("prisoner").filter(func(x): return not x.is_dying()).is_empty() and scene.wave_alive == 0,
+		[scene.wave_alive])
+	_check("a boss pays its bounty", scene.score - score0 >= w.bounty, scene.score - score0)
+	# The shop opens after the wave (once the slow-motion of his fall has played out): close it.
+	for i in 3000:
+		await physics_frame
+		if scene.drafting:
+			break
+	await _free_enemies()
+	paused = false
+	var UpgradeTreeScript = load("res://scripts/UpgradeTree.gd")
+	for c in scene.get_children():
+		if c.get_script() == UpgradeTreeScript:
+			c.queue_free()
+	scene.drafting = false
+
+	# B10. The Sluice Mother floods the floor: water underfoot, no fire, lightning carries.
+	var floor_node = get_first_node_in_group("floor")
+	var field = get_first_node_in_group("fire_field")
+	var spot := Vector2(900, 520)
+	var before: String = floor_node.material_at(spot)
+	var sm = _boss("res://scripts/SluiceMother.gd", Vector2(980, 855))
+	sm.set_physics_process(false)
+	sm._flood(0)
+	await _step(2)
+	_check("the flood turns the floor to water", before != "water" and floor_node.material_at(spot) == "water", [before, floor_node.material_at(spot)])
+	_check("nothing burns on flooded floor", not field.ignite_at(spot, field.FUEL.pitch))
+	var g = _guard(Vector2(1320, 500))
+	g.set_physics_process(false)
+	var Lightning = load("res://scripts/Lightning.gd")
+	var hit: Array = Lightning.strike(scene, spot)
+	_check("lightning runs through the flood", hit.has(g), hit.size())
+	g.queue_free()
+
+	# B11. Wet, she takes lightning five times over.
+	sm.global_position = Vector2(900, 560)
+	sm.state = sm.State.ALERT   # (The strike above stunned her too.)
+	sm.health = sm.max_health
+	var hp1: int = sm.health
+	sm.shock(1.0, 2)
+	_check("lightning hurts her five times over in the water", hp1 - sm.health == 10, hp1 - sm.health)
+	_check("fire just hisses off her", (func(): sm.ignite(); return sm.burn_time <= 0.0).call())
+
+	# B12. The dive: out of reach, under the water, then bursting up under you.
+	sm.state = sm.State.ALERT
+	sm.set_physics_process(true)
+	p.god = false
+	p.health = p.max_health
+	p.invuln = 0.0
+	p.global_position = Vector2(1000, 520)
+	sm.global_position = Vector2(880, 560)
+	await _step(2)
+	sm._dive_now()
+	var hp2: int = sm.health
+	sm.take_damage(5, "blade", false)
+	_check("diving: blows can't reach her", sm.health == hp2 and sm.invulnerable)
+	var hp_p2: int = p.health
+	var burst := false
+	for i in 300:
+		await physics_frame
+		if sm.move == "":
+			burst = true
+			break
+	_check("she surfaces under you and the burst hurts", burst and p.health == hp_p2 - 2 and not sm.invulnerable, [burst, p.health, hp_p2, sm.global_position])
+	# Lightning drags her up.
+	p.invuln = 0.0
+	p.god = true
+	sm._dive_now()
+	await _step(5)
+	sm.shock(1.6, 2)
+	_check("lightning drags her up out of the water, stunned", sm.move == "" and not sm.invulnerable and sm.state == sm.State.STUNNED, [sm.move, sm.state])
+
+	# B13. The harpoon hauls you in; a dodge cuts the line.
+	sm._wake_alert()
+	p.global_position = sm.global_position + Vector2(260, 0)
+	sm.move = "harpoon_out"
+	sm._set_state(sm.State.CHARGE)
+	sm._harpooned(p)
+	var d0: float = p.global_position.distance_to(sm.global_position)
+	await _step(20)
+	var d1: float = p.global_position.distance_to(sm.global_position)
+	_check("the harpoon hauls you in", d1 < d0 - 30.0 and p.hooked_by == sm, [d0, d1])
+	p.start_dodge(Vector2.UP)
+	await _step(2)
+	_check("a dodge cuts the line", p.hooked_by == null and sm.state == sm.State.STUNNED)
+
+	# B14. Her death drains the floods.
+	sm.take_damage(999, "blade", false)
+	await _step(2)
+	_check("when she dies the floods drain", floor_node.material_at(spot) == before and floor_node.flood_rects.is_empty(), floor_node.material_at(spot))
+	await _free_enemies()
+
+	# B15. The Forgemaster: armour, fire, and quenching.
+	var fm = _boss("res://scripts/Forgemaster.gd", Vector2(1250, 1540))
+	fm.set_physics_process(false)
+	await _step(1)
+	var hp3: int = fm.health
+	fm.take_damage(4, "blade", false)
+	_check("his hot armour lets through a quarter", hp3 - fm.health == 1, hp3 - fm.health)
+	fm.ignite()
+	_check("fire means nothing to him", fm.burn_time <= 0.0 and fm.damage_mult("fire") == 0.0)
+	fm.set_physics_process(true)
+	field.steam_at(fm.global_position, 50.0)
+	await _step(10)
+	_check("steam quenches him: brittle", fm.brittle > 0.0 and fm.status_text().begins_with("BRITTLE"), fm.brittle)
+	hp3 = fm.health
+	fm.take_damage(2, "blade", false)
+	_check("brittle, every blow does triple", hp3 - fm.health == 6, hp3 - fm.health)
+	var pos0: Vector2 = fm.global_position
+	fm.apply_knockback(Vector2(-560, 0), 0.35)
+	await _step(15)
+	_check("brittle, a kick moves him", fm.global_position.distance_to(pos0) > 40.0, fm.global_position.distance_to(pos0))
+	for s in get_nodes_in_group("steam"):
+		s.queue_free()
+	fm.brittle = 0.0
+	await _step(70)
+
+	# B16. The hammer quake knocks braziers over. Slag runs towards you.
+	var brazier: Node = null
+	for t in get_nodes_in_group("torch"):
+		if t.brazier and not t.tipped:
+			brazier = t
+			break
+	fm.global_position = brazier.global_position + Vector2(0, 160)
+	fm._quake()
+	_check("the hammer quake knocks nearby braziers over", brazier.tipped)
+	field.clear()
+	fm.global_position = Vector2(1250, 1540)
+	p.global_position = Vector2(900, 1540)
+	fm._wake_alert()
+	await _step(70)
+	fm.move = "slag"
+	fm._launch("slag")
+	await _step(40)
+	var slag := 0
+	for c in field.burning.keys():
+		var cp: Vector2 = field.center_of(c)
+		if cp.x < fm.global_position.x and cp.x > p.global_position.x and absf(cp.y - 1540.0) < 60.0:
+			slag += 1
+	_check("slag runs along the floor towards you", slag >= 6, slag)
+	field.clear()
+	await _free_enemies()
+
+	# B17. The Pit Master: poise, not health. Break it and he's staggered.
+	var pm = _boss("res://scripts/PitMaster.gd", Vector2(700, 560))
+	pm.set_physics_process(false)
+	await _step(1)
+	pm.take_damage(3, "blade", false)
+	_check("blows break the Pit Master's poise, not his health", pm.health == pm.max_health and pm.poise < pm.POISE_MAX, [pm.health, pm.poise])
+	for i in 4:
+		pm.take_damage(3, "blade", false)
+	_check("poise broken: he's staggered", pm.state == pm.State.STUNNED and pm.bar_ratio() == 0.0, pm.state)
+
+	# B18. Each fall into the Drop starts the next act; the third ends the run in victory.
+	pm.set_physics_process(true)
+	scene.wave = 20
+	scene.wave_alive = 1
+	pm.died.connect(scene._on_enemy_died)
+	var acts := []
+	for k in 3:
+		pm.global_position = Vector2(700, 200)   # North of the chasm.
+		if pm.state != pm.State.STUNNED:
+			pm.stagger(3.0)
+		await _step(1)
+		pm.apply_knockback(Vector2(0, 900), 0.35)
+		for i in 60:
+			await physics_frame
+			if pm.move == "climb" or pm.is_dying():
+				break
+		if pm.is_dying():
+			break
+		await _step(140)
+		acts.append(pm.act)
+		if k == 0:
+			_check("Act II greases the floor", not get_nodes_in_group("grease").is_empty())
+	await _step(3)
+	_check("each fall starts the next act", acts == [2, 3], acts)
+	_check("the third fall ends him, and the run is won", pm.is_dying() and scene.won and scene.hud.message.begins_with("VICTORY") and SaveData.victories() == 1,
+		[pm.is_dying(), scene.won, scene.hud.message])
+	p.god = false
+	await _free_enemies()
+
+	# B19. Every boss has its voice.
+	var SfxScript = load("res://scripts/Sfx.gd")
+	var mute := []
+	for v in ["warden", "sluice", "forge", "pitmaster"]:
+		for k in ["shout", "hurt", "die"]:
+			if not SfxScript.exists(v + "_" + k):
+				mute.append(v + "_" + k)
+	_check("every boss has a voice", mute.is_empty(), mute)
 	MainScript.mode_override = "sandbox"

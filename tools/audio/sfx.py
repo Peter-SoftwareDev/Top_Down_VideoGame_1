@@ -1172,6 +1172,196 @@ def _crowd_loop(rng, i):
 
 # ---------------------------------------------------------------------------------
 
+# --- Bosses ------------------------------------------------------------------------------
+
+def _chain_links(rng, n, t0, t1, count, f_lo=2200, f_hi=5200, amp=1.0):
+    """Iron links knocking together: short, bright, inharmonic tinks."""
+    def link(r, k):
+        f = r.uniform(f_lo, f_hi)
+        m = N(0.05)
+        return (modes(m, [f, f * 1.47, f * 2.21], [1, 0.6, 0.3], [0.018, 0.012, 0.007], r)
+                + bp(white(r, m), 2500, 10000) * env(m, 0.0002, 0.002) * 0.6) * r.uniform(0.3, 1) * amp
+    return grains(rng, n, count, t0, t1, link, 1.0)
+
+@sound("chain_rattle", 3, -13)
+def _chain_rattle(rng, i):
+    """A length of chain swung overhead: a whirring swish with links clattering on each turn."""
+    d = 0.9
+    n = N(d)
+    t = tt(n)
+    swing = whoosh(rng, d, [(0, 500), (d, 900)], q=1.4, amp_pts=[(0, 0.1), (0.2, 0.6), (d, 0.8)])
+    swing *= 0.6 + 0.4 * np.sin(2 * np.pi * 3.2 * t) ** 2
+    return swing + _chain_links(rng, n, 0.0, d, 60, amp=0.8)
+
+@sound("chain_throw", 3, -11)
+def _chain_throw(rng, i):
+    """The lasso let fly: a whip of air and the chain paying out link by link."""
+    d = 0.7
+    n = N(d)
+    crack = whoosh(rng, 0.25, [(0, 600), (0.25, 2400)], q=2.0, amp_pts=[(0, 0), (0.18, 1), (0.25, 0)])
+    pay = _chain_links(rng, n, 0.05, 0.6, 45)
+    return place(np.zeros(n), crack, 0) + pay * np.linspace(1, 0.3, n)
+
+@sound("chain_snap", 2, -10)
+def _chain_snap(rng, i):
+    """A chain yanked taut, then whipping loose."""
+    d = 0.5
+    n = N(d)
+    jerk = modes(n, [420, 980, 1700], [1, 0.5, 0.3], [0.08, 0.05, 0.03], rng) * 0.6
+    return jerk + _chain_links(rng, n, 0.0, 0.35, 30, amp=1.2) + bp(white(rng, n), 1500, 7000) * env(n, 0.0005, 0.01)
+
+@sound("keys", 3, -16)
+def _keys(rng, i):
+    """The Gaolwarden's great ring of keys jangling as he walks."""
+    d = 0.45
+    n = N(d)
+    return _chain_links(rng, n, 0.0, 0.3, 14, f_lo=1800, f_hi=3600) + _chain_links(rng, n, 0.0, 0.3, 6, f_lo=4000, f_hi=6500, amp=0.5)
+
+@sound("manacle", 2, -12)
+def _manacle(rng, i):
+    """Iron cuffs snapping shut."""
+    d = 0.45
+    n = N(d)
+    y = np.zeros(n)
+    for k, at in enumerate((0.0, 0.07)):
+        m = N(0.3)
+        f = rng.uniform(1300, 1700)
+        snap = modes(m, [f, f * 2.2, f * 3.9], [1, 0.5, 0.3], [0.09, 0.05, 0.03], rng) + bp(white(rng, m), 2000, 9000) * env(m, 0.0002, 0.003)
+        y = place(y, snap * (1 - 0.3 * k), at)
+    return y
+
+@sound("cell_doors", 2, -9)
+def _cell_doors(rng, i):
+    """Cell doors thrown open: bolts drawn, rusty hinges groaning, iron bars banging back."""
+    d = 1.6
+    n = N(d)
+    t = tt(n)
+    bolt = place(np.zeros(n), modes(N(0.2), [900, 2100], [1, 0.4], [0.05, 0.03], rng) * 0.8, 0.0)
+    f = keys(n, [(0, 0), (0.15, 0), (0.2, 160), (1.0, 230), (1.1, 0)])
+    rate = np.cumsum(f) / SR
+    pulses = np.diff(np.floor(rate), prepend=0.0)
+    groan = resonators(pulses, [310, 740, 1500], [14, 12, 10], [1, 0.7, 0.4]) * keys(n, [(0, 0), (0.2, 1), (1.0, 0.7), (1.1, 0)])
+    bang = place(np.zeros(n), (modes(N(0.5), [180, 410, 870, 1400], [1, 0.7, 0.5, 0.3], [0.2, 0.12, 0.08, 0.05], rng) + thump(rng, 0.5, 90, 50, 0.06)) * 1.2, 1.12)
+    scrape = bp(white(rng, n), 600, 2600) * keys(n, [(0, 0), (0.2, 0.5), (1.0, 0.35), (1.1, 0)]) * (0.6 + 0.4 * np.sin(2 * np.pi * 7 * t))
+    groan = groan / (np.max(np.abs(groan)) + 1e-9) * 1.4
+    return bolt + groan + scrape * 0.5 + bang * 0.45
+
+@sound("harpoon", 3, -11)
+def _harpoon(rng, i):
+    """A harpoon thrown: a heavy shaft through the air and the wet rope hissing after it."""
+    d = 0.8
+    n = N(d)
+    shaft = whoosh(rng, 0.35, [(0, 300), (0.35, 1200)], q=2.2, amp_pts=[(0, 0), (0.25, 1), (0.35, 0)])
+    rope = bp(white(rng, n), 1200, 5000) * keys(n, [(0, 0), (0.15, 0.4), (d, 0)]) * (0.6 + 0.4 * smooth_noise(rng, n, 40))
+    return place(np.zeros(n), shaft, 0) + rope * 0.5
+
+@sound("reel", 2, -13)
+def _reel(rng, i):
+    """Hauling in: a ratchet clicking fast and the rope creaking taut."""
+    d = 0.8
+    n = N(d)
+    rate = keys(n, [(0, 18), (d, 28)])
+    ph = np.cumsum(rate) / SR
+    ticks = resonators(np.diff(np.floor(ph), prepend=0.0), [1900, 3300], [18, 14], [1, 0.5])
+    creak = resonators(np.diff(np.floor(np.cumsum(keys(n, [(0, 60), (d, 90)])) / SR), prepend=0.0), [420, 900], [10, 8], [1, 0.5])
+    return ticks + creak * 0.5
+
+@sound("flood", 1, -8)
+def _flood(rng, i):
+    """Sluices opened: a deep surge of water pouring in, churning, settling."""
+    d = 3.2
+    n = N(d)
+    roar = lp(brown(rng, n), 500) * keys(n, [(0, 0), (0.3, 1), (1.6, 0.8), (d, 0)]) * 1.4
+    rush = bp(pink(rng, n), 300, 3000) * keys(n, [(0, 0), (0.4, 0.8), (2.0, 0.5), (d, 0)]) * (0.7 + 0.3 * smooth_noise(rng, n, 3))
+    bubbles = grains(rng, n, 80, 0.2, 2.8, lambda r, k: _bubble(r, r.uniform(150, 900), r.uniform(0.03, 0.09)) * r.uniform(0.1, 0.5), 0.5)
+    return roar + rush + bubbles
+
+@sound("submerge", 2, -11)
+def _submerge(rng, i):
+    """Slipping under: a heavy gulp of water and a rush of bubbles."""
+    d = 1.0
+    n = N(d)
+    gulp = thump(rng, d, 160, 70, 0.1, attack=0.02) * 0.8
+    bubbles = grains(rng, n, 30, 0.05, 0.8, lambda r, k: _bubble(r, r.uniform(180, 600), r.uniform(0.04, 0.1)) * r.uniform(0.3, 1), 1.2)
+    return gulp + bubbles
+
+@sound("bubbles", 1, -18, loop=True)
+def _bubbles(rng, i):
+    """Something big moving under the water."""
+    d = 3.0
+    n = N(d)
+    b = grains(rng, n, 70, 0.0, d, lambda r, k: _bubble(r, r.uniform(150, 700), r.uniform(0.03, 0.1)) * r.uniform(0.2, 1), 0)
+    churn = lp(brown(rng, n), 300) * 0.4
+    return loopify(b + churn, 0.3)
+
+@sound("anvil", 3, -7)
+def _anvil(rng, i):
+    """The Forgemaster's hammer on stone: a huge iron ring, a ground-shaking thud, grit flying."""
+    d = 2.2
+    n = N(d)
+    f0 = rng.uniform(260, 320)
+    ring = modes(n, [f0, f0 * 2.76, f0 * 5.4, f0 * 8.9, f0 * 13.3], [1, 0.8, 0.5, 0.3, 0.15], [0.9, 0.6, 0.35, 0.2, 0.1], rng)
+    boom = thump(rng, d, 70, 32, 0.25) * 2.0
+    grit = grains(rng, n, 30, 0.0, 0.5, lambda r, k: bp(white(r, N(0.03)), 1500, 8000) * env(N(0.03), 0.0005, 0.008) * r.uniform(0.2, 0.7), 2)
+    return ring * 0.7 + boom + grit + bp(white(rng, n), 800, 9000) * env(n, 0.0002, 0.01) * 1.5
+
+@sound("quench", 2, -9)
+def _quench(rng, i):
+    """Red-hot iron plunged into water: a violent, roaring hiss that dies to a crackle."""
+    d = 2.0
+    n = N(d)
+    hiss = bp(white(rng, n), 2500, 11000) * keys(n, [(0, 0), (0.02, 1), (0.6, 0.6), (d, 0)]) * (0.7 + 0.3 * smooth_noise(rng, n, 25))
+    boil = grains(rng, n, 120, 0.0, 1.6, lambda r, k: _bubble(r, r.uniform(500, 2500), r.uniform(0.005, 0.02)) * r.uniform(0.1, 0.5), 1)
+    body = lp(brown(rng, n), 300) * env(n, 0.01, 0.4) * 0.8
+    return hiss * 1.2 + boil + body
+
+@sound("pitmaster_laugh", 3, -10)
+def _pitmaster_laugh(rng, i):
+    """The showman's laugh: a run of 'ha's, booming then falling away."""
+    count = int(rng.integers(4, 7))
+    d = 0.16 * count + 0.5
+    n = N(d)
+    y = np.zeros(n)
+    f = rng.uniform(140, 165)
+    for k in range(count):
+        dd = 0.15
+        fk = f * (1.15 - 0.06 * k)
+        h = voice(rng, dd, [(0, fk * 1.1), (dd, fk * 0.85)], [(0, "a"), (dd, "a")], [(0, 0), (0.02, 1), (dd, 0)],
+                  oq=0.42, asp_pts=[(0, 1), (0.03, 0)], scale=0.92, rough=0.15)
+        y = place(y, h * (1 - 0.1 * k), 0.16 * k)
+    return y
+
+def _boss_voice(rng, kind, d, f, vowels, scale, rough, oq=0.42, **kw):
+    """Shout, hurt or die, from one throat."""
+    if kind == "shout":
+        return voice(rng, d, [(0, f * 0.85), (0.1, f * 1.15), (d * 0.75, f * 1.05), (d, f * 0.8)], vowels,
+                     [(0, 0), (0.06, 1), (d * 0.75, 0.9), (d, 0)], oq=oq * 0.85, rough=rough, scale=scale, jitter=0.03, **kw)
+    if kind == "hurt":
+        return voice(rng, d, [(0, f * 1.2), (d, f * 0.8)], vowels, [(0, 0), (0.02, 1), (d * 0.6, 0.6), (d, 0)],
+                     oq=oq, rough=rough, scale=scale, jitter=0.03, **kw)
+    return voice(rng, d, [(0, f * 1.2), (d * 0.5, f), (d, f * 0.4)], vowels, [(0, 0), (0.04, 1), (d * 0.6, 0.7), (d, 0)],
+                 oq=oq, rough=rough * 1.2, scale=scale, jitter=0.05, asp_pts=[(0, 0), (d * 0.7, 0), (d, 0.5)], **kw)
+
+def _iron_mask(x):
+    """A voice behind an iron mask: hollow and boxy."""
+    return resonators(x, [700, 1450, 2600], [7, 9, 10], [0.9, 0.6, 0.3]) * 0.6 + lp(x, 2600) * 0.6
+
+BOSS_VOICES = {
+    # name: (f0, formant scale, roughness, vowels for shout/hurt/die, post-process)
+    "warden": (100, 0.86, 0.45, ("o", "uh", "a"), _iron_mask),
+    "sluice": (85, 0.8, 0.7, ("u", "o", "o"), lambda x: tv_lowpass(x, np.full(len(x), 1400.0)) * 1.3),
+    "forge": (78, 0.8, 0.55, ("a", "uh", "a"), _iron_mask),
+    "pitmaster": (150, 0.93, 0.15, ("a", "uh", "a"), None),
+}
+for _name, (_f, _sc, _rough, _vow, _post) in BOSS_VOICES.items():
+    for _kind, _dur, _count, _lvl in (("shout", 0.8, 3, -8), ("hurt", 0.35, 4, -11), ("die", 1.8, 1, -8)):
+        def _make(rng, i, f=_f, sc=_sc, rough=_rough, vow=_vow, post=_post, kind=_kind, dur=_dur):
+            v = vow[("shout", "hurt", "die").index(kind)]
+            f = f * rng.uniform(0.95, 1.05)
+            y = _boss_voice(rng, kind, dur * rng.uniform(0.9, 1.1), f, [(0, v), (dur, "uh" if kind != "shout" else v)], sc, rough)
+            return post(y) if post is not None else y
+        sound(f"{_name}_{_kind}", _count, _lvl)(_make)
+
 def normalize(x, level_db):
     """Scale to a target loudness (RMS of the loudest 50 ms). Sharp transients that would clip
     are soft-limited (up to about 6 dB), the way a real recording saturates, rather than

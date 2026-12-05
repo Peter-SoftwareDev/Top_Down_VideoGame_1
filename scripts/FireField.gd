@@ -199,6 +199,21 @@ func douse(pos: Vector2, radius: float) -> void:
 			_set_nav(c, false)
 	queue_redraw()
 
+## The floor changed (a flood came in or drained): forget what we knew about it there,
+## and put out anything burning that's now under water.
+func forget_floor(world_rect: Rect2) -> void:
+	var a := cell_of(world_rect.position) - Vector2i.ONE
+	var b := cell_of(world_rect.end) + Vector2i.ONE
+	for y in range(a.y, b.y + 1):
+		for x in range(a.x, b.x + 1):
+			var c := Vector2i(x, y)
+			_kind.erase(c)
+			if burning.has(c) and kind_at(c) == "water":
+				burning.erase(c)
+				_set_nav(c, false)
+				steam_at(center_of(c), 30.0)
+	queue_redraw()
+
 func clear() -> void:
 	for c in burning:
 		_set_nav(c, false)
