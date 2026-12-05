@@ -38,6 +38,7 @@ func _ready() -> void:
 	lunge_knock = 460.0
 	recover_time = 0.7
 	shout_text = "INTRUDER!"
+	voice = "brute"
 	knock_scale = 0.0
 	conductive = true   # All that iron.
 	super._ready()
@@ -74,6 +75,7 @@ func apply_knockback(impulse: Vector2, stun: float, impact: bool = false) -> voi
 		if _heavy_popup_cd <= 0.0:
 			_heavy_popup_cd = 0.8
 			Fx.popup(self, global_position + Vector2(0, -34), "TOO HEAVY", Color(0.8, 0.8, 0.8))
+			Sfx.play(self, "hit_blunt", Vector2.INF, -4.0, 0.8)
 		if is_unaware():
 			_wake_alert()
 
@@ -114,6 +116,7 @@ func _start_attack() -> void:
 	# Charging ignores pit rims: overshoot one and it goes in.
 	collision_mask = L.ENEMY_KNOCK_MASK
 	Fx.shake(self, 3.0)
+	Sfx.play(self, "brute_roar")
 	_set_state(State.CHARGE)
 
 ## Is anything in the way of a charge at `to_pos`: a wall, a half wall, a pit or water?
@@ -148,6 +151,7 @@ func _do_special(delta: float) -> void:
 			if not charge_hits.has(other) and not other.is_dying():
 				charge_hits.append(other)
 				Fx.popup(other, other.global_position + Vector2(0, -28), "BOWLED", Color(1.0, 0.6, 0.25))
+				Sfx.play(other, "hit_blunt")
 				other.apply_knockback(charge_dir * CHARGE_SPEED * 1.1, 0.6, true)
 				Fx.hitstop(self, 0.06, 0.05)
 			continue
@@ -156,6 +160,8 @@ func _do_special(delta: float) -> void:
 			_end_charge()
 			Fx.popup(self, global_position + Vector2(0, -34), "STAGGERED", Color(0.75, 0.8, 1.0))
 			Fx.shake(self, 8.0)
+			Sfx.play(self, "slam", Vector2.INF, 3.0, 0.8)
+			_voice("hurt")
 			Fx.hitstop(self, 0.1, 0.05)
 			Fx.noise(self, global_position, 200.0)
 			stun_duration = SLAM_STAGGER

@@ -5,6 +5,7 @@ extends SceneTree
 ## Headless checks for the M0 sandbox interactions.
 
 const MainScript = preload("res://scripts/Main.gd")
+const EnemyScript = preload("res://scripts/Enemy.gd")
 var fails := 0
 var scene: Node
 var deaths := {}
@@ -1201,6 +1202,7 @@ func _run() -> void:
 
 	await _elements()
 	await _elements2()
+	await _sounds()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -1354,6 +1356,7 @@ func _elements() -> void:
 		g.queue_free()
 
 	# F7. Water puts a burning guard out.
+	floor_node = get_first_node_in_group("floor")   # (The room was rebuilt since the start.)
 	var puddle := Vector2.INF
 	for x in range(0, 2200, 16):
 		for y in range(0, 2000, 16):
@@ -1663,3 +1666,104 @@ func _elements2() -> void:
 
 func Fx_in_hazard(pos: Vector2) -> bool:
 	return load("res://scripts/Fx.gd").in_hazard(scene, pos)
+
+## Sound: every sound the code asks for exists, and the main events actually make a noise.
+func _sounds() -> void:
+	const SfxScript = preload("res://scripts/Sfx.gd")
+	var missing: Array = []
+	var re := RegEx.new()
+	re.compile("Sfx\\.(?:play|ui|loop|ambience)\\([^,\"\\n]*,\\s*\"([a-z_]+)\"")
+	var vre := RegEx.new()
+	vre.compile("_voice\\(\"([a-z]+)\"")
+	var kinds := {}
+	var dir := DirAccess.open("res://scripts")
+	for f in dir.get_files():
+		if not f.ends_with(".gd"):
+			continue
+		var text := FileAccess.get_file_as_string("res://scripts/" + f)
+		for m in re.search_all(text):
+			if not SfxScript.exists(m.get_string(1)) and not missing.has(m.get_string(1)):
+				missing.append(m.get_string(1))
+		for m in vre.search_all(text):
+			kinds[m.get_string(1)] = true
+	for kind in kinds.keys() + ["hurt", "die", "fall"]:
+		for v in ["guard", "brute", "hound"]:
+			var s: String = v + "_" + kind
+			s = EnemyScript.VOICE_ALIAS.get(s, s)
+			if not SfxScript.exists(s) and not missing.has(s):
+				missing.append(s)
+	_check("every sound the game plays exists", missing.is_empty(), missing)
+
+	MainScript.mode_override = "sandbox"
+	await _fresh()
+	await _clear_guards()
+	var p = scene.get_node("Player")
+	var bus := AudioServer.get_bus_index("SFX")
+	_check("the SFX bus has the room's echo", bus != -1 and AudioServer.get_bus_effect(bus, 0) is AudioEffectReverb, bus)
+
+	# A kick at a valve: the valve clanks and the jet roars.
+	var v = get_nodes_in_group("steam_valve")[0]
+	var before := _players_with("steam_jet")
+	v.kicked(Vector2.DOWN, p)
+	await _step(1)
+	_check("a steam jet is heard", _players_with("steam_jet") > before)
+
+	# Lightning cracks.
+	var Lightning = load("res://scripts/Lightning.gd")
+	Lightning.strike(scene, p.global_position + Vector2(400, 0))
+	await _step(1)
+	_check("lightning is heard", _players_with("lightning") > 0)
+
+	# A charged coil hums, and stops when it's spent.
+	var coil = get_nodes_in_group("rift_coil")[0]
+	await _step(2)
+	var hum: AudioStreamPlayer2D = coil._hum
+	var looped: bool = hum != null and hum.stream is AudioStreamWAV and hum.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD
+	var humming: bool = hum != null and hum.playing
+	coil.kicked(Vector2.DOWN, p)
+	await process_frame
+	await process_frame
+	_check("a charged coil hums on a loop and goes quiet once spent", looped and humming and not coil.humming, [looped, humming])
+
+	# A fire roars, louder the bigger it is.
+	var field = get_first_node_in_group("fire_field")
+	field.clear()
+	field.ignite_at(_dry_spot(field, 40.0, 40.0), 30.0)
+	await _step(3)
+	var roaring := 0
+	for r in field._roars:
+		if r != null and r.playing:
+			roaring += 1
+	_check("burning ground roars", roaring == 1, roaring)
+	field.clear()
+	await _step(3)
+
+	# A pile-up of the same sound in one instant is thinned out.
+	var n0 := _players_with("bong")
+	for i in 8:
+		SfxScript.play(p, "bong")
+	await _step(1)
+	_check("the same sound can't stack up endlessly", _players_with("bong") - n0 <= SfxScript.THROTTLE_COUNT, _players_with("bong") - n0)
+
+	# Guards: a hurt grunt on a hit, a death cry when they go.
+	var g = _guard(p.global_position + Vector2(200, 0))
+	g.max_health = 5
+	g.health = 5
+	await _step(1)
+	var hurt_before := _players_with("guard_hurt")
+	g.take_damage(1, "blade", false)
+	await _step(1)
+	_check("a guard grunts when hit", _players_with("guard_hurt") > hurt_before)
+	g.take_damage(10, "blade", false)
+	await _step(1)
+	_check("a guard cries out when he dies", _players_with("guard_die") > 0)
+
+## How many sound players in the scene are playing `sound`.
+func _players_with(sound: String) -> int:
+	var SfxScript = load("res://scripts/Sfx.gd")
+	var want: AudioStream = SfxScript.stream(sound)
+	var n := 0
+	for c in scene.find_children("*", "AudioStreamPlayer2D", true, false) + scene.find_children("*", "AudioStreamPlayer", true, false):
+		if c.stream == want and c.playing:
+			n += 1
+	return n

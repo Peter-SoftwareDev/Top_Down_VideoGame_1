@@ -45,6 +45,7 @@ func shock(_stun: float, _dmg: int = 1) -> void:
 		return
 	if overcharge <= 0.0:
 		Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "OVERCHARGED", Color(0.56, 0.88, 0.78))
+		Sfx.play(self, "overcharge")
 	overcharge = OVERCHARGE_TIME
 	shock_flash = 0.4
 

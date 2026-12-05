@@ -15,6 +15,7 @@ extends Node2D
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 const WATER_SHADER = preload("res://shaders/water.gdshader")
 
 enum Kind { PIT, DEEP_WATER }
@@ -155,6 +156,7 @@ func try_crumble(pos: Vector2, radius: float) -> bool:
 	_apply_shapes.call_deferred()
 	_rebuild_nav.call_deferred()
 	Fx.popup(self, pos + Vector2(0, -26), "CRUMBLE", Color(0.85, 0.75, 0.6))
+	Sfx.play(self, "crumble", pos)
 	Fx.ring(self, pos, 30.0, Color(0.7, 0.6, 0.5, 0.9))
 	Fx.noise(self, pos, 200.0)
 	Fx.shake(self, 6.0)

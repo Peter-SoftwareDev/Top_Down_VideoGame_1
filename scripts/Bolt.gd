@@ -5,6 +5,7 @@ extends Area2D
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 
 const BREAK_CHANCE := 0.2
 
@@ -93,6 +94,7 @@ func _hit_torch(torch: Node) -> bool:
 		if not flaming:
 			flaming = true
 			Fx.popup(self, global_position + Vector2(0, -14), "lit!", Color(1.0, 0.6, 0.25))
+			Sfx.play(self, "ignite_small", Vector2.INF, -6.0)
 			queue_redraw()
 		return true
 	done = true
@@ -120,6 +122,7 @@ func _on_body_entered(body: Node) -> void:
 		body.take_damage(damage, "friendly", false)
 		body.apply_knockback(direction * knock, 0.0)
 		Fx.popup(body, body.global_position + Vector2(0, -34), "FRIENDLY FIRE", Color(1.0, 0.7, 0.4))
+		Sfx.play(body, "hit_flesh")
 		queue_free()
 		return
 	if body.is_in_group("enemy"):
@@ -129,6 +132,7 @@ func _on_body_entered(body: Node) -> void:
 		if weapon_id != "" and "last_weapon" in body:
 			body.last_weapon = weapon_id
 		body.take_damage(damage, cause)
+		Sfx.play(body, "hit_flesh")
 		body.apply_knockback(direction * knock, 0.0)
 		if flaming and body.has_method("ignite"):
 			body.ignite()
@@ -143,20 +147,25 @@ func _on_body_entered(body: Node) -> void:
 	elif body.is_in_group("crate"):
 		done = true
 		body.take_damage(1, "bolt")
+		Sfx.play(body, "crate_hit", global_position, -3.0)
 		if flaming:
 			body.ignite()
 		else:
 			Fx.drop(self, global_position - direction * 18.0, "bolt")
 	elif flaming:
 		done = true
+		Sfx.play(self, "bolt_hit", Vector2.INF, -3.0)
+		Sfx.play(self, "ignite_small", Vector2.INF, -4.0)
 		_land_fire(global_position - direction * 14.0)
 	else:
 		done = true
 		Fx.ring(self, global_position, 8.0, Color(0.8, 0.7, 0.5))
+		Sfx.play(self, "bolt_hit")
 		if randf() >= BREAK_CHANCE:
 			Fx.drop(self, global_position - direction * 22.0, "bolt")
 		else:
 			Fx.popup(self, global_position + Vector2(0, -14), "snap", Color(0.7, 0.65, 0.6))
+			Sfx.play(self, "bolt_snap")
 	queue_free()
 
 func _draw() -> void:

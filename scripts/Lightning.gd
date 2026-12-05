@@ -11,6 +11,7 @@ extends RefCounted
 ## A strike on grease or straw starts a fire.
 
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 const L = preload("res://scripts/Layers.gd")
 const LightningFx = preload("res://scripts/fx/LightningFx.gd")
 
@@ -114,6 +115,7 @@ static func strike(node: Node, pos: Vector2) -> Array:
 	tw.tween_property(flash, "energy", 0.0, 0.4)
 	tw.tween_callback(flash.queue_free)
 	Fx.ring(node, pos, 60.0, Color(0.56, 0.88, 0.78, 0.9))
+	Sfx.play(node, "lightning", pos)
 	Fx.noise(node, pos, NOISE)
 	Fx.shake(node, 7.0)
 	Fx.hitstop(node, 0.08, 0.05)

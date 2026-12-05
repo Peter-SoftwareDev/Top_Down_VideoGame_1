@@ -30,6 +30,7 @@
 > - **New enemies:**
 >   - **Furnace hand** (from wave 4): a fireproof soot-black stoker with a bellows. From range he winds up and blows a gust: it pushes you back, snuffs a lit arrow, scatters steam, and if there's fire in front of him, carries it along at you (and at any guard in the way).
 >   - **Rift-touched** (later waves): crackling with Rift energy and conductive. Lightning doesn't hurt him; it overcharges him (faster, and his lunge shocks you). When he dies he discharges a strike where he falls, so kill him next to his friends, not next to you.
+> - **Sound:** everything makes a noise, all of it synthesized from physical models by `tools/audio/sfx.py` (no samples): each weapon's swing (a blade's whistle, the maul's heavy rush, the flail's chain), cuts and blunt hits, the skillet's BONG, steel ringing on a parry, bowstrings and crossbow thwacks, bolts cracking into stone, crates splintering, jars shattering, grease splatting, a buzzing wasp swarm, fire that roars louder the bigger it gets, brazier crashes, Rift lightning (a ripping crack and a rolling boom), the coils' hum, steam jets, splashes and bubbles, rims crumbling into the dark. Guards, the Gaoler and hounds have voices (grunts, "HEY!", screams as they burn or fall into the Drop, barks, yelps), and the crowd murmurs, gasps at a good fall, cheers, roars and boos. Every sound has several variations with random pitch, and the hall adds a stone echo. Drop recorded WAVs with the same names into `assets/audio/sfx/` to replace any of them.
 > - **Crowd challenges:** from wave 2 the crowd demands something each wave ("2 kills by fire", "3 into the Drop", "don't get hit", "a chain of 4", and so on). It's shown in the wave box; do it for a bonus.
 > - **Dangerous enemies:**
 >   - **Attack slots:** only the closest few hunters attack at once, while the rest **circle you** and close in. More may attack as the waves go on.
@@ -137,6 +138,7 @@ Open `project.godot` in Godot 4.7 and press F5.
 - `scripts/Floor.gd`: shows the baked floor (with its normal map) and answers "what material is here?" for footsteps, fire and lightning.
 - `scripts/FireField.gd`: fire on a 32px grid: fuel, spread through straw and grease, the light, and who catches.
 - `scripts/Lightning.gd`, `scripts/RiftCoil.gd`, `scripts/fx/LightningFx.gd`: Rift lightning strikes, arcs and the kickable coils.
+- `scripts/Sfx.gd`: plays sound effects (variations, positional or not, loops, the echo bus). The sounds come from `tools/audio/sfx.py` (needs numpy and scipy).
 - `scripts/SteamCloud.gd`, `scripts/SteamValve.gd`: steam clouds (blind everyone, put out fire) and the kickable valves.
 - `scripts/FurnaceHand.gd`, `scripts/RiftTouched.gd`: the bellows stoker and the charged guard.
 - `scripts/Wall.gd`, `scripts/Torch.gd`: gray-box level pieces (tick `low` on a wall to make it a barricade).

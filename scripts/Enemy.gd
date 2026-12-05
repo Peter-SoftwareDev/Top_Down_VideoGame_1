@@ -12,6 +12,7 @@ extends CharacterBody2D
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 const CharacterSprite = preload("res://scripts/CharacterSprite.gd")
 const Body = preload("res://scripts/Body.gd")
 const GUARD_GEAR := {"back": 2, "head": 2, "torso": 2, "hands": 2, "feet": 3}
@@ -119,6 +120,8 @@ var lunge_damage := 1
 var recover_time := RECOVER_TIME
 var shout_time := SHOUT_TIME
 var shout_text := "HEY!"
+## Whose voice: "guard", "brute" (the Gaoler) or "hound". Sounds are <voice>_<kind>.
+var voice := "guard"
 var alarm_radius := ALARM_RADIUS
 ## Multiplies every push this enemy receives. Light enemies > 1, heavy < 1.
 var knock_scale := 1.0
@@ -286,6 +289,8 @@ func take_damage(amount: int, cause: String, allow_sneak: bool = true) -> void:
 	hit_flash = 0.12
 	if health <= 0:
 		_die(cause)
+	else:
+		_voice("hurt")
 
 ## A physics push. `stun` seconds of stun begin when the guard stops sliding.
 ## `impact` is true when the push comes from a body crashing into this one
@@ -320,6 +325,7 @@ func hear_noise(pos: Vector2, radius: float) -> void:
 		return
 	if state == State.PATROL:
 		Fx.popup(self, global_position + Vector2(0, -30), "?", Color(1.0, 0.85, 0.3))
+		_voice("huh", -4.0)
 	_investigate(pos)
 
 func hear_alarm(source: Node, pos: Vector2, radius: float, target: Vector2) -> void:
@@ -408,7 +414,22 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 	overlay.queue_redraw()
 
+## A sound from this guard's throat ("hurt", "die", "shout", "huh", "burn", "fall", "cough").
+## Hounds and brutes fall back to the nearest thing they have.
+const VOICE_ALIAS := {
+	"hound_hurt": "hound_yelp", "hound_shout": "hound_bark", "hound_fall": "hound_die", "hound_burn": "hound_die",
+	"hound_huh": "hound_sniff", "hound_cough": "hound_sniff", "brute_shout": "brute_roar", "brute_fall": "brute_die", "brute_burn": "brute_roar",
+	"brute_huh": "guard_huh", "brute_cough": "guard_cough",
+}
+func _voice(kind: String, volume_db: float = 0.0) -> void:
+	var s: String = voice + "_" + kind
+	s = VOICE_ALIAS.get(s, s)
+	if Sfx.exists(s):
+		Sfx.play(self, s, Vector2.INF, volume_db, 0.8 if voice == "brute" and s.begins_with("guard") else 1.0)
+
 func _set_state(s: State) -> void:
+	if s == State.LUNGE and state != State.LUNGE:
+		Sfx.play(self, "swing", Vector2.INF, -5.0, 0.85)
 	state = s
 	state_time = 0.0
 	stuck_time = 0.0
@@ -501,6 +522,7 @@ func confuse(t: float) -> void:
 	confused_time = maxf(confused_time, t)
 	_confuse_target = null
 	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "STUNG!", Color(1.0, 0.85, 0.2))
+	_voice("hurt")
 	if is_unaware() or state == State.SHOUT:
 		has_shouted = true
 		_set_state(State.ALERT)
@@ -539,6 +561,8 @@ func ignite() -> void:
 	if burn_time <= 0.0:
 		_burn_tick = BURN_TICK * 0.6
 		Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "ON FIRE!", Color(1.0, 0.55, 0.2))
+		Sfx.play(self, "catch_fire")
+		_voice("burn")
 		_panic_t = 0.0
 		if is_unaware() or state == State.SHOUT or state == State.WINDUP or state == State.RECOVER:
 			has_shouted = true
@@ -555,6 +579,7 @@ func extinguish_fire() -> void:
 		if field != null:
 			field.steam_at(global_position, 30.0)
 	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "hiss", Color(0.75, 0.8, 0.85))
+	Sfx.play(self, "douse")
 	Fx.ring(self, global_position, 22.0, Color(0.8, 0.85, 0.9, 0.8))
 
 func _in_water() -> bool:
@@ -610,6 +635,7 @@ func shock(stun: float, dmg: int = 1) -> void:
 		return
 	shock_flash = 0.5
 	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "ZAP!", Color(0.56, 0.88, 0.78))
+	Sfx.play(self, "zap")
 	take_damage(dmg, "shock", false)
 	if state == State.DYING:
 		return
@@ -632,6 +658,7 @@ func _try_slip() -> void:
 	_slip_cd = 1.6
 	if randf() < 0.6:
 		Fx.popup(self, global_position + Vector2(0, -30), "SLIP", Color(0.85, 0.8, 0.5))
+		Sfx.play(self, "slip")
 		_apply_push(velocity.normalized() * 160.0, 0.7)
 
 ## Is an attack about to land (used for perfect dodges)?
@@ -669,6 +696,7 @@ func _raise_body_alarm() -> void:
 	body_alarm_pending = false
 	velocity = Vector2.ZERO
 	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 6), "BODY!", Color(1.0, 0.35, 0.3))
+	_voice("shout")
 	Fx.alarm(self, global_position, BODY_ALARM_RADIUS, target_point)
 	look_time = INVESTIGATE_LOOK_TIME * 2.0
 	state_time = 6.0   # Stay here and look around.
@@ -779,6 +807,7 @@ func _move_toward(target: Vector2, speed: float, delta: float) -> void:
 		if _cough_t <= 0.0:
 			_cough_t = randf_range(1.2, 2.2)
 			Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 6), "*cough*", Color(0.85, 0.88, 0.9))
+			_voice("cough", -3.0)
 	if detour_time > 0.0:
 		detour_time -= delta
 		dir = (dir + detour_dir * 1.5).normalized()
@@ -916,6 +945,7 @@ func _do_shout(delta: float) -> void:
 	if state_time >= shout_time:
 		has_shouted = true
 		Fx.popup(self, global_position + Vector2(0, -30), shout_text, Color(1.0, 0.35, 0.3))
+		_voice("shout")
 		Fx.alarm(self, global_position, alarm_radius, player.global_position if _player_alive() else target_point)
 		_set_state(State.ALERT)
 
@@ -971,6 +1001,7 @@ func _try_land_lunge() -> void:
 				if not o.is_dying():
 					o.apply_knockback(lunge_dir * lunge_knock * 0.8, 0.3)
 				Fx.popup(o, o.global_position + Vector2(0, -36), "FRIENDLY FIRE", Color(1.0, 0.7, 0.4))
+				Sfx.play(o, "hit_flesh")
 				return
 	if not _player_alive():
 		return
@@ -1034,11 +1065,13 @@ func _do_knocked(delta: float) -> void:
 				chained = true
 				if other.is_in_group("enemy"):
 					Fx.popup(other, other.global_position + Vector2(0, -28), "CHAIN", Color(1.0, 0.6, 0.25))
+					Sfx.play(other, "hit_blunt", Vector2.INF, -2.0)
 		elif other is StaticBody2D and speed_before >= WALL_SLAM_SPEED and not slammed:
 			slammed = true
 			pending_stun = maxf(pending_stun, WALL_SLAM_STUN)
 			knock_velocity = knock_velocity.bounce(col.get_normal()) * 0.25
 			Fx.popup(self, global_position + Vector2(0, -28), "SLAM", Color(0.9, 0.9, 0.9))
+			Sfx.play(self, "slam")
 			Fx.shake(self, 5.0)
 			Fx.hitstop(self, 0.08, 0.05)
 	if not slammed and not chained:
@@ -1080,6 +1113,7 @@ func _die(cause: String) -> void:
 	cone_points.clear()
 	queue_redraw()
 	died.emit(self, cause)
+	_death_sounds(cause)
 	var above := global_position + Vector2(0, -26)
 	var tw := create_tween().set_parallel(true)
 	match cause:
@@ -1116,6 +1150,23 @@ func _die(cause: String) -> void:
 				sprite.visible = false
 			tw.tween_property(self, "modulate", Color(1, 1, 1, 0), 0.15)
 	tw.chain().tween_callback(queue_free)
+
+func _death_sounds(cause: String) -> void:
+	match cause:
+		"pit":
+			_voice("fall")
+		"water":
+			Sfx.play(self, "splash")
+			Sfx.play(self, "drown", Vector2.INF, -4.0)
+		"crush":
+			Sfx.play(self, "crunch")
+			_voice("die")
+		"sneak":
+			Sfx.play(self, "hit_flesh", Vector2.INF, -4.0)
+			Sfx.play(self, "body_fall")
+		_:
+			_voice("die")
+			Sfx.play(self, "body_fall", Vector2.INF, -3.0)
 
 # --- Drawing ---------------------------------------------------------------------
 

@@ -8,6 +8,7 @@ extends CharacterBody2D
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 
 ## What's inside. Spills out when the crate breaks.
 @export_enum("nothing", "bolt", "rock") var contents: String = "nothing"
@@ -73,6 +74,7 @@ func ignite() -> void:
 		return
 	burn_time = BURN_TIME
 	Fx.popup(self, global_position + Vector2(0, -26), "ablaze", Color(1.0, 0.55, 0.2))
+	Sfx.play(self, "catch_fire", Vector2.INF, -3.0)
 
 func _burn(delta: float) -> void:
 	burn_time -= delta
@@ -129,6 +131,7 @@ func _physics_process(delta: float) -> void:
 			impact = true
 		elif other is StaticBody2D and speed_before >= BREAK_SPEED:
 			knock_velocity = knock_velocity.bounce(col.get_normal()) * 0.2
+			Sfx.play(self, "crate_hit")
 			impact = true
 	if impact and speed_before >= BREAK_SPEED:
 		take_damage(1, "impact")
@@ -160,6 +163,7 @@ func _disable() -> void:
 func _sink(cause: String) -> void:
 	_disable()
 	if cause == "water":
+		Sfx.play(self, "splash_small")
 		Fx.ring(self, global_position, 30.0, Color(0.6, 0.8, 1.0, 0.9))
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(self, "scale", Vector2(0.2, 0.2), 0.5)
@@ -169,6 +173,7 @@ func _sink(cause: String) -> void:
 func _break() -> void:
 	_disable()
 	Fx.popup(self, global_position + Vector2(0, -24), "CRASH", Color(0.9, 0.75, 0.5))
+	Sfx.play(self, "crate_break")
 	Fx.ring(self, global_position, 26.0, Color(0.75, 0.55, 0.35, 0.9))
 	Fx.noise(self, global_position, NOISE_RADIUS)
 	Fx.shake(self, 3.0)

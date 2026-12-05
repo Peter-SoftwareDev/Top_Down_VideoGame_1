@@ -69,6 +69,7 @@ func in_gust(p: Vector2, dir: Vector2) -> bool:
 ## A blast of air along `dir`.
 func gust(dir: Vector2) -> void:
 	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "WHOOSH", Color(0.85, 0.85, 0.8))
+	Sfx.play(self, "gust")
 	var field := get_tree().get_first_node_in_group("fire_field")
 	var fanned := false
 	if field != null:

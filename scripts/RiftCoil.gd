@@ -6,6 +6,7 @@ extends Node2D
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 const Lightning = preload("res://scripts/Lightning.gd")
 
 const RIFT2 := Color(0.25, 0.6, 0.53)
@@ -38,10 +39,12 @@ func _ready() -> void:
 	_lamp.energy = 0.7
 	_lamp.position = Vector2(0, -14)
 	add_child(_lamp)
+	_hum = Sfx.loop(self, "coil_hum", -10.0)
 
 func kicked(_dir: Vector2, _by: Node = null) -> bool:
 	if not charged:
 		Fx.popup(self, global_position + Vector2(0, -36), "spent", Color(0.6, 0.65, 0.65))
+		Sfx.play(self, "coil_spent")
 		return false
 	charged = false
 	_lamp.enabled = false
@@ -55,8 +58,17 @@ func rearm() -> void:
 	_lamp.enabled = true
 	queue_redraw()
 
+var _hum: AudioStreamPlayer2D
+var humming := true   # (The player's own `playing` lags while a stopped sound fades out.)
+
 func _process(delta: float) -> void:
 	_t += delta
+	if _hum != null and humming != charged:
+		humming = charged
+		if charged:
+			_hum.play(randf() * 2.0)
+		else:
+			_hum.stop()
 	if charged:
 		_lamp.energy = 0.6 + sin(_t * 9.0) * 0.12 + (0.4 if randf() < 0.02 else 0.0)
 	queue_redraw()

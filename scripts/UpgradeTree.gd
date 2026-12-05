@@ -5,6 +5,8 @@ extends CanvasLayer
 ## its next level can be bought here, and level IV is a fork between two versions.
 ## Weapons themselves are bought from the racks on the map, not here.
 
+const Sfx = preload("res://scripts/Sfx.gd")
+
 const Arsenal = preload("res://scripts/Arsenal.gd")
 
 signal bought(id: String)
@@ -88,6 +90,7 @@ func buy(id: String) -> bool:
 	if price < 0 or price > main.purse:
 		return false
 	main.purse -= price
+	Sfx.ui(self, "coins")
 	bought.emit(id)
 	_build()
 	return true

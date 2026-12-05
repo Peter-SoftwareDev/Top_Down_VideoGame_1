@@ -5,6 +5,7 @@ extends Area2D
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 const PickupMarker = preload("res://scripts/fx/PickupMarker.gd")
 
 @export_enum("back", "head", "torso", "hands", "feet") var slot: String = "head"
@@ -53,6 +54,7 @@ func item_name() -> String:
 func take(player: Node) -> void:
 	var old: int = player.equip(slot, tier)
 	Fx.popup(player, player.global_position + Vector2(0, -44), "+ " + item_name(), Color(0.75, 0.95, 0.85))
+	Sfx.play(player, "gear")
 	if old >= 0 and not (slot == "hands" and old == 0):   # Broken shackles are just thrown away.
 		var drop: Area2D = (load("res://scripts/GearPickup.gd") as GDScript).new()
 		drop.slot = slot

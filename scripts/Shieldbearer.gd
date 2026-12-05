@@ -39,6 +39,8 @@ func break_guard(from_dir: Vector2) -> void:
 	guard_up = false
 	_broken_t = GUARD_BROKEN_TIME
 	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 6), "GUARD BROKEN", Color(1.0, 0.8, 0.4))
+	Sfx.play(self, "shield_block", Vector2.INF, 2.0, 0.85)
+	Sfx.play(self, "clang")
 	Fx.hitstop(self, 0.08, 0.05)
 	_apply_push(from_dir * 160.0, 1.2)
 

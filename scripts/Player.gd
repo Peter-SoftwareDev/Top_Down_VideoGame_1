@@ -7,6 +7,7 @@ extends CharacterBody2D
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 const Bolt = preload("res://scripts/Bolt.gd")
 const Rock = preload("res://scripts/Rock.gd")
 const Arsenal = preload("res://scripts/Arsenal.gd")
@@ -349,6 +350,8 @@ func _physics_process(delta: float) -> void:
 			# Hold to draw, release to loose.
 			if Input.is_action_pressed("primary"):
 				if primary_cd <= 0.0 and bolts > 0:
+					if not drawing:
+						Sfx.play(self, "bow_draw")
 					drawing = true
 					draw_t += delta
 			elif drawing:
@@ -407,6 +410,8 @@ func _footsteps(delta: float) -> void:
 func _setup_step_sounds() -> void:
 	_step_player = AudioStreamPlayer2D.new()
 	_step_player.max_distance = 900.0
+	Sfx._ensure_bus()
+	_step_player.bus = Sfx.BUS   # The same stone-hall echo as everything else.
 	add_child(_step_player)
 	for mat in STEP_NOISE.keys():
 		var rnd := AudioStreamRandomizer.new()
@@ -653,6 +658,7 @@ func switch_to(id: String) -> void:
 	primary_cd = maxf(primary_cd, SWAP_DELAY)
 	_last_cd = SWAP_DELAY
 	Fx.popup(self, global_position + Vector2(0, -40), Arsenal.WEAPONS[id].name, Color(0.9, 0.9, 0.8))
+	Sfx.play(self, "equip")
 
 func switch_slot(i: int) -> void:
 	if i >= 0 and i < owned.size():
@@ -683,6 +689,7 @@ func add_mastery(id: String) -> bool:
 	var nxt: int = levels.get(id, 1) + 1
 	if nxt <= Arsenal.max_level(id) and mastery[id] == Arsenal.MASTERY_NEED.get(nxt, -1):
 		Fx.popup(self, global_position + Vector2(0, -70), "%s: level %s ready" % [Arsenal.WEAPONS[id].short.to_upper(), Arsenal.ROMAN[nxt]], Color(1.0, 0.85, 0.4))
+		Sfx.ui(self, "chime", -4.0)
 		return true
 	return false
 
@@ -704,6 +711,7 @@ func _fire_crossbow() -> void:
 	bolts -= 1
 	primary_cd = st.reload
 	_swing("shoot", 0.18, "strike")
+	Sfx.play(self, "crossbow_shot")
 	_spawn_bolt(aim, st.dmg, st.knock, st.get("pierce", 0))
 	arrow_lit = 0.0
 	add_shake(1.5)
@@ -738,6 +746,7 @@ func _loose_arrow() -> void:
 	var knock: float = lerpf(st.knock_quick, st.knock_full, ratio)
 	primary_cd = st.cd
 	_swing("shoot", 0.16, "strike")
+	Sfx.play(self, "bow_shot", Vector2.INF, lerpf(-7.0, 0.0, ratio))
 	var shots: int = st.get("volley", 1) if full else 1
 	for i in shots:
 		if bolts <= 0:
@@ -753,6 +762,7 @@ func _fire_sling() -> void:
 	var st := wstats()
 	primary_cd = st.cd
 	_swing("throw", 0.2, "strike")
+	Sfx.play(self, "sling")
 	var r := Rock.new()
 	r.knock = st.knock
 	r.stun = st.stun
@@ -771,6 +781,7 @@ func _throw_item() -> void:
 	items[weapon] = n - 1
 	primary_cd = 0.6
 	_swing("throw", 0.2, "strike")
+	Sfx.play(self, "throw")
 	var t := Throwable.new()
 	t.kind = weapon
 	t.stats = wstats()
@@ -806,10 +817,12 @@ func collect(kind: String, amount: int) -> bool:
 		health = mini(health + amount, max_health)
 		health_changed.emit(health, max_health)
 		Fx.popup(self, global_position + Vector2(0, -24), "+%d health" % amount, Color(0.7, 1.0, 0.6))
+		Sfx.play(self, "eat")
 		return true
 	else:
 		return false
 	Fx.popup(self, global_position + Vector2(0, -24), "+%d %s" % [amount, kind + ("s" if amount > 1 else "")], Color(1.0, 0.95, 0.7))
+	Sfx.play(self, "ammo")
 	return true
 
 func _in_arc(e: Node2D, reach: float, arc_degrees: float, dir: Vector2 = Vector2.ZERO) -> bool:
@@ -840,6 +853,7 @@ func _fire_bolt() -> void:
 	bolts -= 1
 	primary_cd = RELOAD_TIME
 	_swing("shoot")
+	Sfx.play(self, "crossbow_shot")
 	var b := Bolt.new()
 	b.direction = aim
 	b.damage = BOLT_DAMAGE
@@ -851,6 +865,7 @@ func start_dodge(dir: Vector2) -> void:
 	dodge_dir = dir
 	dodge_time = DODGE_TIME
 	dodge_cd = dodge_cooldown + DODGE_TIME
+	Sfx.play(self, "dodge")
 	if burn_time > 0.0:
 		extinguish_fire("rolled it out")
 	drawing = false
@@ -863,6 +878,7 @@ func start_dodge(dir: Vector2) -> void:
 		if e.has_method("attack_imminent") and e.attack_imminent() and global_position.distance_to(e.global_position) <= PERFECT_DODGE_REACH:
 			crit_ready = true
 			Fx.popup(self, global_position + Vector2(0, -44), "PERFECT DODGE", Color(0.7, 0.95, 1.0))
+			Sfx.ui(self, "slowmo", -4.0)
 			Fx.hitstop(self, 0.5, 0.35)
 			break
 
@@ -884,6 +900,7 @@ func _end_dodge() -> void:
 
 func _shove() -> void:
 	_swing("shove", 0.22, "kick")
+	Sfx.play(self, "kick")
 	# A scuff of dust where the planted foot pushes off.
 	Fx.ring(self, global_position + aim * 10.0 + Vector2(0, 6), 14.0, Color(0.7, 0.62, 0.5, 0.5))
 	var hit := false
@@ -898,6 +915,7 @@ func _shove() -> void:
 				if e.is_dying():
 					continue
 			e.apply_knockback(aim * force, kick_stun)
+			Sfx.play(e, "hit_blunt" if e.is_in_group("enemy") else "crate_hit", Vector2.INF, -2.0)
 			hit = true
 	# Braziers tip over and spill their coals; Rift coils discharge.
 	for k in get_tree().get_nodes_in_group("kickable"):
@@ -912,6 +930,7 @@ func _slash() -> void:
 	if not brawler_kit:
 		primary_cd = SLASH_COOLDOWN
 		_swing("slash", 0.17, "slash")
+		Sfx.play(self, "swing")
 		_swing_arc = SLASH_ARC
 		_swing_reach = SLASH_RANGE
 		_resolve_blow(SLASH_DAMAGE, SLASH_KNOCK, false, {})
@@ -933,6 +952,7 @@ func _slash() -> void:
 	else:
 		_swing("slash", 0.3 if finisher else 0.17, "slash")
 		swing_side = -1.0 if step % 2 == 1 else 1.0
+	_swing_sound(anim)
 	var dmg: int = st.dmg[step]
 	var knock: float = st.knock[step]
 	_swing_arc = st.arc[step]
@@ -949,6 +969,24 @@ func _slash() -> void:
 		return
 	_resolve_blow(dmg, knock, finisher, st)
 
+## Every weapon cuts the air differently.
+func _swing_sound(anim: String) -> void:
+	if anim == "smash":
+		Sfx.play(self, "swing_heavy")
+	elif weapon == "flail":
+		Sfx.play(self, "flail")
+	elif anim == "thrust":
+		Sfx.play(self, "thrust")
+	else:
+		Sfx.play(self, "swing", Vector2.INF, 0.0, 0.92 if weapon == "skillet" else 1.0)
+
+## What a landed blow sounds like: blades cut, heavy things thud (the skillet rings on its own).
+func _impact_sound(e: Node, finisher: bool) -> void:
+	if weapon == "skillet" and brawler_kit:
+		return
+	var blunt := brawler_kit and (weapon == "maul" or weapon == "flail")
+	Sfx.play(e, "hit_blunt" if blunt else "hit_flesh", Vector2.INF, 2.0 if finisher else 0.0)
+
 ## The maul comes down: shockwave, dust, then the hit itself.
 func _land_smash() -> void:
 	if is_dead:
@@ -956,6 +994,7 @@ func _land_smash() -> void:
 	var at := global_position + swing_dir * (_swing_reach * 0.6)
 	Fx.ring(self, at, _swing_reach * 0.9, Color(0.9, 0.85, 0.7, 0.7))
 	Fx.ring(self, at, 26.0, Color(0.6, 0.55, 0.45, 0.8))
+	Sfx.play(self, "smash", at)
 	add_shake(5.0)
 	var st: Dictionary = _smash.st
 	_resolve_blow(_smash.dmg, _smash.knock, true, st)
@@ -994,6 +1033,7 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 					continue
 			_mark(e)
 			e.take_damage(dmg, "blade")
+			_impact_sound(e, finisher)
 			if knock < 0.0:
 				# Yank: pull him in, to land just in front of you.
 				# Speed for a slide that stops about 30 px in front of you (knock friction 1500).
@@ -1010,6 +1050,7 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 		_bong(e, st)
 	if blocked:
 		Fx.popup(self, global_position + Vector2(0, -44), "BLOCKED", Color(0.8, 0.8, 0.85))
+		Sfx.play(self, "shield_block", global_position + dir * 20.0)
 		hurt_velocity = -dir * 220.0
 		combo_step = 0
 		add_shake(3.0)
@@ -1017,6 +1058,7 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 		return
 	if parried:
 		Fx.popup(self, global_position + Vector2(0, -44), "PARRY", Color(1.0, 0.95, 0.6))
+		Sfx.play(self, "parry", global_position + dir * 16.0)
 		Fx.hitstop(self, 0.12, 0.05)
 		add_shake(5.0)
 	if hit:
@@ -1027,6 +1069,7 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 ## The skillet rings out. With Dinner bell, everyone around is stunned too.
 func _bong(e: Node, st: Dictionary) -> void:
 	Fx.popup(e, e.global_position + Vector2(randf_range(-8, 8), -40), "BONG!", Color(1.0, 0.9, 0.5))
+	Sfx.play(e, "bong")
 	Fx.ring(e, e.global_position, 30.0, Color(1.0, 0.9, 0.5, 0.8))
 	var r: float = st.get("bong_radius", 0.0)
 	if r > 0.0:
@@ -1045,6 +1088,7 @@ func _swat_bolts(dir: Vector2, st: Dictionary) -> void:
 			var back: Vector2 = (b.shooter.global_position - b.global_position).normalized() if is_instance_valid(b.shooter) else -b.direction
 			b.reflect(back, st.get("reflect_mult", 1))
 			Fx.popup(self, b.global_position + Vector2(0, -20), "RETURNED!", Color(1.0, 0.9, 0.5))
+			Sfx.play(self, "clang", b.global_position, -3.0, 1.3)
 
 ## Combat branch: apply an upgrade bought between waves (see UpgradeTree.gd).
 ## "lvl:<weapon>" raises a weapon one level; "fork:<weapon>:<a|b>" takes level IV.
@@ -1108,6 +1152,7 @@ func ignite() -> void:
 	if burn_time <= 0.0:
 		_burn_tick = BURN_TICK * 0.5
 		Fx.popup(self, global_position + Vector2(0, -44), "ON FIRE! Roll!", Color(1.0, 0.55, 0.2))
+		Sfx.play(self, "catch_fire")
 	burn_time = BURN_TIME
 
 func extinguish_fire(why: String = "put out") -> void:
@@ -1115,6 +1160,7 @@ func extinguish_fire(why: String = "put out") -> void:
 		return
 	burn_time = 0.0
 	Fx.popup(self, global_position + Vector2(0, -40), why, Color(0.75, 0.85, 0.95))
+	Sfx.play(self, "douse")
 	Fx.ring(self, global_position, 22.0, Color(0.8, 0.85, 0.9, 0.8))
 
 func _burn(delta: float) -> void:
@@ -1143,6 +1189,7 @@ func _hurt(amount: int, text: String) -> void:
 		Fx.popup(self, global_position + Vector2(0, -50), "SECOND WIND", Color(1.0, 0.95, 0.6))
 	health = maxi(health - amount, 0)
 	Fx.popup(self, global_position + Vector2(0, -30), text, Color(1.0, 0.5, 0.35))
+	Sfx.play(self, "player_hurt")
 	add_shake(4.0)
 	health_changed.emit(health, max_health)
 	if health <= 0:
@@ -1162,6 +1209,7 @@ func shock(amount: int = 1) -> bool:
 	if is_dead or dodge_time > 0.0:
 		return false
 	shocked = SHOCK_TIME
+	Sfx.play(self, "zap")
 	drawing = false
 	draw_t = 0.0
 	if amount > 0:
@@ -1189,6 +1237,7 @@ func _light_arrow(delta: float) -> void:
 	if near_flame():
 		arrow_lit = ARROW_LIT_TIME
 		Fx.popup(self, global_position + Vector2(0, -40), "FIRE ARROW", Color(1.0, 0.6, 0.25))
+		Sfx.play(self, "ignite_small", Vector2.INF, -6.0)
 
 func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 	if is_dead or invuln > 0.0 or dodge_time > 0.0:
@@ -1198,6 +1247,7 @@ func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 		armor -= absorbed
 		amount -= absorbed
 		Fx.popup(self, global_position + Vector2(0, -36), "ARMOUR" if armor > 0 else "ARMOUR BROKEN", Color(0.75, 0.8, 0.9))
+		Sfx.play(self, "clang", Vector2.INF, -2.0)
 	if amount >= health and second_wind_ready and upgrades.has("secondwind"):
 		second_wind_ready = false
 		amount = health - 1
@@ -1205,6 +1255,8 @@ func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 		Fx.hitstop(self, 0.4, 0.3)
 	health = maxi(health - amount, 0)
 	invuln = HIT_INVULN
+	Sfx.play(self, "hit_blunt")
+	Sfx.play(self, "player_hurt")
 	hurt_velocity = (global_position - from_pos).normalized() * knock
 	knocked = true
 	collision_mask = L.PLAYER_KNOCK_MASK
@@ -1220,6 +1272,8 @@ func _fall(cause: String) -> void:
 	collision_mask = L.PLAYER_MASK
 	var dmg := PIT_FALL_DAMAGE if cause == "pit" else WATER_FALL_DAMAGE
 	Fx.popup(self, global_position + Vector2(0, -24), "FELL!" if cause == "pit" else "SPLASH!", Color(1.0, 0.5, 0.4))
+	Sfx.play(self, "splash" if cause == "water" else "body_fall")
+	Sfx.play(self, "player_hurt")
 	if cause == "water":
 		Fx.ring(self, global_position, 30.0, Color(0.6, 0.8, 1.0, 0.9))
 		burn_time = 0.0
@@ -1235,6 +1289,7 @@ func _fall(cause: String) -> void:
 
 func _die() -> void:
 	is_dead = true
+	Sfx.play(self, "player_die")
 	if sprite != null:
 		sprite.set_lying(true)
 		sprite.set_tint(Color(0.55, 0.5, 0.5))

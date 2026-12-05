@@ -29,6 +29,7 @@ func _ready() -> void:
 	recover_time = 0.4
 	shout_time = 0.2
 	shout_text = "BARK!"
+	voice = "hound"
 	alarm_radius = 400.0
 	knock_scale = 2.0
 	super._ready()
@@ -72,6 +73,7 @@ func _on_patrol_tick(_delta: float) -> bool:
 	if _pick_scent():
 		if not tracking:
 			Fx.popup(self, global_position + Vector2(0, -24), "sniff", Color(1.0, 0.85, 0.3))
+			Sfx.play(self, "hound_sniff", Vector2.INF, -4.0)
 		tracking = true
 		_investigate(target_point)
 		return true

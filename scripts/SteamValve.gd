@@ -6,6 +6,7 @@ extends Node2D
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 const SteamCloud = preload("res://scripts/SteamCloud.gd")
 
 const JET_TIME := 2.6
@@ -34,11 +35,14 @@ func _ready() -> void:
 func kicked(_dir: Vector2, _by: Node = null) -> bool:
 	if not charged:
 		Fx.popup(self, global_position + Vector2(0, -26), "empty", Color(0.6, 0.65, 0.65))
+		Sfx.play(self, "valve", Vector2.INF, -6.0)
 		return false
 	charged = false
 	_jet = JET_TIME
 	_scald_t = 0.0
 	Fx.popup(self, global_position + Vector2(0, -28), "FSSSSHH!", Color(0.9, 0.93, 0.97))
+	Sfx.play(self, "valve")
+	Sfx.play(self, "steam_jet")
 	Fx.noise(self, global_position, 260.0)
 	Fx.shake(self, 3.0)
 	return true

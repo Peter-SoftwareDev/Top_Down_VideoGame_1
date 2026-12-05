@@ -2,6 +2,7 @@ extends Node2D
 ## M0 combat sandbox: one room to test whether physics combat is fun.
 
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 const LoadoutSelect = preload("res://scripts/LoadoutSelect.gd")
 
 ## The loadout picked on the select screen. Survives room resets (R); the pause menu's
@@ -98,6 +99,7 @@ var purse := 0
 ## Crowd tree: chains last longer (Showman); environment kills pay more (Bloodsport).
 var chain_bonus := 0.0
 var chain := 0
+var _ooh_at := 0   # The crowd's "oooh" waits a moment between falls.
 var chain_timer := 0.0
 var wave_alive := 0
 var wave_break := 0.0
@@ -169,6 +171,7 @@ func _ready() -> void:
 		player.bolts = 0   # No bow or crossbow yet.
 		player.died.connect(_on_player_died)
 		player.health_changed.connect(_on_player_health)
+		Sfx.ambience(self, "crowd", -12.0)   # The stands murmur through the whole fight.
 		hud.setup(self, player)
 		_apply_loadout(1)   # Blade + kick
 		# A weak start: everything else is earned between waves.
@@ -324,8 +327,10 @@ func _spawn_wave() -> void:
 		var gain := int(purse * 0.1)
 		purse += gain
 		Fx.popup(player, player.global_position + Vector2(0, -80), "+%d interest" % gain, Color(1.0, 0.85, 0.4))
+		Sfx.ui(self, "coins", -4.0)
 	hud.show_message("")
 	Fx.popup(player, player.global_position + Vector2(0, -60), "WAVE %d" % wave, Color(1.0, 0.5, 0.4))
+	Sfx.ui(self, "gong", -2.0)
 	# Between waves the Pit Master's staff right the braziers and recharge the coils.
 	if wave > 1:
 		get_tree().call_group("kickable", "rearm")
@@ -384,6 +389,10 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 		if chain > 1:
 			label += "  CHAIN x%d" % chain
 		Fx.popup(enemy, enemy.global_position + Vector2(0, -44), label, Color(1.0, 0.85, 0.4))
+		# The stands love a good fall.
+		if (cause == "pit" or cause == "water" or chain >= 4) and Time.get_ticks_msec() > _ooh_at:
+			_ooh_at = Time.get_ticks_msec() + 2500
+			Sfx.ui(self, "crowd_ooh", -6.0)
 		if "last_weapon" in enemy and enemy.last_weapon != "":
 			player.add_mastery(enemy.last_weapon)
 		if cause != "pit" and cause != "water":   # Gear that fell in the Drop is gone.
@@ -397,6 +406,7 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 			wave_break = WAVE_BREAK
 			player.armor = player.armor_max
 			Fx.popup(player, player.global_position + Vector2(0, -60), "WAVE %d CLEARED" % wave, Color(0.7, 1.0, 0.6))
+			Sfx.ui(self, "crowd_cheer", -2.0)
 			get_tree().create_timer(1.2).timeout.connect(func(): if not player.is_dead: _open_draft())
 		return
 	enemies_left -= 1
@@ -442,6 +452,7 @@ func _challenge_progress(n: int) -> void:
 		score += challenge.reward
 		purse += challenge.reward
 		Fx.popup(player, player.global_position + Vector2(0, -90), "THE CROWD ROARS!  +%d" % challenge.reward, Color(1.0, 0.85, 0.3))
+		Sfx.ui(self, "crowd_roar")
 		Fx.shake(self, 4.0)
 
 func _on_player_health(current: int, _max: int) -> void:
@@ -449,10 +460,12 @@ func _on_player_health(current: int, _max: int) -> void:
 		if not challenge.failed:
 			challenge.failed = true
 			Fx.popup(player, player.global_position + Vector2(0, -70), "The crowd jeers", Color(0.8, 0.5, 0.45))
+			Sfx.ui(self, "crowd_boo", -3.0)
 	set_meta("last_health", current)
 
 func _on_player_died() -> void:
 	if mode == "combat":
+		Sfx.ui(self, "crowd_roar", -4.0)
 		best_score = maxi(best_score, score)
 		hud.show_message("You fell on wave %d.  Score %d   (best %d)\nPress R to fight again." % [wave, score, best_score])
 		return

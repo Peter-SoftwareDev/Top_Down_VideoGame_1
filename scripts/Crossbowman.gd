@@ -61,6 +61,7 @@ func _start_attack() -> void:
 	b.direction = facing
 	b.position = global_position + facing * (radius + 8.0) + Vector2(0, -8)
 	get_parent().add_child(b)
+	Sfx.play(self, "crossbow_shot", Vector2.INF, -2.0)
 	_set_state(State.RECOVER)
 
 func _do_chase(delta: float) -> void:

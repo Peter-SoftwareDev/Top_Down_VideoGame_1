@@ -4,6 +4,7 @@ extends Node2D
 ## burning pitch (FireField) or a lightning strike (Lightning).
 
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 const WaspCloud = preload("res://scripts/WaspCloud.gd")
 const Grease = preload("res://scripts/Grease.gd")
 const Lightning = preload("res://scripts/Lightning.gd")
@@ -42,10 +43,13 @@ func _burst() -> void:
 			field.ignite_area(global_position, stats.get("radius", 60.0), field.FUEL.pitch)
 			field._expose()
 		Fx.popup(self, global_position + Vector2(0, -20), "FWOOSH!", Color(1.0, 0.6, 0.2))
+		Sfx.play(self, "jar_smash", Vector2.INF, -3.0)
+		Sfx.play(self, "whoomph", Vector2.INF, -2.0)
 		Fx.noise(self, global_position, 200.0)
 		queue_free()
 		return
 	if kind == "riftshard":
+		Sfx.play(self, "jar_smash", Vector2.INF, -4.0, 1.5)
 		Lightning.strike(self, global_position)
 		queue_free()
 		return
@@ -56,12 +60,14 @@ func _burst() -> void:
 		c.confuse = stats.get("confuse", 5.0)
 		fx = c
 		Fx.popup(self, global_position + Vector2(0, -20), "SMASH!", Color(1.0, 0.85, 0.3))
+		Sfx.play(self, "jar_smash")
 	else:
 		var g := Grease.new()
 		g.radius = stats.get("radius", 80.0)
 		g.life = stats.get("life", 15.0)
 		fx = g
 		Fx.popup(self, global_position + Vector2(0, -20), "SPLOSH", Color(0.85, 0.8, 0.5))
+		Sfx.play(self, "splat")
 	fx.position = global_position
 	get_parent().add_child(fx)
 	Fx.noise(self, global_position, 160.0)

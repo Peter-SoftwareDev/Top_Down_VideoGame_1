@@ -4,6 +4,7 @@ extends Node2D
 ## Grease burns: one spark and the whole slick goes up at once (WHOOMPH), then it's gone.
 
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 
 var radius := 80.0
 var life := 15.0
@@ -33,6 +34,7 @@ func ignite() -> void:
 		field.ignite_area(global_position, radius * 0.95, field.FUEL.grease)
 	life = minf(life, _t + BURN_TIME)
 	Fx.popup(self, global_position + Vector2(0, -24), "WHOOMPH!", Color(1.0, 0.6, 0.2))
+	Sfx.play(self, "whoomph")
 	Fx.ring(self, global_position, radius * 1.2, Color(1.0, 0.55, 0.2, 0.9))
 	Fx.shake(self, 4.0)
 	queue_redraw()

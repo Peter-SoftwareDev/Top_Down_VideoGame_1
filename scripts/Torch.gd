@@ -12,6 +12,7 @@ extends Node2D
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 
 ## A freestanding brazier (drawn as a bowl) rather than a wall torch.
 @export var brazier: bool = false:
@@ -41,6 +42,7 @@ func _ready() -> void:
 	add_to_group("torch")
 	if brazier:
 		add_to_group("kickable")
+		_crackle = Sfx.loop(self, "fire", -16.0)
 	light = PointLight2D.new()
 	light.texture = Fx.radial_texture()
 	light.texture_scale = light_radius / 128.0
@@ -78,6 +80,7 @@ func extinguish() -> void:
 	lit = false
 	light.enabled = false
 	Fx.popup(self, global_position + Vector2(0, -22), "doused", Color(0.7, 0.7, 0.75))
+	Sfx.play(self, "douse")
 	Fx.ring(self, global_position, 24.0, Color(0.5, 0.5, 0.55, 0.9))
 	Fx.noise(self, global_position, DOUSE_NOISE)
 	queue_redraw()
@@ -89,6 +92,7 @@ func kicked(dir: Vector2, _by: Node = null) -> bool:
 	tipped = true
 	tip_dir = dir.normalized()
 	Fx.popup(self, global_position + Vector2(0, -24), "CRASH!", Color(1.0, 0.7, 0.35))
+	Sfx.play(self, "brazier_crash")
 	Fx.noise(self, global_position, DOUSE_NOISE)
 	Fx.shake(self, 4.0)
 	if lit:
@@ -117,10 +121,20 @@ func relight() -> void:
 	lit = true
 	light.enabled = true
 	Fx.popup(self, global_position + Vector2(0, -22), "relit", Color(1.0, 0.75, 0.4))
+	Sfx.play(self, "ignite_small", Vector2.INF, -4.0)
 	queue_redraw()
+
+var _crackle: AudioStreamPlayer2D
+var _crackling := true
 
 func _process(delta: float) -> void:
 	_t += delta
+	if _crackle != null and _crackling != (lit and not tipped):
+		_crackling = lit and not tipped
+		if _crackling:
+			_crackle.play(randf() * 2.0)
+		else:
+			_crackle.stop()
 	if light != null and lit:
 		light.energy = 0.95 + sin(_t * 13.0) * 0.06 + sin(_t * 7.3) * 0.05
 	queue_redraw()

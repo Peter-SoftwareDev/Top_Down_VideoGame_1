@@ -7,6 +7,7 @@ extends Node2D
 ## fire under it. It thins out and drifts away after a few seconds.
 
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 
 var radius := 40.0
 var life := 6.0
@@ -23,6 +24,7 @@ func _ready() -> void:
 	if field != null:
 		field.douse(global_position, radius * 0.8)
 	Fx.popup(self, global_position + Vector2(0, -radius * 0.5), "HSSSS", Color(0.85, 0.9, 0.95))
+	Sfx.play(self, "steam_hiss", Vector2.INF, -3.0)
 
 func _make_puffs() -> void:
 	_puffs.clear()

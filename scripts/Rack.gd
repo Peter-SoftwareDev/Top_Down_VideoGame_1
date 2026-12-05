@@ -11,6 +11,7 @@ extends Node2D
 
 const Arsenal = preload("res://scripts/Arsenal.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 const GearPickup = preload("res://scripts/GearPickup.gd")
 
 const REACH := 26.0
@@ -108,6 +109,7 @@ func buy(player: Node) -> bool:
 	if m == null or blocked_reason(player) != "":
 		if m != null and blocked_reason(player) != "":
 			Fx.popup(player, player.global_position + Vector2(0, -44), blocked_reason(player), Color(0.85, 0.7, 0.6))
+			Sfx.ui(self, "ui")
 		return false
 	m.purse -= price
 	match kind:
@@ -131,6 +133,7 @@ func buy(player: Node) -> bool:
 			player.health = mini(player.health + HEAL_AMOUNT, player.max_health)
 			player.health_changed.emit(player.health, player.max_health)
 	Fx.popup(player, player.global_position + Vector2(0, -50), "-%d  %s" % [price, title()], Color(1.0, 0.85, 0.4))
+	Sfx.ui(self, "coins")
 	Fx.ring(self, global_position, 26.0, Color(1.0, 0.85, 0.4, 0.8))
 	queue_redraw()
 	return true

@@ -5,6 +5,7 @@ extends CharacterBody2D
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 const CharacterSprite = preload("res://scripts/CharacterSprite.gd")
 
 ## Sprite settings copied from the guard who died.
@@ -84,6 +85,7 @@ func _sink(cause: String) -> void:
 	remove_from_group("body")
 	Fx.popup(self, global_position + Vector2(0, -20), "HIDDEN" if not discovered else "GONE", Color(0.7, 0.8, 0.9))
 	if cause == "water":
+		Sfx.play(self, "splash_small")
 		Fx.ring(self, global_position, 30.0, Color(0.6, 0.8, 1.0, 0.9))
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(self, "scale", Vector2(0.2, 0.2), 0.5)

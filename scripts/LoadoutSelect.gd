@@ -1,6 +1,8 @@
 extends CanvasLayer
 ## Weapon select screen shown before a run. The choice is locked in for the run.
 
+const Sfx = preload("res://scripts/Sfx.gd")
+
 signal chosen(loadout: int)
 
 const OPTIONS := [
@@ -85,5 +87,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			_pick(1)
 
 func _pick(i: int) -> void:
+	Sfx.ui(self, "ui")
 	chosen.emit(i)
 	queue_free()

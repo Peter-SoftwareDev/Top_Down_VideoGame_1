@@ -12,6 +12,7 @@ extends Node2D
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 const SteamCloud = preload("res://scripts/SteamCloud.gd")
 
 const CELL := 32.0
@@ -36,6 +37,8 @@ var _t := 0.0
 static func of(node: Node) -> Node:
 	return node.get_tree().get_first_node_in_group("fire_field")
 
+var _roars: Array = []
+
 func _ready() -> void:
 	add_to_group("fire_field")
 	z_index = 0   # Drawn just after the floor, under the people standing in it.
@@ -47,6 +50,7 @@ func _ready() -> void:
 		l.enabled = false
 		add_child(l)
 		_lights.append(l)
+		_roars.append(Sfx.loop(l, "fire", -8.0, false))
 
 func cell_of(pos: Vector2) -> Vector2i:
 	return Vector2i(floori(pos.x / CELL), floori(pos.y / CELL))
@@ -324,14 +328,22 @@ func _update_lights() -> void:
 	keys.sort_custom(func(a, b): return blocks[a][1] > blocks[b][1])
 	for i in _lights.size():
 		var l := _lights[i]
+		var roar: AudioStreamPlayer2D = _roars[i]
 		if i >= keys.size():
 			l.enabled = false
+			if roar != null and roar.playing:
+				roar.stop()
 			continue
 		var blk: Array = blocks[keys[i]]
 		l.enabled = true
 		l.position = blk[0] / float(blk[1])
 		l.texture_scale = (90.0 + sqrt(float(blk[1])) * 45.0) / 128.0
 		l.energy = 0.9 + sin(_t * 11.0 + i) * 0.1 + sin(_t * 6.7 + i * 2.0) * 0.08
+		if roar != null:
+			# A bigger blaze roars louder.
+			roar.volume_db = -14.0 + minf(10.0 * log(float(blk[1])) / log(10.0), 10.0)
+			if not roar.playing:
+				roar.play(randf() * 3.0)
 
 func _draw() -> void:
 	# Scorched straw: soft black ash.

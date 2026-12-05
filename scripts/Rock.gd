@@ -5,6 +5,7 @@ extends Area2D
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 
 const SPEED := 620.0
 const KNOCK := 520.0
@@ -82,6 +83,7 @@ func _on_body_entered(body: Node) -> void:
 				_land(HIT_NOISE_RADIUS, global_position)
 				return
 		body.apply_knockback(dir * knock, stun)
+		Sfx.play(body, "hit_blunt" if body.is_in_group("enemy") else "crate_hit", Vector2.INF, -2.0)
 		if body.is_in_group("enemy"):
 			Fx.popup(body, body.global_position + Vector2(0, -28), "STUNNED", Color(0.7, 0.75, 1.0))
 			Fx.hitstop(self, 0.06, 0.05)
@@ -91,6 +93,7 @@ func _on_body_entered(body: Node) -> void:
 
 func _land(radius: float, rest_at: Vector2) -> void:
 	done = true
+	Sfx.play(self, "rock_hit", Vector2.INF, -2.0)
 	Fx.noise(self, global_position, radius)
 	if drops:
 		Fx.drop(self, rest_at, "rock")

@@ -2,14 +2,19 @@ extends Node2D
 ## An angry swarm from a smashed jar. Guards caught in it are stung into a frenzy:
 ## for a while they attack whoever is nearest, including each other (friendly fire).
 
+const Sfx = preload("res://scripts/Sfx.gd")
+
 var radius := 85.0
 var confuse := 5.0
 var life := 2.5
 var _t := 0.0
 var _stung: Array = []
 
+var _buzz: AudioStreamPlayer2D
+
 func _ready() -> void:
 	z_index = 40
+	_buzz = Sfx.loop(self, "wasps", -2.0)
 
 func _physics_process(delta: float) -> void:
 	_t += delta
@@ -20,6 +25,8 @@ func _physics_process(delta: float) -> void:
 			_stung.append(e)
 			e.confuse(confuse)
 	queue_redraw()
+	if _buzz != null:
+		_buzz.volume_db = -2.0 + linear_to_db(clampf((life - _t) / 0.8, 0.01, 1.0))
 	if _t >= life:
 		queue_free()
 

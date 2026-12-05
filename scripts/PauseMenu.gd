@@ -2,6 +2,8 @@ extends CanvasLayer
 ## Esc pauses: Resume, Restart room, Quit, and the controls. R restarts the room
 ## at any time, paused or not (this node keeps running while the game is paused).
 
+const Sfx = preload("res://scripts/Sfx.gd")
+
 var main: Node
 var open := false
 var _panel: Control
@@ -57,6 +59,7 @@ func _button(parent: Control, text: String, action: Callable) -> Button:
 	b.text = text
 	b.custom_minimum_size = Vector2(280, 40)
 	b.add_theme_font_size_override("font_size", 17)
+	b.pressed.connect(func(): Sfx.ui(self, "ui"))
 	b.pressed.connect(action)
 	parent.add_child(b)
 	return b
