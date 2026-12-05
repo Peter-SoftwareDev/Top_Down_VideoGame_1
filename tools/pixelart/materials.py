@@ -378,6 +378,27 @@ def slag_channel(h, w, seed=32):
     height = n * 0.5 - crack * 0.2
     return alb, height, emis
 
+# ===== The Arena ========================================================================
+def arena_sand(h, w, seed=50):
+    """The fighting ring's sand: raked in arcs, trampled, scuffed, stained dark in places."""
+    YY, XX = grid(h, w)
+    grain = value_noise(h, w, 2, seed) * 0.35 + fbm(h, w, 60, 3, seed + 1) * 0.65
+    base = mix(col("wood1") * 0.6 + col("stone3") * 0.4, col("wood2") * 0.6 + col("stone5") * 0.4, np.clip((grain - 0.5) * 1.3 + 0.5, 0, 1))
+    # Rake lines in wide concentric arcs, broken up where feet have scuffed them out.
+    cx, cy = w * 0.5, h * 0.5
+    d = np.hypot(XX - cx, YY - cy)
+    rake = (np.sin(d * 0.9 + fbm(h, w, 40, 2, seed + 2) * 6.0) > 0.75)
+    scuff = fbm(h, w, 35, 3, seed + 3) > 0.52
+    alb = np.where((rake & ~scuff)[..., None], base * 0.86, base)
+    # Footprints and drag marks: small dark dents.
+    dents = (value_noise(h, w, 3, seed + 4) > 0.9) & scuff
+    alb = np.where(dents[..., None], base * 0.78, alb)
+    # Old blood soaked in, darker near the middle where most fights end.
+    stain = np.clip((fbm(h, w, 50, 3, seed + 5) - 0.62) * 4.0, 0, 1) * np.clip(1.2 - d / (min(w, h) * 0.6), 0, 1)
+    alb = mix(alb, col("red0") * 0.7 + col("stone1") * 0.3, stain * 0.65)
+    height = 0.3 + grain * 0.15 - rake * 0.05 - dents * 0.08
+    return alb, height, np.zeros((h, w, 3))
+
 # --- Lighting and palette ------------------------------------------------------------
 PAL = np.array([st.rgb(n) for n in st.PALETTE], np.float64) / 255.0
 

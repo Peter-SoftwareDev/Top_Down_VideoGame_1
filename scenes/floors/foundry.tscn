@@ -1,0 +1,596 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/Level.gd" id="1_level"]
+[ext_resource type="Script" path="res://scripts/Floor.gd" id="2_floor"]
+[ext_resource type="Script" path="res://scripts/Wall.gd" id="3_wall"]
+[ext_resource type="Script" path="res://scripts/Hazard.gd" id="4_hazard"]
+[ext_resource type="Script" path="res://scripts/Torch.gd" id="5_torch"]
+[ext_resource type="Script" path="res://scripts/Crate.gd" id="6_crate"]
+[ext_resource type="Script" path="res://scripts/Rack.gd" id="7_rack"]
+[ext_resource type="Script" path="res://scripts/SteamValve.gd" id="8_steamvalve"]
+[ext_resource type="Script" path="res://scripts/RiftCoil.gd" id="9_riftcoil"]
+[ext_resource type="Script" path="res://scripts/Gate.gd" id="10_gate"]
+[ext_resource type="Script" path="res://scripts/Cage.gd" id="11_cage"]
+[ext_resource type="Script" path="res://scripts/RottenPlank.gd" id="12_rottenplank"]
+[ext_resource type="Script" path="res://scripts/SluiceGate.gd" id="13_sluicegate"]
+[ext_resource type="Script" path="res://scripts/QuenchTank.gd" id="14_quenchtank"]
+[ext_resource type="Script" path="res://scripts/OreCart.gd" id="15_orecart"]
+
+[node name="foundry" type="Node2D"]
+script = ExtResource("1_level")
+id = "foundry"
+title = "THE CINDER FOUNDRY"
+subtitle = "Floor 3  -  the Forgemaster's furnaces"
+depth = 3
+start = Vector2(1750, 200)
+spawns = PackedVector2Array(60, 1000, 60, 440, 1100, 60, 2140, 60, 60, 60, 560, 1460, 1660, 1460, 1660, 440, 2140, 1480, 60, 1960, 1100, 1580, 2140, 1960, 540, 440, 2140, 560, 300, 1460)
+boss_spot = Vector2(1100, 1150)
+cells = PackedVector2Array()
+floods = Array[Rect2]([])
+kennels = PackedVector2Array()
+grid = Vector2i(1, 1)
+
+[node name="Floor" type="Node2D" parent="."]
+script = ExtResource("2_floor")
+position = Vector2(1100, 1000)
+size = Vector2(2200, 2000)
+albedo_path = "res://assets/art/rooms/foundry_albedo.png"
+normal_path = "res://assets/art/rooms/foundry_normal.png"
+materials_path = "res://assets/art/rooms/foundry_materials.png"
+
+[node name="Hazards" type="Node2D" parent="."]
+
+[node name="Molten0" type="Node2D" parent="Hazards"]
+script = ExtResource("4_hazard")
+position = Vector2(750, 900)
+kind = 2
+size = Vector2(180, 110)
+style = 1
+
+[node name="Molten1" type="Node2D" parent="Hazards"]
+script = ExtResource("4_hazard")
+position = Vector2(1100, 900)
+kind = 2
+size = Vector2(180, 110)
+style = 1
+
+[node name="Molten2" type="Node2D" parent="Hazards"]
+script = ExtResource("4_hazard")
+position = Vector2(1450, 900)
+kind = 2
+size = Vector2(180, 110)
+style = 1
+
+[node name="Molten3" type="Node2D" parent="Hazards"]
+script = ExtResource("4_hazard")
+position = Vector2(1100, 1925)
+kind = 2
+size = Vector2(200, 90)
+style = 1
+
+[node name="Walls" type="Node2D" parent="."]
+
+[node name="Wall0" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(500, -20)
+size = Vector2(1080, 40)
+
+[node name="Wall1" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1700, -20)
+size = Vector2(1080, 40)
+
+[node name="Wall2" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1100, 2020)
+size = Vector2(2280, 40)
+
+[node name="Wall3" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(-20, 470)
+size = Vector2(40, 940)
+
+[node name="Wall4" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(-20, 1530)
+size = Vector2(40, 940)
+
+[node name="Wall5" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(2220, 1000)
+size = Vector2(40, 2000)
+
+[node name="Wall6" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(80, 380)
+size = Vector2(160, 40)
+
+[node name="Wall7" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(660, 380)
+size = Vector2(760, 40)
+
+[node name="Wall8" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1520, 380)
+size = Vector2(720, 40)
+
+[node name="Wall9" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(2100, 380)
+size = Vector2(200, 40)
+
+[node name="Wall10" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(80, 1520)
+size = Vector2(160, 40)
+
+[node name="Wall11" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(670, 1520)
+size = Vector2(740, 40)
+
+[node name="Wall12" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1530, 1520)
+size = Vector2(740, 40)
+
+[node name="Wall13" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(2110, 1520)
+size = Vector2(180, 40)
+
+[node name="Wall14" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(480, 500)
+size = Vector2(40, 200)
+
+[node name="Wall15" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(480, 820)
+size = Vector2(40, 240)
+
+[node name="Wall16" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(480, 1280)
+size = Vector2(40, 440)
+
+[node name="Wall17" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1720, 480)
+size = Vector2(40, 160)
+
+[node name="Wall18" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1720, 960)
+size = Vector2(40, 560)
+
+[node name="Wall19" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1720, 1430)
+size = Vector2(40, 140)
+
+[node name="Wall20" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1100, 520)
+size = Vector2(280, 120)
+
+[node name="Wall21" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(895, 1292)
+size = Vector2(90, 24)
+low = true
+
+[node name="Wall22" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1305, 1292)
+size = Vector2(90, 24)
+low = true
+
+[node name="Wall23" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(75, 630)
+size = Vector2(70, 260)
+low = true
+
+[node name="Wall24" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(75, 1320)
+size = Vector2(70, 240)
+low = true
+
+[node name="Wall25" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(395, 1380)
+size = Vector2(90, 160)
+
+[node name="Wall26" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1970, 492)
+size = Vector2(340, 24)
+style = "pipe"
+
+[node name="Wall27" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1872, 632)
+size = Vector2(24, 256)
+style = "pipe"
+
+[node name="Wall28" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(2080, 632)
+size = Vector2(240, 24)
+style = "pipe"
+
+[node name="Wall29" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1860, 852)
+size = Vector2(200, 24)
+style = "pipe"
+
+[node name="Wall30" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(2052, 850)
+size = Vector2(24, 300)
+style = "pipe"
+
+[node name="Wall31" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1920, 1012)
+size = Vector2(240, 24)
+style = "pipe"
+
+[node name="Wall32" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1872, 1112)
+size = Vector2(24, 176)
+style = "pipe"
+
+[node name="Wall33" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(2080, 1152)
+size = Vector2(240, 24)
+style = "pipe"
+
+[node name="Wall34" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1880, 1412)
+size = Vector2(240, 24)
+style = "pipe"
+
+[node name="Wall35" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(2072, 1340)
+size = Vector2(24, 200)
+style = "pipe"
+
+[node name="Wall36" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(300, 1930)
+size = Vector2(200, 60)
+low = true
+
+[node name="Wall37" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(700, 1930)
+size = Vector2(200, 60)
+low = true
+
+[node name="Wall38" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1500, 1930)
+size = Vector2(200, 60)
+low = true
+
+[node name="Wall39" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1900, 1930)
+size = Vector2(200, 60)
+low = true
+
+[node name="Wall40" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(400, 180)
+size = Vector2(180, 32)
+low = true
+style = "table"
+
+[node name="Wall41" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(800, 180)
+size = Vector2(180, 32)
+low = true
+style = "table"
+
+[node name="Wall42" type="StaticBody2D" parent="Walls"]
+script = ExtResource("3_wall")
+position = Vector2(1400, 180)
+size = Vector2(180, 32)
+low = true
+style = "table"
+
+[node name="Torches" type="Node2D" parent="."]
+
+[node name="Brazier0" type="Node2D" parent="Torches"]
+script = ExtResource("5_torch")
+position = Vector2(900, 520)
+brazier = true
+light_radius = 260
+
+[node name="Brazier1" type="Node2D" parent="Torches"]
+script = ExtResource("5_torch")
+position = Vector2(1300, 520)
+brazier = true
+light_radius = 260
+
+[node name="Torch2" type="Node2D" parent="Torches"]
+script = ExtResource("5_torch")
+position = Vector2(700, 414)
+
+[node name="Torch3" type="Node2D" parent="Torches"]
+script = ExtResource("5_torch")
+position = Vector2(1500, 414)
+
+[node name="Torch4" type="Node2D" parent="Torches"]
+script = ExtResource("5_torch")
+position = Vector2(14, 600)
+
+[node name="Torch5" type="Node2D" parent="Torches"]
+script = ExtResource("5_torch")
+position = Vector2(14, 1400)
+
+[node name="Torch6" type="Node2D" parent="Torches"]
+script = ExtResource("5_torch")
+position = Vector2(2186, 560)
+
+[node name="Torch7" type="Node2D" parent="Torches"]
+script = ExtResource("5_torch")
+position = Vector2(2186, 1300)
+
+[node name="Torch8" type="Node2D" parent="Torches"]
+script = ExtResource("5_torch")
+position = Vector2(400, 1554)
+
+[node name="Torch9" type="Node2D" parent="Torches"]
+script = ExtResource("5_torch")
+position = Vector2(1800, 1554)
+
+[node name="Brazier10" type="Node2D" parent="Torches"]
+script = ExtResource("5_torch")
+position = Vector2(1100, 1620)
+brazier = true
+light_radius = 220
+
+[node name="Torch11" type="Node2D" parent="Torches"]
+script = ExtResource("5_torch")
+position = Vector2(300, 14)
+
+[node name="Torch12" type="Node2D" parent="Torches"]
+script = ExtResource("5_torch")
+position = Vector2(1900, 14)
+
+[node name="Props" type="Node2D" parent="."]
+
+[node name="Valve0" type="Node2D" parent="Props"]
+script = ExtResource("8_steamvalve")
+position = Vector2(1100, 592)
+vent = Vector2(0, 1)
+
+[node name="Tank1" type="Node2D" parent="Props"]
+script = ExtResource("14_quenchtank")
+position = Vector2(660, 640)
+
+[node name="Tank2" type="Node2D" parent="Props"]
+script = ExtResource("14_quenchtank")
+position = Vector2(1540, 640)
+
+[node name="Tank3" type="Node2D" parent="Props"]
+script = ExtResource("14_quenchtank")
+position = Vector2(1100, 1330)
+
+[node name="Tank4" type="Node2D" parent="Props"]
+script = ExtResource("14_quenchtank")
+position = Vector2(620, 1380)
+
+[node name="Coil5" type="Node2D" parent="Props"]
+script = ExtResource("9_riftcoil")
+position = Vector2(1100, 700)
+
+[node name="Coil6" type="Node2D" parent="Props"]
+script = ExtResource("9_riftcoil")
+position = Vector2(750, 1060)
+
+[node name="Cart7" type="Node2D" parent="Props"]
+script = ExtResource("15_orecart")
+position = Vector2(230, 700)
+rail_from = Vector2(230, 440)
+rail_to = Vector2(230, 1460)
+
+[node name="Valve8" type="Node2D" parent="Props"]
+script = ExtResource("8_steamvalve")
+position = Vector2(1950, 516)
+vent = Vector2(0, 1)
+
+[node name="Valve9" type="Node2D" parent="Props"]
+script = ExtResource("8_steamvalve")
+position = Vector2(2120, 656)
+vent = Vector2(0, 1)
+
+[node name="Valve10" type="Node2D" parent="Props"]
+script = ExtResource("8_steamvalve")
+position = Vector2(1860, 876)
+vent = Vector2(0, 1)
+
+[node name="Valve11" type="Node2D" parent="Props"]
+script = ExtResource("8_steamvalve")
+position = Vector2(2028, 880)
+vent = Vector2(-1, 0)
+
+[node name="Valve12" type="Node2D" parent="Props"]
+script = ExtResource("8_steamvalve")
+position = Vector2(1920, 1036)
+vent = Vector2(0, 1)
+
+[node name="Valve13" type="Node2D" parent="Props"]
+script = ExtResource("8_steamvalve")
+position = Vector2(1896, 1100)
+vent = Vector2(1, 0)
+
+[node name="Valve14" type="Node2D" parent="Props"]
+script = ExtResource("8_steamvalve")
+position = Vector2(2120, 1176)
+vent = Vector2(0, 1)
+
+[node name="Valve15" type="Node2D" parent="Props"]
+script = ExtResource("8_steamvalve")
+position = Vector2(1880, 1388)
+vent = Vector2(0, -1)
+
+[node name="Valve16" type="Node2D" parent="Props"]
+script = ExtResource("8_steamvalve")
+position = Vector2(2048, 1320)
+vent = Vector2(-1, 0)
+
+[node name="Cart17" type="Node2D" parent="Props"]
+script = ExtResource("15_orecart")
+position = Vector2(520, 1780)
+rail_from = Vector2(100, 1780)
+rail_to = Vector2(2100, 1780)
+
+[node name="Cart18" type="Node2D" parent="Props"]
+script = ExtResource("15_orecart")
+position = Vector2(1700, 1780)
+rail_from = Vector2(100, 1780)
+rail_to = Vector2(2100, 1780)
+
+[node name="Crate19" type="CharacterBody2D" parent="Props"]
+script = ExtResource("6_crate")
+position = Vector2(600, 300)
+
+[node name="Crate20" type="CharacterBody2D" parent="Props"]
+script = ExtResource("6_crate")
+position = Vector2(1300, 300)
+
+[node name="Rack21" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(120, 120)
+kind = "weapon"
+item = "skillet"
+
+[node name="Rack22" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(1000, 300)
+kind = "weapon"
+item = "sling"
+
+[node name="Rack23" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(560, 460)
+kind = "weapon"
+item = "sword"
+
+[node name="Rack24" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(1100, 1010)
+kind = "weapon"
+item = "flail"
+
+[node name="Rack25" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(2120, 450)
+kind = "weapon"
+item = "pike"
+
+[node name="Rack26" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(380, 1000)
+kind = "weapon"
+item = "crossbow"
+
+[node name="Rack27" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(2140, 1460)
+kind = "weapon"
+item = "maul"
+
+[node name="Rack28" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(1100, 1700)
+kind = "weapon"
+item = "bow"
+
+[node name="Rack29" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(1640, 1450)
+kind = "item"
+item = "riftshard"
+
+[node name="Rack30" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(300, 1600)
+kind = "item"
+item = "grease"
+
+[node name="Rack31" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(1240, 640)
+kind = "item"
+item = "firepot"
+
+[node name="Rack32" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(1950, 300)
+kind = "item"
+item = "wasps"
+
+[node name="Rack33" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(760, 460)
+kind = "ammo"
+
+[node name="Rack34" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(60, 1460)
+kind = "heal"
+
+[node name="Rack35" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(2140, 1960)
+kind = "heal"
+
+[node name="Rack36" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(1100, 780)
+kind = "armour"
+slot = "hands"
+tier = 3
+
+[node name="Rack37" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(1880, 760)
+kind = "armour"
+slot = "feet"
+tier = 3
+
+[node name="Rack38" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
+position = Vector2(300, 1960)
+kind = "armour"
+slot = "torso"
+tier = 3
+
+[node name="Gates" type="Node2D" parent="."]
+
+[node name="GateN" type="StaticBody2D" parent="Gates"]
+script = ExtResource("10_gate")
+position = Vector2(1100, -20)
+size = Vector2(120, 40)
+
+[node name="GateW" type="StaticBody2D" parent="Gates"]
+script = ExtResource("10_gate")
+position = Vector2(-20, 1000)
+size = Vector2(40, 120)
+
+[node name="Cage" type="Node2D" parent="."]
+script = ExtResource("11_cage")
+position = Vector2(1750, 200)

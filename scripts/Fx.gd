@@ -58,6 +58,17 @@ static func in_steam(node: Node, pos: Vector2) -> bool:
 			return true
 	return false
 
+## The floor under a world position. Usually there's one floor; once the run is won all four
+## floors are loaded side by side, so ask by position.
+static func floor_at(node: Node, pos: Vector2) -> Node:
+	var first: Node = null
+	for f in node.get_tree().get_nodes_in_group("floor"):
+		if f.contains(pos):
+			return f
+		if first == null:
+			first = f
+	return first
+
 ## What hazard is at a point: "pit", "water", or "" for solid floor.
 static func hazard_at(node: Node, pos: Vector2) -> String:
 	var q := PhysicsPointQueryParameters2D.new()

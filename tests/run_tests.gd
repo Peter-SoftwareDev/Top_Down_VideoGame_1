@@ -8,6 +8,7 @@ const MainScript = preload("res://scripts/Main.gd")
 const EnemyScript = preload("res://scripts/Enemy.gd")
 const SaveData = preload("res://scripts/SaveData.gd")
 const PlayerScript = preload("res://scripts/Player.gd")
+const Fx = preload("res://scripts/Fx.gd")
 var fails := 0
 var scene: Node
 var deaths := {}
@@ -16,6 +17,8 @@ func _initialize() -> void:
 	# Never touch the real save: best scores and tips go to a scratch file for the tests.
 	SaveData.use_file("user://test_save.cfg")
 	SaveData.wipe()
+	# Most checks use the old single test room (positions in Main.tscn); the floors have their own.
+	MainScript.use_test_room = true
 	_run.call_deferred()
 
 func _fresh() -> void:
@@ -658,7 +661,7 @@ func _run() -> void:
 	# 35. Footstep sounds exist for every material and play while walking.
 	await _fresh()
 	p = scene.get_node("Player")
-	_check("step sounds loaded for all materials", p._step_sounds.size() == 5, p._step_sounds.keys())
+	_check("step sounds loaded for all materials", p._step_sounds.size() == PlayerScript.STEP_NOISE.size() and p._step_sounds.has("wood") and p._step_sounds.has("sand"), p._step_sounds.keys())
 	p.global_position = Vector2(1600, 315)
 	Input.action_press("move_right")
 	var played := false
@@ -1210,6 +1213,7 @@ func _run() -> void:
 	await _sounds()
 	await _quickwins()
 	await _bosses()
+	await _floors()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -2225,3 +2229,239 @@ func _bosses() -> void:
 				mute.append(v + "_" + k)
 	_check("every boss has a voice", mute.is_empty(), mute)
 	MainScript.mode_override = "sandbox"
+
+# --- The floors -----------------------------------------------------------------------------
+
+func _floor_scene() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)   # The nav grid builds itself a couple of frames in.
+
+## Sends `e` sliding off along `dir` as if kicked hard.
+func _shove(e: Node, dir: Vector2, speed: float = 700.0) -> void:
+	e.apply_knockback(dir * speed, 1.0, true)
+
+func _floors() -> void:
+	# F1. A run starts on floor 1 standing in the cage, and the test room's map is gone.
+	await _floor_scene()
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	var lv = scene.level
+	_check("a run starts on floor 1, the Penance Cells, standing in its cage",
+		lv != null and lv.id == "prison" and scene.floor_index == 0 and lv.cage().has_player(p),
+		[lv.id if lv != null else null, p.global_position])
+	_check("only the floor's own map is loaded", scene.get_node_or_null("Walls") == null and get_nodes_in_group("floor").size() == 1
+		and get_nodes_in_group("level").size() == 1 and get_nodes_in_group("rack").size() >= 15, get_nodes_in_group("rack").size())
+	var map := []
+	for n in [1, 5, 6, 10, 11, 15, 16, 20, 25]:
+		map.append(MainScript.floor_for_wave(n))
+	_check("five waves a floor, the boss last on each", map == [0, 0, 1, 1, 2, 2, 3, 3, 3], map)
+	_check("the floor's material map is read (timber in the barracks)", Fx.floor_at(scene, Vector2(1300, 1250)).material_at(Vector2(1300, 1250)) == "wood")
+
+	# F2. The Gaolwarden holds the Judgement Hall; his cells are the floor's cells, and their doors open.
+	scene.debug_start_wave(5)
+	await _step(2)
+	var w = get_first_node_in_group("boss")
+	_check("the Gaolwarden comes in on this floor's ground", w != null and w.arena_spot.distance_to(lv.world(lv.boss_spot)) < 1.0,
+		[w.arena_spot if w != null else null])
+	var doors := get_nodes_in_group("cell_door")
+	w.global_position = Vector2(400, 400)
+	w._open_cells(3)
+	await _step(4)
+	var near := 0
+	for pr in get_nodes_in_group("prisoner"):
+		for c in lv.cells:
+			if pr.global_position.distance_to(lv.world(c)) < 140.0:
+				near += 1
+				break
+	_check("his cells are the cell rows: the bars swing open and prisoners pour out", doors.size() >= 10 and doors.all(func(d): return d.door_open) and near == 3,
+		[doors.size(), near])
+
+	# F3. A floor's boss down: no free heal, and after the shop the cage comes down for you.
+	p.god = false
+	p.invuln = 1e6
+	p.health = 2
+	p.health_changed.emit(p.health, p.max_health)
+	for e in get_nodes_in_group("enemy"):
+		if e != w and not e.is_in_group("minion"):
+			e.take_damage(99, "blade", false)
+	await _step(5)
+	w._die("blade")
+	for i in 3000:
+		await physics_frame
+		if scene.drafting:
+			break
+	await _free_enemies()
+	_check("a floor's boss down: your wounds stay, and the cage is due", scene.cage_due and p.health == 2, [scene.cage_due, p.health])
+	for c in scene.get_children():
+		if c.has_signal("bought"):
+			c.finish()
+	await _step(3)
+	var cage = lv.cage()
+	_check("leaving the shop calls the cage down, and no wave starts", (cage.mode == cage.Mode.LOWERING or cage.waiting()) and scene.wave_alive == 0, cage.mode)
+	await _step(200)
+	scene.wave_break = 0.0
+	await _step(20)
+	_check("the next wave waits for you to ride the cage", scene.wave == 5 and scene.wave_alive == 0 and cage.waiting(), [scene.wave, cage.mode])
+
+	# F4. Step in, press F: down you go. Everything comes with you.
+	p.give_weapon("maul")
+	var weapons_before: Array = p.hotbar.duplicate() if "hotbar" in p else []
+	p.global_position = lv.world(lv.start)
+	await _step(2)
+	Input.action_press("interact")
+	await _step(2)
+	Input.action_release("interact")
+	_check("in the cage, F starts the ride down", scene.descending and paused, [scene.descending, paused])
+	var t0 := Time.get_ticks_msec()
+	while scene.descending and Time.get_ticks_msec() - t0 < 15000:   # The ride takes a few real seconds.
+		await process_frame
+	scene.wave_break = 1e9
+	await _step(4)
+	lv = scene.level
+	_check("you arrive on floor 2, the Weeping Cistern, in its cage", lv.id == "cistern" and scene.floor_index == 1 and lv.cage().has_player(p) and not paused,
+		[lv.id, p.global_position, paused])
+	_check("your wounds and your weapons come down with you", p.health == 2 and p.owns("maul") and (weapons_before.is_empty() or p.hotbar == weapons_before),
+		[p.health, p.owns("maul")])
+	_check("the floor above is gone", get_nodes_in_group("level").size() == 1 and get_nodes_in_group("floor").size() == 1 and get_nodes_in_group("cell_door").is_empty())
+	scene.wave_break = 1e9
+
+	# F5. Rotten planks give way under a heavy body; boards are relaid between waves.
+	var plank = get_nodes_in_group("plank")[0]
+	var gaoler: Node = load("res://scenes/Gaoler.tscn").instantiate()
+	gaoler.position = plank.global_position
+	scene.get_node("Enemies").add_child(gaoler)
+	var gd := []
+	gaoler.died.connect(func(_e, cause): gd.append(cause))
+	gaoler.set_physics_process(false)
+	await _step(80)
+	_check("a rotten catwalk gives way under a Gaoler, and he drowns", plank.broken and gd == ["water"], [plank.broken, gd])
+	plank.rearm()
+	await _step(4)
+	var g2 = _guard(plank.global_position + Vector2(0, -100))
+	g2.set_physics_process(false)
+	await _step(60)
+	_check("new boards between waves, and a light guard can stand on them", not plank.broken and not g2.is_dying(), plank.broken)
+	await _free_enemies()
+
+	# F6. Kick a sluice: the surge sweeps whoever's in its channel into the reservoir.
+	var sluice = get_nodes_in_group("sluice")[0]
+	var ch: Rect2 = sluice.world_channel()
+	var g3 = _guard(ch.position + Vector2(ch.size.x * 0.5, 90.0))   # just below the gate
+	await _step(2)
+	sluice.kicked(Vector2.DOWN)
+	var flooded: bool = Fx.floor_at(scene, ch.get_center()).material_at(ch.get_center()) == "water"
+	for i in 240:
+		await physics_frame
+		if g3.is_dying():
+			break
+	_check("a sluice floods its channel and washes a guard into the water", flooded and deaths.get(g3.name) == "water", [flooded, deaths.get(g3.name)])
+	_check("an opened sluice is spent until the next wave", not sluice.kicked(Vector2.DOWN))
+	await _free_enemies()
+
+	# F7. Floor 3: knock a guard into a casting mould and he burns; carts run people down; tanks quench.
+	scene._load_floor(2)
+	await _step(6)
+	lv = scene.level
+	_check("the debug loader puts you on the Cinder Foundry", lv.id == "foundry")
+	var mould: Node = null
+	for h in get_nodes_in_group("hazard"):
+		if h.kill_cause() == "fire":
+			mould = h
+			break
+	var g4 = _guard(mould.global_position + Vector2(0, -mould.size.y * 0.5 - 30.0))
+	await _step(2)
+	_shove(g4, Vector2.DOWN, 500.0)
+	for i in 120:
+		await physics_frame
+		if g4.is_dying():
+			break
+	_check("a guard knocked into molten iron dies by fire", deaths.get(g4.name) == "fire", deaths.get(g4.name))
+
+	var cart = get_nodes_in_group("ore_cart")[1]
+	var ends: Array = cart.rail_world()
+	var dir: Vector2 = (ends[1] - ends[0]).normalized()
+	var g5 = _guard(cart.global_position - dir * 160.0)
+	g5.set_physics_process(false)
+	await _step(2)
+	cart.kicked(-dir)
+	for i in 120:
+		await physics_frame
+		if g5.is_dying() or g5.health < g5.max_health:
+			break
+	_check("a kicked ore cart runs a guard down", g5.health < g5.max_health or deaths.get(g5.name) == "crush", [g5.health, deaths.get(g5.name)])
+	await _step(200)
+	_check("a cart only rolls along its rail", absf((cart.global_position - ends[0]).cross(dir)) < 1.0)
+	await _free_enemies()
+
+	var tank = get_nodes_in_group("quench_tank")[0]
+	var fm = _boss("res://scripts/Forgemaster.gd", tank.global_position + Vector2(0, 120))
+	fm.set_physics_process(false)
+	await _step(2)
+	tank.kicked(Vector2.DOWN)
+	var wet: bool = Fx.floor_at(scene, fm.global_position).material_at(fm.global_position) == "water"
+	fm.set_physics_process(true)
+	await _step(10)
+	_check("a tipped quench tank floods the floor in front of it, and the Forgemaster turns brittle", wet and fm.brittle > 0.0, [wet, fm.brittle])
+	tank.rearm()
+	await _step(2)
+	_check("the tank is righted and the floor drained between waves", tank.charged and Fx.floor_at(scene, fm.global_position).material_at(fm.global_position) != "water")
+	await _free_enemies()
+
+	# F8. Floor 4: the Pit Master's hounds come out of the kennels.
+	scene._load_floor(3)
+	await _step(6)
+	lv = scene.level
+	var pmb = _boss("res://scripts/PitMaster.gd", lv.world(lv.boss_spot))
+	pmb.set_physics_process(false)
+	pmb._release_hounds(2)
+	await _step(3)
+	var from_kennel := 0
+	for h in get_nodes_in_group("minion"):
+		for k in lv.kennels:
+			if h.global_position.distance_to(lv.world(k)) < 100.0:
+				from_kennel += 1
+	_check("the Pit Master's hounds come out of the kennels, and the kennel bars open", from_kennel == 2 and get_nodes_in_group("kennel_door").all(func(d): return d.door_open), from_kennel)
+	await _free_enemies()
+
+	# F9. Victory joins every floor: gates open, the fights go on.
+	scene.wave = 20
+	scene.won = true
+	scene._connect_world()
+	await _step(4)
+	var levels := get_nodes_in_group("level")
+	var ids := []
+	for l in levels:
+		ids.append(l.id)
+	ids.sort()
+	await _step(200)
+	var gates := get_nodes_in_group("gate")
+	_check("after the Pit Master, all four floors are loaded side by side", ids == ["arena", "cistern", "foundry", "prison"] and scene.free_play and not scene.won, ids)
+	_check("every gate between them is open", gates.size() == 8 and gates.all(func(g): return g.is_open), gates.size())
+	var prison_lv: Node = levels.filter(func(l): return l.id == "prison")[0]
+	var arena_lv: Node = levels.filter(func(l): return l.id == "arena")[0]
+	_check("the floors sit where their gates meet (the Prison above the Arena)", prison_lv.position == arena_lv.position + Vector2(0, -2040), prison_lv.position)
+	var path: PackedVector2Array = scene.nav.find_path(arena_lv.world(Vector2(1100, 1000)), prison_lv.world(Vector2(1100, 600)))
+	_check("you can walk from the Arena up into the Prison", path.size() > 10 and path[path.size() - 1].distance_to(prison_lv.world(Vector2(1100, 600))) < 40.0, path.size())
+	_check("each floor's material is read by position", Fx.floor_at(scene, prison_lv.world(Vector2(1300, 1250))).material_at(prison_lv.world(Vector2(1300, 1250))) == "wood"
+		and Fx.floor_at(scene, arena_lv.world(Vector2(1100, 1000))).material_at(arena_lv.world(Vector2(1100, 1000))) == "sand")
+	scene.wave_break = 0.0
+	await _step(3)
+	_check("the waves keep coming after the victory", scene.wave == 21 and scene.wave_alive > 0, [scene.wave, scene.wave_alive])
+	await _free_enemies()
+
+	# F10. No restart key: restarting is a debug button in the Esc menu.
+	var pmenu: Node = null
+	for n in scene.get_children():
+		if n.has_method("resume") and n.has_method("restart"):
+			pmenu = n
+	var r := InputEventAction.new(); r.action = "restart"; r.pressed = true
+	var before_scene := current_scene
+	pmenu._unhandled_input(r)
+	await _step(2)
+	_check("R no longer restarts the run", current_scene == before_scene and is_instance_valid(scene) and not pmenu.open)
+	scene.queue_free()
+	scene = null
+	await process_frame

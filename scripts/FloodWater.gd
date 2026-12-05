@@ -3,32 +3,47 @@ extends Node2D
 ## flooded area, rising in as it arrives and draining away when she dies. The floor's
 ## material map is what the game reads (see Floor.flood); this is only the look.
 
-var floor_node: Node
-var _rise := {}    # Rect2 -> 0..1 (how far it has come in)
-var _drain := -1.0 # 1 -> 0 while draining, -1 when not
+var floor_node: Node   # Kept for old callers; every floor's floods are drawn.
+var _rise := {}    # Rect2 -> 0..1 (how far it has come in; falls back to 0 as it drains)
 var _t := 0.0
+
+## The one flood-water layer, made on first use, just above the floors.
+static func ensure(tree: SceneTree) -> Node2D:
+	var w: Node2D = tree.get_first_node_in_group("flood_water")
+	if w == null:
+		w = load("res://scripts/FloodWater.gd").new()
+		w.add_to_group("flood_water")
+		var scene := tree.current_scene
+		scene.add_child(w)
+		var fire := tree.get_first_node_in_group("fire_field")
+		if fire != null and fire.get_parent() == scene:
+			scene.move_child(w, fire.get_index())
+	return w
 
 func _ready() -> void:
 	z_index = 0
 
 func _process(delta: float) -> void:
 	_t += delta
-	if floor_node == null:
-		return
-	for r in floor_node.flood_rects:
+	var now := {}
+	for f in get_tree().get_nodes_in_group("floor"):
+		for r in f.flood_rects:
+			now[r] = true
+	for r in now:
 		_rise[r] = minf(_rise.get(r, 0.0) + delta / 1.6, 1.0)
-	if _drain >= 0.0:
-		_drain -= delta / 1.5
-		if _drain <= 0.0:
-			_rise.clear()
-			_drain = -1.0
+	for r in _rise.keys():
+		if not now.has(r):
+			_rise[r] -= delta / 1.5
+			if _rise[r] <= 0.0:
+				_rise.erase(r)
 	queue_redraw()
 
+## Old API: the floor's drain() already empties flood_rects, and the water fades by itself.
 func drain() -> void:
-	_drain = 1.0
+	pass
 
 func _draw() -> void:
-	var fade := _drain if _drain >= 0.0 else 1.0
+	var fade := 1.0
 	for r: Rect2 in _rise:
 		var k: float = _rise[r] * fade
 		if k <= 0.0:

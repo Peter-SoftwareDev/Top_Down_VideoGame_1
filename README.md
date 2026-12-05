@@ -1,6 +1,12 @@
 # Top Down Dungeon
 
-> **Branch `combat-prototype`: "Pit Fights in the Drop".** An experiment that turns the sandbox into a physics brawler. Waves of hunters pour into the main hall and always know where you are.
+> **Branch `combat-prototype`: "Pit Fights in the Drop".** An experiment that turns the sandbox into a physics brawler. Waves of hunters pour in and always know where you are.
+> - **Four floors, one run.** Five waves on each floor, a boss at the end of each, then the **chain cage** comes down: step in, press **F**, and ride it down to the next floor (the shaft rushing past, the floor's name coming up). Your wounds, weapons, levels, upgrades and gear all come down with you; a boss kill no longer heals you, so buy bandages.
+>   1. **The Penance Cells** (waves 1-5, the Gaolwarden): two rows of barred cells in the west block and a column of dark, straw-strewn cells in the east; the **Judgement Hall** with a bronze sentencing seal set in the floor (it's metal: a Rift coil is bolted to its heart) and a crumbling hole in the floor behind the judges' bench; an **oubliette gallery** of open shafts and iron grates; the timber-floored **barracks** (wood is noisy underfoot, and it burns); and a long collapsed **Drop gallery**. The Gaolwarden's cell doors are real: when he opens the cells, the bars swing open and the prisoners come out of them.
+>   2. **The Weeping Cistern** (waves 6-10, the Sluice Mother): a great **reservoir** in the middle, crossed by two **rotten catwalks** that meet at a stone pier (a Rift shard waits on it). The boards **give way under anything heavy** (Gaolers, shield guards, bosses), under a body slammed onto them, or when they burn: then it's deep water. New boards go down between waves. Three **sluice gates** hold back the water: **kick one** and a surge races down its channel, **sweeping everyone in it into the reservoir**; the channel stays flooded a while (lightning runs through it). Also a pump room of iron plates with steam valves, and filter beds of standing water.
+>   3. **The Cinder Foundry** (waves 11-15, the Forgemaster): the great furnace and three **casting moulds of molten iron** (anyone knocked in burns to death; you'll be badly burnt and set alight). **Quench tanks**: kick one over and it floods the floor the way you kicked it, shoving people, putting out fire with a blast of steam, and making the Forgemaster **brittle** if he's standing in it. **Ore carts on rails**: kick one and it rumbles down its rail and **runs down** anyone on it, then clangs into the buffer. A **maze of steam pipes** with nine valves to ambush from, and an ore yard with a slag mould.
+>   4. **The Arena** (waves 16-20, the Pit Master): a ring of raked sand with **the Drop all round it** and four bridges across, inside the packed **stands** (the crowd bobs and cheers). Racks round the ring corridor, narrow passages behind the stands, and two **kennels**: the Pit Master's hounds come bounding out through their bars.
+> - **Beat the Pit Master and the floors join up.** The gates sealed in each floor's walls winch open and all four floors are loaded side by side (the Prison above the Arena, the Cistern beside the Prison, the Foundry beside the Arena), so you can walk from one to the next. The fights don't stop: the waves keep coming wherever you are, for as long as you last (your best score still counts).
 > - **You start weak:** a rusty two-hit blade, one kick charge, 4 health. Points are money, spent in two places:
 >   - **The Pit Master's racks** in the hall: weapons, armour, wasps, grease, fire pots, Rift shards, bolts and bandages. Stand at one and press **F**. They're open even mid-wave, and the good stuff is in risky spots: the pike on the chasm's rim, the maul beside the cistern, the bow out on the bridge.
 >   - **Upgrade trees** between waves: **Boot** (kick), **Hide** (survival) and **Crowd** (points). Each is a chain of small steps with either/or forks, so your build commits.
@@ -53,13 +59,14 @@
 >   - **Kick:** a four-frame kick with a dust puff.
 > - **No loot hunting:** the stealth room's scattered gear, ammo and crate contents are cleared in the wave game. Instead, **one hunter per wave drops a piece of gear** when he dies (better gear in later waves; it's lost if he falls into the Drop).
 > - **Gear needs a button:** stand on it and press **F**. A prompt shows what it changes ("armour +2, replaces leather jerkin"). Walking over gear does nothing, and what you take off is set down beside you, not under your feet.
-> - **Esc pauses** (resume, restart, quit, controls). **R restarts the room** any time, even while paused.
+> - **Esc pauses** (resume, quit, controls). **Restarting is a debug button in that menu** ("Restart run"): there's no restart key, so a long run can't be thrown away by accident. When you fall, open the menu to start again.
 > - **Score (and money):** pit and water kills ×3, crushes, fire, shocks and **friendly fire** ×2, and quick kills chain. Some hunters drop food.
 > - **Best score is saved** (with the wave you reached) in `user://pitfights.cfg`, shown in the wave box and when you fall ("NEW BEST!").
-> - **Gamepad:** left stick moves, right stick aims (with a little aim assist onto a guard nearly in line; with the stick at rest you face where you walk), RT attacks (hold to draw a bow), LT kicks, A dodges, X buys and picks up, B crouches, LB/RB switch weapons, Start pauses, Back restarts. Menus work with the D-pad and A. The on-screen prompts switch to pad buttons when you pick it up.
+> - **Gamepad:** left stick moves, right stick aims (with a little aim assist onto a guard nearly in line; with the stick at rest you face where you walk), RT attacks (hold to draw a bow), LT kicks, A dodges, X buys and picks up, B crouches, LB/RB switch weapons, Start pauses. Menus work with the D-pad and A. The on-screen prompts switch to pad buttons when you pick it up.
 > - **First-wave tips:** waves 1-3 each show a tip (kicking into the Drop, the racks and the braziers, parry and perfect dodge) until you've once reached wave 4.
 > - **Debug panel (F1):** start any wave (5, 10, 15 and 20 are the bosses), spawn any enemy or boss beside you, give yourself any weapon or item, add points, heal, god mode, reset the save.
-> - The original stealth sandbox is still here: set `mode` to `sandbox` on the Main node.
+> - **The floors are laid out in `tools/levels/floors.py`** (walls, pits, water, molten moulds, torches, racks, machinery, spawn points, the boss's ground, and which floor material goes where). `python3 tools/levels/floors.py` writes the scenes into `scenes/floors/`, and `python3 tools/pixelart/bake_floor.py` paints their floor art. You can open the scenes in Godot, but running the script again overwrites them.
+> - The original stealth sandbox is still here: set `mode` to `sandbox` on the Main node. The old single test room is still in `Main.tscn`; the automated checks use it.
 >
 > Run the automated checks: `godot --headless --path . -s tests/run_tests.gd`
 
@@ -74,7 +81,7 @@ A gray-box test area for physics combat, before building real floors, keys and p
 - **The Dark Hall** (south-east): unlit, with barricades and crates for stealth, an unlit brazier, guards and a hound.
 - **The Channel** (south): a long deep-water channel with a second Gaoler and a guard patrolling beside it.
 
-- **Weapon select:** pick a loadout at the start. It's locked in for the run; R resets the room with the same loadout, and "Change loadout" in the Esc pause menu goes back to the select screen.
+- **Weapon select:** pick a loadout at the start. It's locked in for the run; "Restart run" in the Esc menu resets the room with the same loadout, and "Change loadout" in the Esc pause menu goes back to the select screen.
 - **Two loadouts:**
   - **Crossbow + Kick**: a lethal bolt at range, plus a short-range kick that doesn't kill but sends guards (and crates) sliding.
   - **Blade + Stun Rock**: a lethal slash up close, plus a thrown rock that stuns, knocks back and makes noise.
@@ -115,13 +122,12 @@ A gray-box test area for physics combat, before building real floors, keys and p
 | Secondary (kick / rock) | Right mouse or E |
 | Dodge (brief invulnerability, 1s cooldown) | Space or Shift |
 | Crouch | Hold C or Ctrl |
-| Pause menu (resume, restart, change loadout in the sandbox, quit) | Esc |
+| Pause menu (resume, restart run (debug), change loadout in the sandbox, quit) | Esc |
 | Pick up gear you're standing on | F |
 | Cycle whole gear sets (testing, sandbox only) | G |
-| Reset room | R |
 | Debug panel (start a wave, spawn enemies, give items, god mode) | F1 |
 
-**Gamepad** (Xbox layout): left stick move, right stick aim, RT attack, LT kick, A dodge, X buy / pick up, B crouch, LB / RB switch weapon, Start pause, Back restart.
+**Gamepad** (Xbox layout): left stick move, right stick aim, RT attack, LT kick, A dodge, X buy / pick up, B crouch, LB / RB switch weapon, Start pause.
 
 ## Floor art
 
@@ -155,6 +161,8 @@ Open `project.godot` in Godot 4.7 and press F5.
 - `scripts/Sfx.gd`: plays sound effects (variations, positional or not, loops, the echo bus). The sounds come from `tools/audio/sfx.py` (needs numpy and scipy).
 - `scripts/SteamCloud.gd`, `scripts/SteamValve.gd`: steam clouds (blind everyone, put out fire) and the kickable valves.
 - `scripts/FurnaceHand.gd`, `scripts/RiftTouched.gd`: the bellows stoker and the charged guard.
+- `scripts/Level.gd`: one floor of the run (its spawn points, the boss's ground, the Gaolwarden's cells, the Sluice Mother's floods, the kennels, the cage and the gates). The floors are `scenes/floors/*.tscn`, written by `tools/levels/floors.py`; their art comes from `tools/pixelart/bake_floor.py`. `Main.gd` loads one floor at a time, runs the cage ride between them (`scripts/Descent.gd`) and joins them all up after the victory.
+- The floors' machinery: `scripts/Cage.gd` (the lift), `scripts/Gate.gd` (the portcullises between floors), `scripts/RottenPlank.gd`, `scripts/SluiceGate.gd`, `scripts/QuenchTank.gd`, `scripts/OreCart.gd`; molten moulds are a kind of `Hazard.gd`, and cell bars, steam pipes, the stands and tables are styles of `Wall.gd`.
 - `scripts/Boss.gd`: what the four bosses share (moves and cooldowns, staggers, falls that cost health instead of killing, the HUD bar). The bosses: `scripts/Gaolwarden.gd` (with `scripts/Prisoner.gd`), `scripts/SluiceMother.gd` (with `scripts/FloodWater.gd`; the floor itself floods in `Floor.gd`), `scripts/Forgemaster.gd`, `scripts/PitMaster.gd`. `scripts/BossProjectile.gd`: lassos, manacles, harpoons and cleavers. Their sprites are 40x52 sheets in `assets/art/chars/bosses/`, drawn by `tools/pixelart/characters.py`.
 - `scripts/Wall.gd`, `scripts/Torch.gd`: gray-box level pieces (tick `low` on a wall to make it a barricade).
 - `scripts/Fx.gd`, `scripts/fx/`: popups, rings, noise and screen shake.

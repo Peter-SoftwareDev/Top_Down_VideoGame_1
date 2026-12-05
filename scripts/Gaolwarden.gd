@@ -206,16 +206,32 @@ func _choose_attack() -> bool:
 
 func _open_cells(n: int) -> void:
 	_pending_cells = 0
-	Sfx.play(self, "cell_doors", CELLS)
+	var cells := _cells()
+	Sfx.play(self, "cell_doors", cells[0])
 	Sfx.ui(self, "crowd_roar", -6.0)
+	for door in get_tree().get_nodes_in_group("cell_door"):
+		door.open_door()
 	for i in n:
 		var p := Prisoner.new()
 		var c := CollisionShape2D.new()
 		c.name = "CollisionShape2D"
 		c.shape = CircleShape2D.new()
 		p.add_child(c)
-		summon(p, free_spot_near(CELLS, 20.0, 160.0, 14.0))
-	Fx.popup(self, CELLS + Vector2(0, -40), "THE CELLS ARE OPEN!", Color(1.0, 0.6, 0.35))
+		var c0: Vector2 = cells[i % cells.size()]
+		summon(p, free_spot_near(c0, 0.0, 120.0, 14.0))
+	Fx.popup(self, cells[0] + Vector2(0, -40), "THE CELLS ARE OPEN!", Color(1.0, 0.6, 0.35))
+
+## Where the prisoners come from, nearest first: the floor's cells, or the old test room's.
+func _cells() -> Array:
+	var l := level()
+	var out := []
+	if l != null and not l.cells.is_empty():
+		for c in l.cells:
+			out.append(c + l.global_position)
+		var me := global_position
+		out.sort_custom(func(a, b): return a.distance_to(me) < b.distance_to(me))
+		return out
+	return [CELLS]
 
 # --- Looks ----------------------------------------------------------------------------------
 

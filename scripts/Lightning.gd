@@ -30,7 +30,7 @@ static func conductive(t: Node) -> bool:
 			return true
 	elif t.get("conductive"):
 		return true
-	var f := t.get_tree().get_first_node_in_group("floor")
+	var f := Fx.floor_at(t, t.global_position)
 	if f != null:
 		var m: String = f.material_at(t.global_position)
 		return m == "iron" or m == "water"
@@ -39,7 +39,7 @@ static func conductive(t: Node) -> bool:
 ## Strike at `pos`. Returns everything it shocked.
 static func strike(node: Node, pos: Vector2) -> Array:
 	var tree := node.get_tree()
-	var floor_node := tree.get_first_node_in_group("floor")
+	var floor_node := Fx.floor_at(node, pos)
 	var space: PhysicsDirectSpaceState2D = tree.current_scene.get_world_2d().direct_space_state
 	var region := {}
 	if floor_node != null:

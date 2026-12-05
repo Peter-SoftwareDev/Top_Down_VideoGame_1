@@ -1,7 +1,7 @@
 """Synthesize placeholder footstep sounds, 4 variations per floor material.
 
 Writes assets/audio/steps/<material>_<n>.wav (22.05 kHz, mono, 16-bit).
-Materials: stone, brick, straw, iron, water. Replace with recorded foley later; the game
+Materials: stone, brick, straw, iron, water, wood (planks), sand. Replace with recorded foley later; the game
 picks up whatever WAVs are in that folder with these names.
 Run: python3 tools/audio/footsteps.py
 """
@@ -66,8 +66,32 @@ def water(rng):
             bubbles[start:start + m] += np.sin(2 * np.pi * (f0 * tt + 4000 * tt * tt)) * np.hanning(m) * 0.35
     return slap + bubbles
 
-GEN = {"stone": lambda r: stone(r), "brick": lambda r: stone(r, dull=True), "straw": straw, "iron": iron, "water": water}
-LEVEL = {"stone": 0.45, "brick": 0.4, "straw": 0.35, "iron": 0.55, "water": 0.5}
+def wood(rng):
+    """A hollow plank knock (a low resonance under the boards) plus a short creak."""
+    n = int(SR * 0.4)
+    t = np.arange(n) / SR
+    f0 = rng.uniform(140, 190)
+    knock = sum(np.sin(2 * np.pi * f0 * r * t + rng.uniform(0, 6)) * a * np.exp(-t / d)
+                for r, a, d in ((1.0, 0.6, 0.06), (2.3, 0.3, 0.035), (4.1, 0.15, 0.02)))
+    tap = bandpass(rng.standard_normal(n), 300, 3000) * env(n, 0.001, 0.015)
+    creak = np.zeros(n)
+    if rng.uniform() < 0.75:                     # the rotten boards complain
+        start = int(rng.uniform(0.04, 0.1) * SR); m = int(SR * rng.uniform(0.12, 0.2))
+        tt = np.arange(m) / SR
+        f = rng.uniform(320, 520) + 140 * np.sin(2 * np.pi * rng.uniform(2, 5) * tt)
+        saw = np.sign(np.sin(2 * np.pi * np.cumsum(f) / SR)) * (rng.uniform(0.2, 1, m) > 0.55)
+        creak[start:start + m] = bandpass(saw, 400, 3500) * np.hanning(m) * 0.25
+    return knock * 0.8 + tap + creak
+
+def sand(rng):
+    """Soft grit: a muffled thud and a fine crunch."""
+    n = int(SR * 0.25)
+    thud = bandpass(rng.standard_normal(n), 80, 600) * env(n, 0.004, 0.03)
+    crunch = bandpass(rng.standard_normal(n) * (rng.uniform(0, 1, n) > 0.7), 1500, 6000) * env(n, 0.01, 0.07) * 0.4
+    return thud + crunch
+
+GEN = {"stone": lambda r: stone(r), "brick": lambda r: stone(r, dull=True), "straw": straw, "iron": iron, "water": water, "wood": wood, "sand": sand}
+LEVEL = {"stone": 0.45, "brick": 0.4, "straw": 0.35, "iron": 0.55, "water": 0.5, "wood": 0.5, "sand": 0.3}
 
 def write(path, x):
     x = x / (np.max(np.abs(x)) + 1e-9)

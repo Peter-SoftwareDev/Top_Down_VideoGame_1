@@ -1362,6 +1362,111 @@ for _name, (_f, _sc, _rough, _vow, _post) in BOSS_VOICES.items():
             return post(y) if post is not None else y
         sound(f"{_name}_{_kind}", _count, _lvl)(_make)
 
+# --- The floors' machinery: gates, the cage, planks, sluices, tanks, carts -------------------
+
+def _creak(rng, dur, f_lo, f_hi, rate):
+    """Wood under strain: a stick-slip friction squeal (a rough sawtooth whose pitch wanders),
+    shaped by the resonances of a long board."""
+    n = N(dur)
+    f = keys(n, [(0, f_lo), (dur * 0.5, (f_lo + f_hi) / 2), (dur, f_hi)]) * (1 + 0.06 * smooth_noise(rng, n, rate))
+    ph = np.cumsum(f) / SR
+    saw = 2 * (ph % 1) - 1
+    stick = (smooth_noise(rng, n, rate * 6) > -0.3).astype(float)   # it catches and slips
+    y = resonators(saw * stick, [f_lo * 1.0, 820, 1650, 2900], [8, 6, 7, 9], [0.4, 0.6, 0.35, 0.2])
+    return y * keys(n, [(0, 0), (dur * 0.15, 1), (dur * 0.8, 0.8), (dur, 0)])
+
+@sound("portcullis", 1, -8)
+def _portcullis(rng, i):
+    """A portcullis winched up: a heavy ratchet clacking, chains, iron grinding in its grooves, then a boom."""
+    d = 2.6
+    n = N(d)
+    clacks = grains(rng, n, 26, 0.0, 2.1, lambda r, k: modes(N(0.08), [r.uniform(700, 900), 1900, 3300], [1, 0.4, 0.2], [0.03, 0.02, 0.01], r) * r.uniform(0.5, 1))
+    grind = bp(pink(rng, n), 200, 1600) * keys(n, [(0, 0), (0.2, 0.5), (2.0, 0.5), (2.2, 0)]) * (0.7 + 0.3 * smooth_noise(rng, n, 8))
+    chain = _chain_links(rng, n, 0.0, 2.1, 50, f_lo=1500, f_hi=3500, amp=0.5)
+    boom = place(np.zeros(n), thump(rng, 0.5, 80, 40, 0.15) + modes(N(0.5), [140, 380, 610], [1, 0.5, 0.3], [0.3, 0.2, 0.1], rng) * 0.5, 2.15)
+    return clacks * 0.7 + grind * 0.8 + chain + boom
+
+@sound("winch", 2, -12)
+def _winch(rng, i):
+    """The cage's winch: a slow ratchet, a long groan of rope and timber, chain running over a pulley."""
+    d = 2.4
+    n = N(d)
+    ratchet = grains(rng, n, 18, 0.0, d, lambda r, k: click(r, N(0.01), 500, 3000, 0.004) * r.uniform(0.5, 1))
+    groan = _creak(rng, d, 110, 160, 1.5) * 0.6
+    chain = _chain_links(rng, n, 0.0, d, 70, f_lo=1400, f_hi=3200, amp=0.4)
+    return ratchet + groan + chain
+
+@sound("cage_land", 2, -10)
+def _cage_land(rng, i):
+    """The cage bumping down onto the floor: a timber thud, iron bars rattling, a chain going slack."""
+    d = 0.9
+    n = N(d)
+    thud = thump(rng, d, 120, 55, 0.09) + resonators(white(rng, n) * env(n, 0.001, 0.01), [180, 420, 900], [6, 7, 8], [0.6, 0.4, 0.2])
+    bars = modes(n, [620, 1530, 2900], [0.4, 0.3, 0.2], [0.25, 0.15, 0.08], rng)
+    return thud + bars + _chain_links(rng, n, 0.05, 0.6, 25, amp=0.6)
+
+@sound("plank_creak", 4, -12)
+def _plank_creak(rng, i):
+    """A rotten board groaning under a heavy step."""
+    d = rng.uniform(0.35, 0.6)
+    return _creak(rng, d, rng.uniform(140, 220), rng.uniform(200, 320), rng.uniform(3, 7))
+
+@sound("plank_break", 3, -8)
+def _plank_break(rng, i):
+    """Boards splintering and giving way: a sharp crack, tearing fibres, broken wood clattering down."""
+    d = 1.1
+    n = N(d)
+    crack = bp(white(rng, n), 800, 7000) * env(n, 0.0003, 0.012) * 1.5 + thump(rng, d, 160, 60, 0.05)
+    tear = grains(rng, n, 60, 0.0, 0.35, lambda r, k: click(r, N(0.006), 600, 5000, 0.002) * r.uniform(0.3, 1), 3.0)
+    snaps = grains(rng, n, 6, 0.02, 0.3, lambda r, k: resonators(white(r, N(0.15)) * env(N(0.15), 0.0005, 0.008), [r.uniform(300, 600), r.uniform(900, 1400)], [10, 10], [0.6, 0.4]))
+    clatter = grains(rng, n, 10, 0.25, 0.9, lambda r, k: _crate_knock(r, N(0.12)) * r.uniform(0.2, 0.6), 2.0)
+    return crack + tear + snaps * 1.2 + clatter
+
+@sound("sluice", 1, -7)
+def _sluice(rng, i):
+    """A sluice gate bursting open: a heavy timber bang, the gate slamming back, and a roaring rush of water."""
+    d = 2.4
+    n = N(d)
+    bang = thump(rng, 0.6, 140, 50, 0.12) + resonators(white(rng, N(0.6)) * env(N(0.6), 0.0005, 0.02), [160, 380, 760], [6, 7, 8], [0.8, 0.5, 0.3])
+    rush = bp(pink(rng, n), 250, 4000) * keys(n, [(0, 0), (0.1, 1), (1.2, 0.8), (d, 0)]) * (0.8 + 0.2 * smooth_noise(rng, n, 6))
+    roar = lp(brown(rng, n), 400) * keys(n, [(0, 0), (0.15, 1), (d, 0)]) * 1.2
+    return place(np.zeros(n), bang, 0) + rush + roar
+
+@sound("tank_tip", 2, -9)
+def _tank_tip(rng, i):
+    """A full quench tank toppling: staves creak, it booms on the floor and the water gushes out."""
+    d = 1.6
+    n = N(d)
+    creak = _creak(rng, 0.3, 160, 120, 5)
+    boom = thump(rng, 0.8, 90, 45, 0.18) + modes(N(0.8), [230, 560, 1150], [0.7, 0.4, 0.2], [0.4, 0.2, 0.1], rng) * 0.5
+    gush = bp(pink(rng, n), 300, 3500) * keys(n, [(0, 0), (0.32, 0), (0.4, 1), (d, 0)])
+    bubbles = grains(rng, n, 30, 0.35, 1.3, lambda r, k: _bubble(r, r.uniform(200, 800), r.uniform(0.03, 0.08)) * r.uniform(0.2, 0.5), 1.0)
+    return place(np.zeros(n), creak, 0) + place(np.zeros(n), boom, 0.3) + gush + bubbles
+
+@sound("cart_roll", 1, -14, loop=True)
+def _cart_roll(rng, i):
+    """An ore cart rolling: iron wheels rumbling over the rail joints, the ore shifting inside."""
+    d = 2.0
+    n = N(d)
+    rumble = lp(brown(rng, n), 300) * (0.8 + 0.2 * smooth_noise(rng, n, 10))
+    joints = np.zeros(n)
+    for at in np.arange(0.05, d, 0.25):
+        joints = place(joints, thump(rng, 0.08, 200, 90, 0.02) + place(np.zeros(N(0.08)), click(rng, N(0.02), 800, 4000, 0.004) * 0.4, 0), at)
+    grit = bp(white(rng, n), 1500, 6000) * 0.05 * (smooth_noise(rng, n, 20) > 0.5)
+    squeal = modes(n, [2400, 3700], [0.03, 0.02], [5, 5], rng) * (0.5 + 0.5 * smooth_noise(rng, n, 2))
+    return loopify(rumble + joints + grit + squeal, 0.2)
+
+@sound("cart_crash", 3, -8)
+def _cart_crash(rng, i):
+    """A loaded cart slamming into the buffer: a great iron clang and the ore jolting."""
+    d = 1.2
+    n = N(d)
+    f0 = rng.uniform(180, 240)
+    clang = modes(n, [f0, f0 * 2.4, f0 * 4.1, f0 * 6.7], [1, 0.6, 0.4, 0.2], [0.5, 0.3, 0.18, 0.1], rng)
+    hit = thump(rng, d, 110, 50, 0.08) + bp(white(rng, n), 800, 8000) * env(n, 0.0003, 0.01)
+    ore = grains(rng, n, 25, 0.0, 0.4, lambda r, k: _crate_knock(r, N(0.05)) * r.uniform(0.1, 0.4), 4.0)
+    return clang + hit + ore
+
 def normalize(x, level_db):
     """Scale to a target loudness (RMS of the loudest 50 ms). Sharp transients that would clip
     are soft-limited (up to about 6 dB), the way a real recording saturates, rather than

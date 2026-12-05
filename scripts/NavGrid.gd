@@ -31,6 +31,7 @@ func rebuild() -> void:
 	astar.offset = bounds.position + Vector2(CELL, CELL) * 0.5
 	astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	astar.update()
+	astar.fill_solid_region(astar.region, false)   # update() keeps old solid cells: clear them (an opened gate)
 	var space := get_viewport().world_2d.direct_space_state
 	var q := PhysicsShapeQueryParameters2D.new()
 	var circle := CircleShape2D.new()

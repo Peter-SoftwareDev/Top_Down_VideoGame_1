@@ -90,7 +90,7 @@ func status_text() -> String:
 
 ## Is there water here: a flooded or wet floor, or deep water?
 func is_wet(p: Vector2) -> bool:
-	var f := get_tree().get_first_node_in_group("floor")
+	var f := Fx.floor_at(self, p)
 	if f != null and f.material_at(p) == "water":
 		return true
 	return Fx.hazard_at(self, p) == "water"
@@ -107,7 +107,7 @@ func _survives_fall(cause: String) -> bool:
 ## Out of the water with a dive ready: she makes for the nearest water to slip into.
 func _do_chase(delta: float) -> void:
 	if ready_for("dive") and not is_wet(global_position) and _player_alive():
-		var f := get_tree().get_first_node_in_group("floor")
+		var f := Fx.floor_at(self, global_position)
 		var w: Vector2 = f.nearest_water(global_position, 320.0) if f != null else Vector2.INF
 		if w != Vector2.INF and global_position.distance_to(player.global_position) > 90.0:
 			_move_toward(w, chase_speed, delta)
@@ -115,7 +115,7 @@ func _do_chase(delta: float) -> void:
 	super._do_chase(delta)
 
 func _on_threshold(_t: float) -> void:
-	floods_due = mini(floods_due + 1, FLOODS.size())
+	floods_due = mini(floods_due + 1, _floods().size())
 
 func _pick_move(dist: float) -> String:
 	if floods_done < floods_due and ready_for("flood"):
@@ -180,36 +180,40 @@ func _move_cancelled(m: String) -> void:
 # --- Flood ----------------------------------------------------------------------------------
 
 func _flood(i: int) -> void:
-	var f := get_tree().get_first_node_in_group("floor")
+	var floods := _floods()
+	if i >= floods.size():
+		return
+	var r: Rect2 = floods[i]
+	var f := Fx.floor_at(self, r.get_center())
 	if f == null:
 		return
-	f.flood(FLOODS[i])
-	var water := _water_node()
-	water.floor_node = f
-	Sfx.play(self, "flood", FLOODS[i].get_center(), 2.0)
+	f.flood(r)
+	_water_node()
+	Sfx.play(self, "flood", r.get_center(), 2.0)
 	Sfx.ui(self, "crowd_ooh", -6.0)
 	Fx.shake(self, 5.0)
-	Fx.popup(self, FLOODS[i].get_center(), "THE FLOOR FLOODS", Color(0.6, 0.85, 1.0))
+	Fx.popup(self, r.get_center(), "THE FLOOR FLOODS", Color(0.6, 0.85, 1.0))
+
+## Her floods, in world space: the floor's own if it has some, else the old test room's.
+func _floods() -> Array:
+	var l := level()
+	if l != null and not l.floods.is_empty():
+		var out := []
+		for r in l.floods:
+			out.append(Rect2(r.position + l.global_position, r.size))
+		return out
+	return FLOODS
 
 func _water_node() -> Node2D:
-	var w := get_tree().get_first_node_in_group("flood_water")
-	if w == null:
-		w = FloodWater.new()
-		w.add_to_group("flood_water")
-		var scene := get_tree().current_scene
-		var f := scene.get_node_or_null("Floor")
-		scene.add_child(w)
-		if f != null:
-			scene.move_child(w, f.get_index() + 1)
-	return w
+	return FloodWater.ensure(get_tree())
 
 func _die(cause: String) -> void:
 	var was_dying := state == State.DYING
 	super._die(cause)
 	if state == State.DYING and not was_dying:
-		var f := get_tree().get_first_node_in_group("floor")
-		if f != null and not f.flood_rects.is_empty():
-			f.drain()
+		for f in get_tree().get_nodes_in_group("floor"):
+			if not f.flood_rects.is_empty():
+				f.drain()
 			var w := get_tree().get_first_node_in_group("flood_water")
 			if w != null:
 				w.drain()

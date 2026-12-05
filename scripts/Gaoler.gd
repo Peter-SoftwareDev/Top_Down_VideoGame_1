@@ -30,6 +30,7 @@ var _heavy_popup_cd := 0.0
 
 func _ready() -> void:
 	radius = 20.0
+	heavy = true
 	attack_range = 52.0
 	windup_time = 0.55
 	feint_chance = 0.2

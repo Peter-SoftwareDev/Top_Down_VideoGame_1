@@ -35,6 +35,8 @@ var kind: String:
 	get: return "gear"
 
 func _add_marker() -> void:
+	if not is_inside_tree():
+		return   # Cleared away before it was ever shown (a new floor).
 	var m := PickupMarker.new()
 	m.target = self
 	m.kind = "gear"

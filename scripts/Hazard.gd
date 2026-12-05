@@ -18,7 +18,7 @@ const Fx = preload("res://scripts/Fx.gd")
 const Sfx = preload("res://scripts/Sfx.gd")
 const WATER_SHADER = preload("res://shaders/water.gdshader")
 
-enum Kind { PIT, DEEP_WATER }
+enum Kind { PIT, DEEP_WATER, MOLTEN }
 enum Style { COLLAPSED, CONSTRUCTED }
 
 @export var kind: Kind = Kind.PIT:
@@ -45,6 +45,8 @@ enum Style { COLLAPSED, CONSTRUCTED }
 		queue_redraw()
 ## How many times the rim can crumble before it's solid rock.
 @export var max_crumbles: int = 4
+## Built pits and basins: draw the dressed-stone kerb (off for a catwalk that broke into a pool).
+@export var kerb: bool = true
 ## Collapsed pits only: how sharp and broken the edge is, in pixels.
 @export var jaggedness: float = 3.0
 
@@ -61,10 +63,22 @@ var _rim_poly: CollisionPolygon2D
 var _zone_poly: CollisionPolygon2D
 var _water: ColorRect
 
+var _glow: PointLight2D
+var _t := 0.0
+
 func _ready() -> void:
 	area = Rect2(-size * 0.5, size)
 	if kind == Kind.DEEP_WATER:
 		_make_water()
+	if kind == Kind.MOLTEN and not Engine.is_editor_hint():
+		# A casting mould of molten iron: it lights the room orange and burns whatever falls in.
+		_glow = PointLight2D.new()
+		_glow.texture = Fx.radial_texture()
+		_glow.texture_scale = maxf(size.x, size.y) / 90.0
+		_glow.color = Color(1.0, 0.5, 0.2)
+		_glow.energy = 1.1
+		_glow.height = 20.0
+		add_child(_glow)
 	if Engine.is_editor_hint():
 		return
 	add_to_group("hazard")
@@ -87,7 +101,22 @@ func is_collapsed() -> bool:
 	return kind == Kind.PIT and style == Style.COLLAPSED
 
 func kill_cause() -> String:
-	return "pit" if kind == Kind.PIT else "water"
+	match kind:
+		Kind.DEEP_WATER:
+			return "water"
+		Kind.MOLTEN:
+			return "fire"
+	return "pit"
+
+func _process(delta: float) -> void:
+	if kind != Kind.MOLTEN:
+		set_process(false)
+		return
+	_t += delta
+	if _glow != null:
+		_glow.energy = 1.0 + 0.15 * sin(_t * 3.1) + 0.08 * sin(_t * 7.3)
+	if Engine.get_process_frames() % 3 == 0:
+		queue_redraw()
 
 # --- Shape --------------------------------------------------------------------------------
 func _make_noise() -> void:
@@ -179,8 +208,11 @@ func _make_water() -> void:
 
 # --- Drawing --------------------------------------------------------------------------------
 func _draw() -> void:
-	if kind == Kind.DEEP_WATER:
-		_draw_kerb(area)
+	if kind == Kind.MOLTEN:
+		_draw_molten()
+	elif kind == Kind.DEEP_WATER:
+		if kerb:
+			_draw_kerb(area)
 	elif is_collapsed():
 		_draw_collapsed()
 	else:
@@ -285,3 +317,25 @@ func _draw_collapsed() -> void:
 		var side := out.orthogonal() * (2.5 if i % 2 == 0 else -2.5)
 		var length := rng2.randf_range(8.0, 18.0) * (1.4 if crumbles else 1.0)
 		draw_polyline(PackedVector2Array([p, p + out * length * 0.4 + side, p + out * length * 0.75 - side * 0.5, p + out * length]), Color(0.12, 0.1, 0.11), 1.0)
+
+## Molten iron in a sand-and-iron casting mould: a crusted, glowing surface that churns.
+func _draw_molten() -> void:
+	var r := area
+	var outer := r.grow(KERB)
+	draw_rect(outer, Color(0.16, 0.13, 0.12))
+	draw_rect(outer, Color(0.06, 0.05, 0.05), false, 2.0)
+	draw_rect(r, Color(0.55, 0.12, 0.03))
+	var cell := 6.0
+	var y := r.position.y
+	while y < r.end.y:
+		var x := r.position.x
+		while x < r.end.x:
+			var n := sin(x * 0.09 + _t * 0.9) * cos(y * 0.11 - _t * 0.7) + sin((x + y) * 0.05 + _t * 0.4)
+			var k := clampf(0.5 + n * 0.35, 0.0, 1.0)
+			var c := Color(0.62, 0.16, 0.04).lerp(Color(1.0, 0.72, 0.28), k * k)
+			if n < -0.9:
+				c = Color(0.25, 0.1, 0.06)   # a floating crust of slag
+			draw_rect(Rect2(x, y, minf(cell, r.end.x - x), minf(cell, r.end.y - y)), c)
+			x += cell
+		y += cell
+	draw_rect(r, Color(1.0, 0.85, 0.45, 0.25 + 0.1 * sin(_t * 2.0)), false, 2.0)

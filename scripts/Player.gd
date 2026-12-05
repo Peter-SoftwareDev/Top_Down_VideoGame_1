@@ -183,7 +183,7 @@ var _scent_timer := 0.0
 const SCENT_INTERVAL := 0.2
 # Footsteps: how far each step can be heard, by floor material (crouching is always silent).
 const STEP_INTERVAL := 0.38
-const STEP_NOISE := {"straw": 0.0, "stone": 40.0, "brick": 50.0, "water": 120.0, "iron": 160.0}
+const STEP_NOISE := {"straw": 0.0, "sand": 0.0, "stone": 40.0, "brick": 50.0, "wood": 90.0, "water": 120.0, "iron": 160.0}
 const STEP_RING_MIN := 100.0   # Only loud steps show a noise ring.
 var floor_material := "stone"
 
@@ -216,7 +216,7 @@ var _step_timer := 0.0
 var _step_player: AudioStreamPlayer2D
 var _step_sounds := {}
 ## Footstep loudness in dB per material (crouching is much quieter).
-const STEP_VOLUME := {"straw": -14.0, "stone": -10.0, "brick": -11.0, "water": -6.0, "iron": -3.0}
+const STEP_VOLUME := {"straw": -14.0, "sand": -13.0, "stone": -10.0, "brick": -11.0, "wood": -6.0, "water": -6.0, "iron": -3.0}
 const SCENT_LIFETIME := 9.0
 
 @onready var camera: Camera2D = $Camera2D
@@ -415,7 +415,7 @@ func _update_knocked() -> void:
 		last_safe = global_position
 
 func _footsteps(delta: float) -> void:
-	var floor_node := get_tree().get_first_node_in_group("floor")
+	var floor_node := Fx.floor_at(self, global_position)
 	floor_material = floor_node.material_at(global_position) if floor_node != null else "stone"
 	var moving := velocity.length() > 40.0 and not knocked
 	if not moving:
@@ -1343,9 +1343,9 @@ func _fall(cause: String) -> void:
 	knocked = false
 	hurt_velocity = Vector2.ZERO
 	collision_mask = L.PLAYER_MASK
-	var dmg := 0 if god else (PIT_FALL_DAMAGE if cause == "pit" else WATER_FALL_DAMAGE)
-	Fx.popup(self, global_position + Vector2(0, -24), "FELL!" if cause == "pit" else "SPLASH!", Color(1.0, 0.5, 0.4))
-	Sfx.play(self, "splash" if cause == "water" else "body_fall")
+	var dmg := 0 if god else (WATER_FALL_DAMAGE if cause == "water" else PIT_FALL_DAMAGE)
+	Fx.popup(self, global_position + Vector2(0, -24), {"pit": "FELL!", "water": "SPLASH!", "fire": "SEARED!"}.get(cause, "FELL!"), Color(1.0, 0.5, 0.4))
+	Sfx.play(self, "splash" if cause == "water" else ("quench" if cause == "fire" else "body_fall"))
 	Sfx.play(self, "player_hurt")
 	if cause == "water":
 		Fx.ring(self, global_position, 30.0, Color(0.6, 0.8, 1.0, 0.9))
@@ -1357,6 +1357,8 @@ func _fall(cause: String) -> void:
 	if camera != null:
 		camera.reset_smoothing()
 	invuln = FALL_INVULN
+	if cause == "fire" and not god:
+		ignite.call_deferred()   # Out of the mould, still burning: roll or find water.
 	if health <= 0:
 		_die()
 

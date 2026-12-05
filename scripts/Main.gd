@@ -35,8 +35,28 @@ const FORGEMASTER = preload("res://scripts/Forgemaster.gd")
 const PIT_MASTER = preload("res://scripts/PitMaster.gd")
 const BOSS_WAVES := {5: GAOLWARDEN, 10: SLUICE_MOTHER, 15: FORGEMASTER, 20: PIT_MASTER}
 const LAST_WAVE := 20
-## The Pit Master has fallen: the run is won.
+## The Pit Master has fallen: the run is won (true during the victory moment).
 var won := false
+## After the victory: every floor is joined up and the fights go on for as long as you last.
+var free_play := false
+
+# --- Floors --------------------------------------------------------------------------------
+## The run's four floors, five waves each, a boss at the end of each (see tools/levels/floors.py).
+const FLOOR_SCENES := ["res://scenes/floors/prison.tscn", "res://scenes/floors/cistern.tscn",
+	"res://scenes/floors/foundry.tscn", "res://scenes/floors/arena.tscn"]
+const WAVES_PER_FLOOR := 5
+## Where each floor sits once they're all joined up: one floor's size plus the wall between.
+const FLOOR_PITCH := Vector2(2240, 2040)
+## Tests use the old single test room (the map in Main.tscn) instead of the floors.
+static var use_test_room := false
+## The floor you're on (the one you arrived on, once they're joined up).
+var level: Node2D = null
+var floor_index := -1
+## A floor's boss is down: the cage has come for you. The next wave waits until you ride it.
+var cage_due := false
+var descending := false
+var nav: Node
+const Descent = preload("res://scripts/Descent.gd")
 const SteamValve = preload("res://scripts/SteamValve.gd")
 ## Steam valves on the Foundry's pipes: [position, which way the jet blows].
 const VALVES := [
@@ -161,7 +181,7 @@ func _ready() -> void:
 	add_child(pause_menu)
 	best_score = SaveData.best_score()
 	tips = not SaveData.value("tips_done", false)
-	var nav := preload("res://scripts/NavGrid.gd").new()
+	nav = preload("res://scripts/NavGrid.gd").new()
 	add_child(nav)
 	# Fire draws just above the floor, under everyone standing in it.
 	var fire := FireField.new()
@@ -186,8 +206,11 @@ func _ready() -> void:
 			e.remove_from_group("enemy")
 			e.remove_from_group("pushable")
 			e.queue_free()
-		_clear_map_for_waves()
-		_place_racks()
+		if use_test_room:
+			_clear_map_for_waves()
+			_place_racks()
+		else:
+			_load_floor(0)
 		get_tree().call_group("kickable", "rearm")   # Every brazier lit, every coil charged.
 		player.bolts = 0   # No bow or crossbow yet.
 		player.died.connect(_on_player_died)
@@ -202,7 +225,12 @@ func _ready() -> void:
 		player.secondary_max_charges = 1
 		player.charges = 1
 		wave_break = 2.0
-		hud.show_message("PIT FIGHTS\nSurvive the waves. Environment kills and chains score more.")
+		if level != null:
+			wave_break = 4.0
+			hud.announce_boss(level.title, level.subtitle)
+			hud.show_message("PIT FIGHTS\nFour floors, five waves each, a boss at the bottom of each.\nEnvironment kills and chains score more.")
+		else:
+			hud.show_message("PIT FIGHTS\nSurvive the waves. Environment kills and chains score more.")
 		return
 	for e in get_tree().get_nodes_in_group("enemy"):
 		e.died.connect(_on_enemy_died)
@@ -273,12 +301,17 @@ func _apply_loadout(loadout: int) -> void:
 	player.charges = player.secondary_max_charges
 
 func _physics_process(delta: float) -> void:
-	if mode != "combat" or player.is_dead or won:
+	if mode != "combat" or player.is_dead or won or descending:
 		return
 	chain_timer = maxf(chain_timer - delta, 0.0)
 	if chain_timer <= 0.0:
 		chain = 0
 	_update_attack_slots()
+	if cage_due:
+		var cage: Node = level.cage() if level != null else null
+		if cage != null and cage.waiting() and cage.has_player(player) and Input.is_action_just_pressed("interact"):
+			_descend()
+		return
 	if wave_alive <= 0 and not drafting:
 		wave_break -= delta
 		if wave_break <= 0.0:
@@ -343,6 +376,10 @@ func _on_shop_closed() -> void:
 	get_tree().paused = false
 	drafting = false
 	wave_break = 2.0
+	if cage_due and level != null and level.cage() != null:
+		level.cage().call_down()
+		hud.show_hint("The cage is coming down for you.\nStep inside and press %s to ride it to the next floor." % "F",
+			"The cage is coming down for you.\nStep inside and press %s to ride it to the next floor." % "X", 20.0)
 
 func _spawn_wave() -> void:
 	wave += 1
@@ -359,11 +396,12 @@ func _spawn_wave() -> void:
 	# Between waves the Pit Master's staff right the braziers and recharge the coils.
 	if wave > 1:
 		get_tree().call_group("kickable", "rearm")
+		get_tree().call_group("repairable", "rearm")   # New boards on the catwalks.
 	_new_challenge()
 	_tutorial()
 	var roster := _wave_roster(wave)
 	# Come in from doorways a fair way off (not on top of you, not across the whole map).
-	var spots := SPAWNS.duplicate()
+	var spots := _spawn_points()
 	spots.sort_custom(func(a, b): return absf(a.distance_to(player.global_position) - SPAWN_DIST) < absf(b.distance_to(player.global_position) - SPAWN_DIST))
 	var parent := get_node("Enemies")
 	for i in roster.size():
@@ -373,6 +411,8 @@ func _spawn_wave() -> void:
 			e.max_health = 3 + wave / 4
 		var boss := "boss_name" in e
 		parent.add_child(e)
+		if boss and level != null and level.boss_spot != Vector2.INF:
+			e.arena_spot = level.world(level.boss_spot)   # This floor's ground for its boss.
 		if boss and e.arena_spot != Vector2.INF and e.arena_spot.distance_to(player.global_position) > 260.0:
 			e.global_position = e.arena_spot   # Bosses walk in on their home ground.
 			e.last_safe = e.arena_spot
@@ -401,6 +441,11 @@ func add_minion(e: Node2D) -> void:
 
 ## Debug panel: jump straight to wave `n` (whatever was fighting has been cleared away).
 func debug_start_wave(n: int) -> void:
+	if level != null and not free_play:
+		var f := floor_for_wave(n)
+		if f != floor_index:
+			_load_floor(f)
+	cage_due = false
 	wave = n - 1
 	wave_alive = 0
 	wave_break = 0.0
@@ -487,25 +532,30 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 		return
 	enemies_left -= 1
 	if enemies_left <= 0 and not player.is_dead:
-		hud.show_message("Room cleared!\nPress R to reset the room and try another approach.")
+		hud.show_message("Room cleared!\nRestart from the menu (Esc) to try another approach.")
 
+var _cleared_wave := -1
 func _wave_cleared() -> void:
+	if _cleared_wave == wave:
+		return   # Already cleared (a boss's helpers fleeing one by one count down past zero).
+	_cleared_wave = wave
 	if challenge.get("kind", "") == "untouched" and not challenge.failed:
 		_challenge_progress(1)
 	wave_break = WAVE_BREAK
 	player.armor = player.armor_max
 	Fx.popup(player, player.global_position + Vector2(0, -60), "WAVE %d CLEARED" % wave, Color(0.7, 1.0, 0.6))
 	Sfx.ui(self, "crowd_cheer", -2.0)
-	get_tree().create_timer(1.2).timeout.connect(func(): if not player.is_dead and not won: _open_draft())
+	get_tree().create_timer(1.2).timeout.connect(func(): if not player.is_dead and not won and not drafting and not descending: _open_draft())
 
 ## A boss is down: its helpers scatter, you're patched up, and after the Pit Master, it's over.
 func _boss_down(b: Node) -> void:
 	for m in get_tree().get_nodes_in_group("minion"):
 		if not m.is_dying():
 			m.flee.call_deferred()   # After the boss itself has left the wave.
-	player.health = player.max_health
-	player.health_changed.emit(player.health, player.max_health)
+	# Your wounds come down with you: no free heal (bandages are on the racks).
 	Fx.popup(player, player.global_position + Vector2(0, -100), "THE CROWD GOES WILD", Color(1.0, 0.85, 0.4))
+	if level != null and b.get_script() != PIT_MASTER and floor_index < FLOOR_SCENES.size() - 1:
+		cage_due = true   # After the shop, the cage comes down for you.
 	if b.get_script() == PIT_MASTER:
 		won = true
 		_victory.call_deferred()
@@ -517,9 +567,13 @@ func _victory() -> void:
 	Sfx.ui(self, "crowd_cheer")
 	var new_best := SaveData.record_run(score, wave, true)
 	best_score = SaveData.best_score()
-	var again := "Press %s to fight again." % ("Back" if player.using_pad else "R")
+	var again := "Open the menu (%s) to start a new run." % ("Start" if player.using_pad else "Esc")
 	var head := "VICTORY!  The Pit Master has fallen."
-	hud.show_message("%s\nScore %d%s   Runs won: %d\n%s" % [head, score, "  (NEW BEST!)" if new_best else "", SaveData.victories(), again])
+	if level != null:
+		hud.show_message("%s\nScore %d%s   Runs won: %d\nThe gates are opening: every floor is joined. Fight on as long as you like." % [head, score, "  (NEW BEST!)" if new_best else "", SaveData.victories()])
+		get_tree().create_timer(5.0).timeout.connect(_connect_world)
+	else:
+		hud.show_message("%s\nScore %d%s   Runs won: %d\n%s" % [head, score, "  (NEW BEST!)" if new_best else "", SaveData.victories(), again])
 
 # --- The crowd's demands -----------------------------------------------------------------
 
@@ -576,12 +630,146 @@ func _on_player_died() -> void:
 		return
 	if mode == "combat":
 		Sfx.ui(self, "crowd_roar", -4.0)
+		var again := "Open the menu (%s) to start a new run." % ("Start" if player.using_pad else "Esc")
+		if free_play:
+			# The run was already won; only a better score is kept.
+			if score > SaveData.best_score():
+				SaveData.store("best_score", score)
+			best_score = SaveData.best_score()
+			hud.show_message("The fortress claims you at last, on wave %d.  Score %d   (best %d)\n%s" % [wave, score, best_score, again])
+			return
 		var new_best := SaveData.record_run(score, wave)
 		best_score = SaveData.best_score()
-		var again := "Press %s to fight again." % ("Back" if player.using_pad else "R")
 		if new_best:
 			hud.show_message("NEW BEST!  Score %d on wave %d\n%s" % [score, wave, again])
 		else:
 			hud.show_message("You fell on wave %d.  Score %d   (best %d, wave %d)\n%s" % [wave, score, best_score, SaveData.best_wave(), again])
 		return
-	hud.show_message("You died.\nPress R to try again.")
+	hud.show_message("You died.\nOpen the menu (Esc) to try again.")
+
+# --- Floors -----------------------------------------------------------------------------------
+
+## Which floor a wave is fought on (0-3). After the run is won, wherever you are.
+static func floor_for_wave(n: int) -> int:
+	return clampi((n - 1) / WAVES_PER_FLOOR, 0, FLOOR_SCENES.size() - 1)
+
+## Where waves come in: the floor's doorways (every floor's, once they're joined up).
+func _spawn_points() -> Array:
+	if level == null:
+		return SPAWNS.duplicate()
+	var out := []
+	for l in get_tree().get_nodes_in_group("level"):
+		out.append_array(l.world_spawns())
+	return out
+
+## Go to floor `i`: the old floor (and everything lying about on it) goes, the new one comes in,
+## and you're standing in its cage.
+func _load_floor(i: int) -> void:
+	if level == null:
+		# First floor of the run: the old test room's map leaves.
+		for n in ["Floor", "Hazards", "Walls", "Torches", "Gear"]:
+			var old := get_node_or_null(n)
+			if old != null:
+				remove_child(old)
+				old.queue_free()
+		for c in get_node("Props").get_children():
+			get_node("Props").remove_child(c)
+			c.queue_free()
+	else:
+		remove_child(level)
+		level.queue_free()
+	_clear_leftovers()
+	level = load(FLOOR_SCENES[i]).instantiate()
+	add_child(level)
+	move_child(level, 0)
+	floor_index = i
+	nav.bounds = level.rect()
+	_rebuild_nav_soon()
+	get_tree().call_group("kickable", "rearm")
+	player.global_position = level.world(level.start)
+	player.last_safe = player.global_position
+	player.hurt_velocity = Vector2.ZERO
+	if player.camera != null:
+		player.camera.reset_smoothing()
+	if level.cage() != null:
+		level.cage().arrived()
+
+## Bodies, dropped ammo and gear, grease, steam, fire, floods: none of it comes down with you.
+func _clear_leftovers() -> void:
+	for g in ["body", "bolt", "grease", "steam", "pickup", "gear_pickup", "enemy", "flood_water"]:
+		for n in get_tree().get_nodes_in_group(g):
+			if n == player:
+				continue
+			n.remove_from_group(g)
+			n.queue_free()
+	for c in get_node("Props").get_children():
+		c.queue_free()
+	var fire := get_tree().get_first_node_in_group("fire_field")
+	if fire != null:
+		fire.clear()
+		fire.scorched.clear()
+		fire._kind.clear()
+
+func _rebuild_nav_soon() -> void:
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	if is_instance_valid(nav):
+		nav.rebuild()
+
+func cage_ready() -> bool:
+	return cage_due and not descending
+
+## Into the cage and down to the next floor.
+func _descend() -> void:
+	descending = true
+	var next := floor_index + 1
+	var info: Node2D = load(FLOOR_SCENES[next]).instantiate()
+	var ride := Descent.new()
+	ride.depth = next + 1
+	ride.title = info.title
+	ride.subtitle = info.subtitle
+	info.free()
+	player.velocity = Vector2.ZERO
+	get_tree().paused = true
+	ride.midpoint.connect(func(): _load_floor(next))
+	ride.done.connect(_arrived)
+	add_child(ride)
+
+func _arrived() -> void:
+	get_tree().paused = false
+	descending = false
+	cage_due = false
+	wave_break = 3.0
+	_rebuild_nav_soon()
+	hud.announce_boss(level.title, level.subtitle)
+	Sfx.ui(self, "crowd_cheer", -6.0)
+
+## The run is won: every floor is brought in around the arena and the gates between them open.
+## The fights carry on wherever you go.
+func _connect_world() -> void:
+	if level == null or free_play:
+		return
+	var here: Vector2i = level.grid
+	for i in FLOOR_SCENES.size():
+		if i == floor_index:
+			continue
+		var l: Node2D = load(FLOOR_SCENES[i]).instantiate()
+		l.position = Vector2(l.grid - here) * FLOOR_PITCH
+		add_child(l)
+		move_child(l, 0)
+	var bounds := Rect2()
+	var first := true
+	for l in get_tree().get_nodes_in_group("level"):
+		bounds = l.rect() if first else bounds.merge(l.rect())
+		first = false
+		l.open_gates()
+	nav.bounds = bounds.grow(40.0)
+	_rebuild_nav_soon()
+	get_tree().call_group("kickable", "rearm")
+	won = false
+	free_play = true
+	wave_alive = 0
+	wave_break = 6.0
+	hud.show_message("")
+	hud.show_hint("The gates are open: all four floors are joined up.\nWander where you like. The crowd still wants blood: the waves keep coming.", "", 12.0)
+	Sfx.ui(self, "crowd_roar", -2.0)

@@ -31,6 +31,13 @@ var fall_share := 0.34
 var thresholds: Array = []
 ## Where the boss walks in, if the player isn't standing right there.
 var arena_spot := Vector2.INF
+
+## The floor this boss is fighting on (null in the old test room).
+func level() -> Node:
+	for l in get_tree().get_nodes_in_group("level"):
+		if l.rect().grow(40.0).has_point(global_position):
+			return l
+	return null
 var invulnerable := false
 ## The move in progress ("" for none) and each move's cooldown.
 var move := ""
@@ -44,6 +51,7 @@ var _pain_cd := 0.0
 var _shrug_cd := 0.0
 
 func _ready() -> void:
+	heavy = true
 	if get_node_or_null("CollisionShape2D") == null:
 		var cs := CollisionShape2D.new()
 		cs.name = "CollisionShape2D"

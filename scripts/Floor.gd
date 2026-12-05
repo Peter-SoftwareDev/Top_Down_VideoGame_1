@@ -19,7 +19,7 @@ extends Node2D
 @export var material_cell: int = 16
 
 const Assets = preload("res://scripts/Assets.gd")
-const MATERIALS := ["stone", "straw", "iron", "brick", "water"]
+const MATERIALS := ["stone", "straw", "iron", "brick", "water", "wood", "sand"]
 
 var _sprite: Sprite2D
 var _materials: Image
@@ -40,6 +40,10 @@ func _ready() -> void:
 	if materials_path != "":
 		_materials = Assets.image(materials_path)
 	queue_redraw()
+
+## Is this world position on this floor (or just off its edge, in a wall or doorway)?
+func contains(world_pos: Vector2) -> bool:
+	return Rect2(global_position - size * 0.5, size).grow(24.0).has_point(world_pos)
 
 ## The floor material at a world position: "stone", "straw", "iron", "brick" or "water".
 func material_at(world_pos: Vector2) -> String:
@@ -169,6 +173,33 @@ func drain() -> void:
 	_water_done = false
 	_water_spots.clear()
 	queue_redraw()
+
+## Drain one flood (a sluice's channel running dry), leaving any others.
+func drain_rect(world_rect: Rect2) -> void:
+	var i := flood_rects.find(world_rect)
+	if i < 0:
+		return
+	flood_rects.remove_at(i)
+	var a := cell_at(world_rect.position)
+	var b := cell_at(world_rect.end - Vector2(0.01, 0.01))
+	for y in range(a.y, b.y + 1):
+		for x in range(a.x, b.x + 1):
+			var c := Vector2i(x, y)
+			if not _flooded.has(c):
+				continue
+			var still := false   # Another flood still covers this cell.
+			for r in flood_rects:
+				if r.has_point(cell_center(c)):
+					still = true
+					break
+			if not still:
+				_materials.set_pixel(x, y, _flooded[c])
+				_flooded.erase(c)
+	_water_done = false
+	_water_spots.clear()
+	var field := get_tree().get_first_node_in_group("fire_field")
+	if field != null:
+		field.forget_floor(world_rect)
 
 func is_flooded(world_pos: Vector2) -> bool:
 	return _flooded.has(cell_at(world_pos))

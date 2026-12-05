@@ -271,9 +271,22 @@ func _cleaver_hit(p: Node) -> void:
 
 func _release_hounds(n: int) -> void:
 	Sfx.play(self, "hound_bark")
+	var l := level()
+	var kennels := []
+	if l != null:
+		for k in l.kennels:
+			kennels.append(k + l.global_position)
 	for i in n:
 		var h: Node2D = HOUND_SCENE.instantiate()
-		summon(h, free_spot_near(global_position, 90.0, 260.0, 14.0))
+		if kennels.is_empty():
+			summon(h, free_spot_near(global_position, 90.0, 260.0, 14.0))
+		else:
+			# Out of the kennels, through the doors, and straight for you.
+			var k: Vector2 = kennels[i % kennels.size()]
+			summon(h, free_spot_near(k, 0.0, 60.0, 14.0))
+			Fx.popup(h, k + Vector2(0, -30), "THE KENNELS!", Color(1.0, 0.6, 0.35))
+	for door in get_tree().get_nodes_in_group("kennel_door"):
+		door.open_door()
 
 # --- Looks ----------------------------------------------------------------------------------
 

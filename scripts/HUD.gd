@@ -159,7 +159,7 @@ func _draw_status_and_help(vp: Vector2, light: Color) -> void:
 	if Player.using_pad:
 		help = [
 			"Left stick move  |  Right stick aim  |  RT attack (hold to draw a bow)  |  LT kick  |  hit a wind-up to PARRY",
-			"LB / RB switch weapon  |  A dodge (rolls out fire)  |  X buy / pick up  |  B crouch  |  Start pause  |  Back restart",
+			"LB / RB switch weapon  |  A dodge (rolls out fire)  |  X buy / pick up  |  B crouch  |  Start pause",
 		]
 	for i in help.size():
 		_text(Vector2(16, vp.y - 34 + i * 18), help[i], 13, Color(0.8, 0.78, 0.72, 0.8))

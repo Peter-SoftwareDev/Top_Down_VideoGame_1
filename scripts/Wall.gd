@@ -15,9 +15,31 @@ const L = preload("res://scripts/Layers.gd")
 		low = value
 		queue_redraw()
 
+## How it's drawn: masonry, iron "bars" (a cell front: you see through, can't pass),
+## "pipe" (the Foundry's steam pipes), "stands" (the arena's crowded terraces), "table".
+@export_enum("masonry", "bars", "pipe", "stands", "table") var style: String = "masonry":
+	set(value):
+		style = value
+		queue_redraw()
+## Bars only: a door that can be thrown open ("cell_door": the Gaolwarden's cells,
+## "kennel_door": the Pit Master's kennels). Empty for fixed bars.
+@export var door_group: String = ""
+
+var door_open := false
+var _shape: CollisionShape2D
+var _t := 0.0
+
 func _ready() -> void:
 	if Engine.is_editor_hint():
 		return
+	if style == "bars":
+		low = true   # See through, can't pass.
+	if door_group != "":
+		add_to_group(door_group)
+	if style == "stands":
+		set_process(true)
+	else:
+		set_process(false)
 	collision_layer = L.LOW_WALL if low else L.WORLD
 	collision_mask = 0
 	var cs := CollisionShape2D.new()
@@ -25,6 +47,7 @@ func _ready() -> void:
 	rect.size = size
 	cs.shape = rect
 	add_child(cs)
+	_shape = cs
 	if not low:
 		var occ := LightOccluder2D.new()
 		var poly := OccluderPolygon2D.new()
@@ -33,12 +56,41 @@ func _ready() -> void:
 		occ.occluder = poly
 		add_child(occ)
 
+## A cell or kennel door swings open: the way is clear.
+func open_door() -> void:
+	if door_open:
+		return
+	door_open = true
+	if _shape != null:
+		_shape.set_deferred("disabled", true)
+	queue_redraw()
+	for n in get_tree().get_nodes_in_group("nav"):
+		n.rebuild.call_deferred()
+
+func _process(delta: float) -> void:
+	_t += delta
+	if Engine.get_physics_frames() % 4 == 0:
+		queue_redraw()
+
 ## Seen from above at a slight angle: irregular capstones on top, and a strip of brick
 ## courses on the front face so walls have height.
 func _draw() -> void:
 	var r := Rect2(-size * 0.5, size)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(position.x * 31.0 + position.y * 17.0 + size.x)
+	match style:
+		"bars":
+			_draw_bars(r)
+			return
+		"pipe":
+			_draw_pipe(r, rng)
+			return
+		"stands":
+			_draw_stands(r, rng)
+			return
+		"table":
+			_draw_table(r, rng)
+			return
 	if low:
 		_draw_rubble(r, rng)
 		return
@@ -100,3 +152,92 @@ func _draw_rubble(r: Rect2, rng: RandomNumberGenerator) -> void:
 		draw_circle(p + Vector2(0, 1), rad, Color(0.1, 0.09, 0.12))
 		draw_circle(p, rad, Color(0.3, 0.28, 0.32).lerp(Color(0.44, 0.41, 0.45), shade))
 		draw_circle(p - Vector2(rad * 0.3, rad * 0.35), rad * 0.4, Color(0.52, 0.49, 0.53, 0.6))
+
+## Iron bars set in a stone sill. An open door shows only the sill and the hinge post.
+func _draw_bars(r: Rect2) -> void:
+	var wide := r.size.x >= r.size.y
+	draw_rect(r, Color(0.2, 0.19, 0.21))
+	var iron := Color(0.2, 0.19, 0.2)
+	var hi := Color(0.52, 0.48, 0.45)
+	if door_open:
+		# The door swung back against the wall: a short stub of bars at one end.
+		var stub := Rect2(r.position, Vector2(10.0, r.size.y) if wide else Vector2(r.size.x, 10.0))
+		draw_rect(stub, iron)
+		return
+	var length := r.size.x if wide else r.size.y
+	var n := int(length / 9.0)
+	for i in n + 1:
+		var t := r.position + (Vector2(i * length / n, r.size.y * 0.5) if wide else Vector2(r.size.x * 0.5, i * length / n))
+		draw_circle(t, 2.2, iron)
+		draw_circle(t - Vector2(0.6, 0.6), 0.9, hi)
+	if wide:
+		draw_line(Vector2(r.position.x, r.get_center().y), Vector2(r.end.x, r.get_center().y), iron, 1.5)
+	else:
+		draw_line(Vector2(r.get_center().x, r.position.y), Vector2(r.get_center().x, r.end.y), iron, 1.5)
+	if door_group != "":
+		# The lock plate.
+		var c := r.get_center()
+		draw_rect(Rect2(c - Vector2(4, 4), Vector2(8, 8)), Color(0.35, 0.27, 0.16))
+		draw_rect(Rect2(c - Vector2(1, 2), Vector2(2, 4)), Color(0.08, 0.06, 0.05))
+
+## Big riveted steam pipes on brackets, with flanges every so often.
+func _draw_pipe(r: Rect2, rng: RandomNumberGenerator) -> void:
+	var wide := r.size.x >= r.size.y
+	var length := r.size.x if wide else r.size.y
+	var thick := r.size.y if wide else r.size.x
+	draw_rect(r, Color(0.09, 0.08, 0.08))
+	var bands := 6
+	for b in bands:
+		var t := float(b) / bands
+		# Rounded shading across the pipe: dark edges, a bright stripe a third of the way in.
+		var lit := 1.0 - absf(t - 0.33) * 1.6
+		var c := Color(0.22, 0.17, 0.14).lerp(Color(0.58, 0.44, 0.33), clampf(lit, 0.0, 1.0))
+		var band := Rect2(r.position + (Vector2(0, t * thick) if wide else Vector2(t * thick, 0)), Vector2(length, thick / bands) if wide else Vector2(thick / bands, length))
+		draw_rect(band, c)
+	var x := rng.randf_range(20.0, 50.0)
+	while x < length - 6.0:
+		var fl := Rect2(r.position + (Vector2(x, -2) if wide else Vector2(-2, x)), Vector2(6, thick + 4) if wide else Vector2(thick + 4, 6))
+		draw_rect(fl, Color(0.3, 0.24, 0.2))
+		draw_rect(fl, Color(0.1, 0.08, 0.07), false, 1.0)
+		x += rng.randf_range(70.0, 120.0)
+	draw_rect(r, Color(0.06, 0.05, 0.05), false, 1.5)
+
+## The arena's terraces: stepped stone benches packed with a bobbing crowd.
+func _draw_stands(r: Rect2, rng: RandomNumberGenerator) -> void:
+	draw_rect(r, Color(0.12, 0.11, 0.13))
+	var wide := r.size.x >= r.size.y
+	var across := r.size.y if wide else r.size.x
+	var along := r.size.x if wide else r.size.y
+	var tiers := maxi(2, int(across / 26.0))
+	for i in tiers:
+		var t0 := float(i) / tiers
+		var step := Rect2(r.position + (Vector2(0, t0 * across) if wide else Vector2(t0 * across, 0)), Vector2(along, across / tiers) if wide else Vector2(across / tiers, along))
+		draw_rect(step.grow(-1.0), Color(0.24, 0.22, 0.24).lerp(Color(0.34, 0.31, 0.33), float(i) / tiers))
+		# The crowd on this tier: heads and shoulders, colours of rags and hoods.
+		var p := 6.0
+		while p < along - 6.0:
+			var bob := sin(_t * (3.0 + rng.randf() * 3.0) + p * 0.3 + i) * 1.5 if rng.randf() < 0.6 else 0.0
+			var centre := step.get_center()
+			var at := Vector2(step.position.x + p, centre.y + bob) if wide else Vector2(centre.x + bob, step.position.y + p)
+			if rng.randf() < 0.8:
+				var cloth: Color = [Color(0.35, 0.22, 0.18), Color(0.28, 0.28, 0.22), Color(0.4, 0.33, 0.24), Color(0.22, 0.2, 0.26), Color(0.45, 0.2, 0.16)][rng.randi() % 5]
+				draw_circle(at + Vector2(0, 2), 5.0, cloth)
+				draw_circle(at - Vector2(0, 2), 3.2, Color(0.62, 0.48, 0.38).lerp(Color(0.38, 0.28, 0.22), rng.randf()))
+				if rng.randf() < 0.07:   # an arm raised
+					draw_line(at, at + Vector2(rng.randf_range(-3, 3), -9 + bob), Color(0.62, 0.48, 0.38), 2.0)
+			p += rng.randf_range(9.0, 14.0)
+	draw_rect(r, Color(0.06, 0.05, 0.07), false, 2.0)
+
+## A heavy trestle table: planks and a couple of tankards.
+func _draw_table(r: Rect2, rng: RandomNumberGenerator) -> void:
+	draw_rect(r.grow(1.0), Color(0.08, 0.06, 0.05))
+	var wide := r.size.x >= r.size.y
+	var n := maxi(2, int((r.size.y if wide else r.size.x) / 9.0))
+	for i in n:
+		var t := float(i) / n
+		var pl := Rect2(r.position + (Vector2(0, t * r.size.y) if wide else Vector2(t * r.size.x, 0)), Vector2(r.size.x, r.size.y / n) if wide else Vector2(r.size.x / n, r.size.y)).grow(-0.5)
+		draw_rect(pl, Color(0.36, 0.25, 0.15).lerp(Color(0.46, 0.33, 0.2), rng.randf()))
+	for i in 3:
+		var p := r.position + Vector2(rng.randf_range(6, r.size.x - 6), rng.randf_range(5, r.size.y - 5))
+		draw_circle(p, 3.0, Color(0.5, 0.45, 0.38))
+		draw_circle(p, 1.8, Color(0.18, 0.12, 0.08))

@@ -122,7 +122,7 @@ func _boss_tick(delta: float) -> void:
 	# What cools him: steam, a valve's jet, water underfoot.
 	var p := global_position
 	var wet := false
-	var f := get_tree().get_first_node_in_group("floor")
+	var f := Fx.floor_at(self, p)
 	if f != null and f.material_at(p) == "water":
 		wet = true
 	if not wet and Fx.in_steam(self, p):

@@ -84,6 +84,8 @@ const CONE_RAYS := 14
 
 # Per-type tunables. Enemy types (Gaoler.gd, Hound.gd) change these before calling super._ready().
 var radius := RADIUS
+## Big, armoured bodies (Gaolers, shield guards, bosses): rotten planks give way under them.
+var heavy := false
 var close_sense := CLOSE_SENSE
 var close_sense_through_walls := false   # Hounds smell you behind cover.
 ## Can a disguise fool this enemy? (Hounds go by smell.)
@@ -585,7 +587,7 @@ func extinguish_fire() -> void:
 	Fx.ring(self, global_position, 22.0, Color(0.8, 0.85, 0.9, 0.8))
 
 func _in_water() -> bool:
-	var f := get_tree().get_first_node_in_group("floor")
+	var f := Fx.floor_at(self, global_position)
 	return f != null and f.material_at(global_position) == "water"
 
 func _burn(delta: float) -> void:
@@ -610,7 +612,7 @@ func _burn(delta: float) -> void:
 func _do_panic(delta: float) -> void:
 	# Run for the nearest puddle if there's one close enough; otherwise flail about.
 	if _water_goal == Vector2.INF and _panic_t <= 0.0:
-		var f := get_tree().get_first_node_in_group("floor")
+		var f := Fx.floor_at(self, global_position)
 		if f != null:
 			_water_goal = f.nearest_water(global_position, 320.0)
 			_water_stuck = 0.0

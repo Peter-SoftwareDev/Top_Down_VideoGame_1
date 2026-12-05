@@ -64,7 +64,7 @@ func kind_at(c: Vector2i) -> String:
 		return _kind[c]
 	var p := center_of(c)
 	var k := "bare"
-	var floor_node := get_tree().get_first_node_in_group("floor")
+	var floor_node := Fx.floor_at(self, p)
 	var space := get_world_2d().direct_space_state
 	var q := PhysicsPointQueryParameters2D.new()
 	q.position = p
@@ -81,7 +81,7 @@ func kind_at(c: Vector2i) -> String:
 			if m == "water" and o == Vector2.ZERO:
 				k = "water"
 				break
-			if m == "straw":
+			if m == "straw" or m == "wood":   # Old planks burn like bedding.
 				straw += 1
 		if k == "bare" and straw >= 2:
 			k = "straw"
@@ -146,7 +146,7 @@ func ignite_cell(c: Vector2i, fuel: float, forced: bool = true) -> bool:
 
 func ignite_at(pos: Vector2, fuel: float) -> bool:
 	# Landing in a puddle (finer than the fire grid): a hiss of steam, no fire.
-	var f := get_tree().get_first_node_in_group("floor")
+	var f := Fx.floor_at(self, pos)
 	if f != null and fuel >= FUEL.spark and f.material_at(pos) == "water":
 		steam_at(pos, 34.0)
 		return false

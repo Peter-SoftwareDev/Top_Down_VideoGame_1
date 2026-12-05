@@ -1,6 +1,6 @@
 extends CanvasLayer
-## Esc pauses: Resume, Restart room, Quit, and the controls. R restarts the room
-## at any time, paused or not (this node keeps running while the game is paused).
+## Esc pauses: Resume, Quit, the controls, and a debug button to restart the run from
+## scratch. (Runs are long now: there's no restart key to hit by accident.)
 
 const Sfx = preload("res://scripts/Sfx.gd")
 
@@ -28,7 +28,7 @@ func _ready() -> void:
 	center.add_child(column)
 	column.add_child(_label("PAUSED", 32, Color(0.95, 0.92, 0.85)))
 	_resume_button = _button(column, "Resume   (Esc)", resume)
-	_button(column, "Restart room   (R)", restart)
+	_button(column, "Restart run   (debug)", restart)
 	if main != null and main.mode != "combat":
 		_button(column, "Change loadout", change_loadout)
 	_button(column, "Quit to desktop", quit)
@@ -65,14 +65,11 @@ func _button(parent: Control, text: String, action: Callable) -> Button:
 	return b
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("restart"):
-		get_viewport().set_input_as_handled()
-		restart()
-	elif event.is_action_pressed("menu"):
+	if event.is_action_pressed("menu"):
 		get_viewport().set_input_as_handled()
 		if open:
 			resume()
-		elif not get_tree().paused:   # Don't pause over the upgrade draft or loadout select.
+		elif not get_tree().paused or _player_dead():   # Not over the upgrade draft or loadout select.
 			pause()
 
 func pause() -> void:
@@ -98,3 +95,7 @@ func change_loadout() -> void:
 
 func quit() -> void:
 	get_tree().quit()
+
+func _player_dead() -> bool:
+	var p := get_tree().get_first_node_in_group("player")
+	return p != null and p.is_dead
