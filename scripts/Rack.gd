@@ -96,7 +96,13 @@ func blocked_reason(player: Node) -> String:
 ## The second line of the prompt: what it does for you.
 func detail(player: Node) -> String:
 	match kind:
-		"weapon", "item":
+		"weapon":
+			var old: String = player.carried_in_class(Arsenal.weapon_class(item))
+			if old != "" and old != item:
+				var back := Arsenal.trade_in(old)
+				return "Replaces your %s%s.  %s" % [Arsenal.WEAPONS[old].name, (" (+%d trade-in)" % back) if back > 0 else "", Arsenal.WEAPONS[item].desc]
+			return "%s.  %s" % [Arsenal.CLASS_NAMES[Arsenal.weapon_class(item)], Arsenal.WEAPONS[item].desc]
+		"item":
 			return Arsenal.WEAPONS[item].desc
 		"armour":
 			return player.gear_change_text(slot, tier)
@@ -116,6 +122,17 @@ func buy(player: Node) -> bool:
 		"weapon":
 			player.give_weapon(item)
 			sold_out = true
+			var old: String = player.last_replaced
+			if old != "":
+				# The old one goes back on its rack (if it came from one here), half its price back.
+				var back := Arsenal.trade_in(old)
+				m.purse += back
+				if back > 0:
+					Fx.popup(player, player.global_position + Vector2(0, -70), "+%d trade-in" % back, Color(1.0, 0.85, 0.4))
+				for r in get_tree().get_nodes_in_group("rack"):
+					if r.kind == "weapon" and r.item == old:
+						r.sold_out = false
+						r.queue_redraw()
 		"item":
 			player.give_weapon(item, false)
 		"armour":

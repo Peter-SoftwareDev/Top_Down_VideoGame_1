@@ -150,6 +150,36 @@ const WEAPONS := {
 	},
 }
 
+## Weapons come in three classes, and you carry ONE of each: buying a weapon of a class you
+## already hold replaces the old one (it goes back to its rack, and you get half its price
+## back). Weakest first in each list. Throwables are carried alongside, up to 3 of each.
+const CLASSES := {
+	"sidearm": ["rusty", "skillet", "sword"],
+	"heavy": ["flail", "pike", "maul"],
+	"ranged": ["sling", "bow", "crossbow"],
+}
+const CLASS_ORDER := ["sidearm", "heavy", "ranged"]
+const CLASS_NAMES := {"sidearm": "Sidearm", "heavy": "Two-hander", "ranged": "Ranged", "throw": "Throwable"}
+
+## "sidearm", "heavy", "ranged", or "throw" for throwables.
+static func weapon_class(id: String) -> String:
+	for c in CLASSES:
+		if (CLASSES[c] as Array).has(id):
+			return c
+	return "throw" if is_throwable(id) else "sidearm"
+
+## Hotbar order: sidearm, two-hander, ranged, then the throwables.
+static func slot_rank(id: String) -> int:
+	var c := weapon_class(id)
+	var i := CLASS_ORDER.find(c)
+	if i >= 0:
+		return i
+	return 10 + WEAPONS.keys().find(id)
+
+## What you get back for a weapon you trade in for a better one of its class.
+static func trade_in(id: String) -> int:
+	return int(WEAPONS.get(id, {}).get("price", 0) / 2)
+
 static func max_level(id: String) -> int:
 	var w: Dictionary = WEAPONS[id]
 	return w.levels.size() + (1 if w.has("forks") else 0)

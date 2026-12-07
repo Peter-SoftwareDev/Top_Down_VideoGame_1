@@ -151,16 +151,19 @@ func _draw_status_and_help(vp: Vector2, light: Color) -> void:
 	_draw_pickup_prompt()
 	if main.mode == "combat":
 		_draw_hotbar(vp)
+		_draw_break(vp)
 
 	var help := [
 		"WASD move  |  Mouse aim  |  LMB attack (hold to draw a bow)  |  RMB kick  |  hit a wind-up to PARRY",
-		"1-9 / wheel switch weapon  |  Space dodge (rolls out fire)  |  F buy / pick up  |  Kick braziers and coils  |  Esc pause",
+		"1-9 / wheel switch weapon  |  Space dodge (rolls out fire)  |  F buy / pick up  |  Tab upgrades  |  R ready  |  Esc pause",
 	]
 	if Player.using_pad:
 		help = [
 			"Left stick move  |  Right stick aim  |  RT attack (hold to draw a bow)  |  LT kick  |  hit a wind-up to PARRY",
-			"LB / RB switch weapon  |  A dodge (rolls out fire)  |  X buy / pick up  |  B crouch  |  Start pause",
+			"LB / RB switch weapon  |  A dodge  |  X buy / pick up  |  B crouch  |  Back upgrades  |  Y ready  |  Start pause",
 		]
+	if main.get("drafting"):
+		help = []   # The upgrade trees have their own footer.
 	for i in help.size():
 		_text(Vector2(16, vp.y - 34 + i * 18), help[i], 13, Color(0.8, 0.78, 0.72, 0.8))
 
@@ -232,7 +235,7 @@ func _draw_hint(vp: Vector2) -> void:
 func _draw_hotbar(vp: Vector2) -> void:
 	const A = preload("res://scripts/Arsenal.gd")
 	var owned: Array = player.owned
-	var w := 74.0
+	var w := 86.0
 	var h := 50.0
 	var gap := 6.0
 	var total := owned.size() * (w + gap) - gap
@@ -247,6 +250,10 @@ func _draw_hotbar(vp: Vector2) -> void:
 		canvas.draw_rect(r, Color(1.0, 0.85, 0.4) if current else Color(0.3, 0.28, 0.25), false, 2.0 if current else 1.0)
 		_text(r.position + Vector2(4, 12), str(i + 1), 11, Color(0.6, 0.58, 0.54))
 		_text(r.position + Vector2(16, 14), info.short, 13, Color(0.95, 0.92, 0.85) if current else Color(0.75, 0.73, 0.68))
+		var cls: String = A.weapon_class(id)
+		var tag: String = {"sidearm": "1H", "heavy": "2H", "ranged": "RNG"}.get(cls, "")
+		if tag != "":
+			_text(r.position + Vector2(w - 6 - _text_width(tag, 9), 12), tag, 9, Color(0.55, 0.53, 0.5))
 		var sub := ""
 		if A.is_throwable(id):
 			sub = "x%d" % player.items.get(id, 0)
@@ -322,3 +329,19 @@ func _draw_message(vp: Vector2, light: Color) -> void:
 			var fs := 28 if i == 0 else 16
 			var w := _text_width(parts[i], fs)
 			_text(Vector2((vp.x - w) * 0.5, vp.y * 0.5 - h * 0.5 + 44 + i * 34), parts[i], fs, light)
+
+## Between waves: how long until the next one, and how to skip ahead or open the trees.
+func _draw_break(vp: Vector2) -> void:
+	if main.wave_alive > 0 or main.won or player.is_dead or main.get("descending") or main.wave_break > 999.0:
+		return
+	if main.drafting:
+		return   # The trees show their own countdown.
+	var pad: bool = player.using_pad
+	var head := "THE CAGE IS WAITING" if main.get("cage_due") else ("WAVE %d IN %d" % [main.wave + 1, ceili(maxf(main.wave_break, 0.0))])
+	var sub := ("%s upgrades" % ("Back" if pad else "Tab")) if main.get("cage_due") else ("%s ready    %s upgrades    %s buy at a rack" % ["Y" if pad else "R", "Back" if pad else "Tab", "X" if pad else "F"])
+	var w := maxf(_text_width(head, 22), _text_width(sub, 13)) + 40.0
+	var top := 14.0
+	canvas.draw_rect(Rect2((vp.x - w) * 0.5, top, w, 54), Color(0, 0, 0, 0.55))
+	var hurry: bool = main.wave_break < 5.0 and not main.get("cage_due")
+	_text(Vector2((vp.x - _text_width(head, 22)) * 0.5, top + 25), head, 22, Color(1.0, 0.55, 0.4) if hurry else Color(1.0, 0.88, 0.6))
+	_text(Vector2((vp.x - _text_width(sub, 13)) * 0.5, top + 45), sub, 13, Color(0.8, 0.78, 0.72))

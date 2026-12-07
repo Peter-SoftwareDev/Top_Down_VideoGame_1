@@ -10,7 +10,9 @@
 > - **You start weak:** a rusty two-hit blade, one kick charge, 4 health. Points are money, spent in two places:
 >   - **The Pit Master's racks** in the hall: weapons, armour, wasps, grease, fire pots, Rift shards, bolts and bandages. Stand at one and press **F**. They're open even mid-wave, and the good stuff is in risky spots: the pike on the chasm's rim, the maul beside the cistern, the bow out on the bridge.
 >   - **Upgrade trees** between waves: **Boot** (kick), **Hide** (survival) and **Crowd** (points). Each is a chain of small steps with either/or forks, so your build commits.
+> - **The break between waves:** a countdown on screen (15 seconds before a floor's first wave, 25 between waves) to buy at the racks, spend in the trees and learn the floor. Press **R** (pad **Y**) when you're ready to start the next wave early. The **upgrade trees open by themselves after a wave but don't pause the game**: you can walk about behind them, go and buy at a rack, and the countdown keeps running. **Tab** (pad **Back**) closes and reopens them. Attacks are held while they're open, so clicking a button never swings your weapon. The wave comes in when the countdown runs out, and the trees are put away.
 > - **The Cinder Foundry:** a new wing south of the Channel and the Dark Hall, through two doorways. Soot-stained brick, iron plates (loud) around a burning furnace and two casting pits, and a cooled slag channel. Waves now come in from doorways a fair way off rather than from the far corners of the map.
+> - **One weapon of each kind:** a **sidearm** (rusty blade, skillet, sword), a **two-hander** (flail, pike, maul) and a **ranged** weapon (sling, shortbow, crossbow), plus throwables. Buying a weapon of a kind you already carry **replaces** it in the same hotbar slot (the rack tells you first: "Replaces your Rusty blade"): you get half the old one's price back and it goes back on its rack. Buy it back later and its levels and mastery are as you left them. The hotbar is always in the same order: 1 sidearm, 2 two-hander, 3 ranged, then throwables, each tagged 1H / 2H / RNG.
 > - **Weapons are yours for the run** (a hotbar: 1-9 or the mouse wheel). Each starts at level I, deliberately modest. **Kills with a weapon build its mastery**; once there, buy its next level in the trees. **Level IV is a fork** between two versions.
 >   - **Sword:** grows a finisher; IV *Whirlwind* (spinning finisher) or *Duellist* (fast cuts, ripostes).
 >   - **Pike:** long, narrow reach; IV *Skewer* or *Long step*.
@@ -124,10 +126,12 @@ A gray-box test area for physics combat, before building real floors, keys and p
 | Crouch | Hold C or Ctrl |
 | Pause menu (resume, restart run (debug), change loadout in the sandbox, quit) | Esc |
 | Pick up gear you're standing on | F |
+| Between waves: start the next wave now | R |
+| Between waves: open / close the upgrade trees | Tab |
 | Cycle whole gear sets (testing, sandbox only) | G |
 | Debug panel (start a wave, spawn enemies, give items, god mode) | F1 |
 
-**Gamepad** (Xbox layout): left stick move, right stick aim, RT attack, LT kick, A dodge, X buy / pick up, B crouch, LB / RB switch weapon, Start pause.
+**Gamepad** (Xbox layout): left stick move, right stick aim, RT attack, LT kick, A dodge, X buy / pick up, B crouch, LB / RB switch weapon, Start pause, Y ready (between waves), Back upgrade trees.
 
 ## Floor art
 

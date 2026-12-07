@@ -4,6 +4,8 @@ extends CanvasLayer
 ## Weapons have their own track: once a weapon's mastery (kills with it) is high enough,
 ## its next level can be bought here, and level IV is a fork between two versions.
 ## Weapons themselves are bought from the racks on the map, not here.
+## It doesn't pause the game: you can walk about behind it (attacks wait until it's closed),
+## and the break before the next wave keeps counting down. Tab closes and reopens it.
 
 const Sfx = preload("res://scripts/Sfx.gd")
 
@@ -46,6 +48,7 @@ const GREEN := Color(0.45, 0.75, 0.45)
 var main: Node
 var player: Node
 var _ui: Control
+var _timer_label: Label
 
 func _ready() -> void:
 	layer = 50
@@ -117,14 +120,20 @@ func finish() -> void:
 	closed.emit()
 	queue_free()
 
-func _unhandled_input(event: InputEvent) -> void:
-	var go: bool = event is InputEventKey and event.pressed and not event.echo \
-			and (event.physical_keycode == KEY_SPACE or event.physical_keycode == KEY_ENTER)
-	# Start or Y on a gamepad (A presses whichever button has focus).
-	go = go or (event is InputEventJoypadButton and event.pressed and event.button_index in [JOY_BUTTON_START, JOY_BUTTON_Y])
-	if go:
-		get_viewport().set_input_as_handled()
-		finish()
+## Start the next wave now (the Ready button; R or Y also works, through Main).
+func ready_now() -> void:
+	if main != null and main.has_method("ready_up"):
+		main.ready_up()
+	finish()
+
+func _process(_delta: float) -> void:
+	if _timer_label != null and main != null:
+		_timer_label.text = _countdown_text()
+
+func _countdown_text() -> String:
+	if main.get("cage_due"):
+		return "The cage is waiting"
+	return "Next wave in %d" % ceili(maxf(main.wave_break, 0.0))
 
 # --- UI ----------------------------------------------------------------------------
 
@@ -135,13 +144,15 @@ func _build() -> void:
 	_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_ui)
 	var bg := ColorRect.new()
-	bg.color = Color(0.03, 0.03, 0.05, 0.9)
+	bg.color = Color(0.03, 0.03, 0.05, 0.25)   # See-through: the game goes on behind it.
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_ui.add_child(bg)
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 18)
+	margin.add_theme_constant_override("margin_top", 112)   # Below the HUD: health and the wave box stay in view.
 	_ui.add_child(margin)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 10)
@@ -149,6 +160,11 @@ func _build() -> void:
 	var head := HBoxContainer.new()
 	column.add_child(head)
 	head.add_child(_label("Wave %d cleared" % main.wave, 24, Color(0.95, 0.92, 0.85)))
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(30, 0)
+	head.add_child(gap)
+	_timer_label = _label(_countdown_text(), 22, Color(1.0, 0.6, 0.45))
+	head.add_child(_timer_label)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)
@@ -158,27 +174,43 @@ func _build() -> void:
 	row.add_theme_constant_override("separation", 12)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(row)
-	for t in TREES:
-		row.add_child(_tree_column(t))
+	# Two trees down each side, the middle left clear so you can see yourself walking about.
+	row.add_child(_tree_column(TREES[0]))
+	row.add_child(_tree_column(TREES[1]))
+	var middle := Control.new()
+	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	middle.size_flags_stretch_ratio = 1.5
+	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(middle)
+	row.add_child(_tree_column(TREES[2]))
 	row.add_child(_weapon_column())
 
 	var bottom := HBoxContainer.new()
 	bottom.alignment = BoxContainer.ALIGNMENT_CENTER
 	bottom.add_theme_constant_override("separation", 20)
 	column.add_child(bottom)
-	bottom.add_child(_label("Forks: take one side and the other closes for the run.   Weapons and armour are sold on the racks in the hall.", 13, Color(0.6, 0.58, 0.54)))
+	bottom.add_child(_label("Forks: one side closes the other for the run.  You can walk about with this open; weapons and armour are on the racks.", 13, Color(0.6, 0.58, 0.54)))
+	var pad: bool = player != null and player.get("using_pad")
+	var shut := Button.new()
+	shut.text = "[%s]  Close" % ("Back" if pad else "Tab")
+	shut.custom_minimum_size = Vector2(130, 38)
+	shut.pressed.connect(finish)
+	_style(shut, false, GOLD)
+	bottom.add_child(shut)
 	var go := Button.new()
-	go.text = "[Space]  Next wave"
-	go.custom_minimum_size = Vector2(200, 38)
-	go.pressed.connect(finish)
+	go.text = "[%s]  Ready: next wave" % ("Y" if pad else "R")
+	go.custom_minimum_size = Vector2(220, 38)
+	go.pressed.connect(ready_now)
+	go.disabled = main.get("cage_due") == true
 	_style(go, true, GOLD)
 	bottom.add_child(go)
-	go.grab_focus.call_deferred()   # So a gamepad (or the arrow keys) can move round the buttons.
+	if pad:
+		go.grab_focus.call_deferred()   # So the d-pad can move round the buttons.
 
 func _panel(title: String, sub: String) -> Array:
 	var panel := PanelContainer.new()
 	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.09, 0.085, 0.08)
+	box.bg_color = Color(0.09, 0.085, 0.08, 0.88)
 	box.set_border_width_all(1)
 	box.border_color = Color(0.25, 0.22, 0.18)
 	box.set_corner_radius_all(4)

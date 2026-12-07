@@ -61,7 +61,7 @@ func _ready() -> void:
 		for id in Arsenal.WEAPONS.keys():
 			if id != "rusty":
 				gifts.append([Arsenal.WEAPONS[id].short, give.bind(id)])
-		gifts.append(["All weapons", give_all])
+		gifts.append(["Best of each + items", give_all])
 		gifts.append(["Max levels", max_levels])
 		col.add_child(_grid(gifts, 5))
 		col.add_child(_grid([["+500 points", add_points.bind(500)], ["+5000 points", add_points.bind(5000)]], 2))
@@ -166,9 +166,12 @@ func give(id: String) -> void:
 	if Arsenal.uses_bolts(id):
 		main.player.bolts = main.player.max_bolts
 
+## The best weapon of each class (you carry one of each) and every throwable.
 func give_all() -> void:
+	for c in Arsenal.CLASS_ORDER:
+		main.player.give_weapon((Arsenal.CLASSES[c] as Array).back(), false)
 	for id in Arsenal.WEAPONS.keys():
-		if id != "rusty":
+		if Arsenal.is_throwable(id):
 			main.player.give_weapon(id, false)
 	main.player.bolts = main.player.max_bolts
 

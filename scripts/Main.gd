@@ -125,7 +125,10 @@ const SPAWNS := [Vector2(80, 80), Vector2(1320, 80), Vector2(80, 470), Vector2(1
 ## Waves come in from doorways about this far from you: out of sight, but not a long walk.
 const SPAWN_DIST := 650.0
 const CHAIN_TIME := 3.0          # Kill again within this to keep the chain going.
-const WAVE_BREAK := 3.0
+## The break between waves: time to buy at the racks, spend in the upgrade trees and learn the
+## floor. Press Ready (R / Y) to start the next wave early.
+const WAVE_BREAK := 25.0
+const FIRST_BREAK := 15.0   # Before the first wave of a floor.
 const CAUSE_MULT := {"pit": 3.0, "water": 3.0, "crush": 2.0, "friendly": 2.0, "fire": 2.0, "shock": 2.0, "steam": 2.0}
 
 var wave := 0
@@ -226,7 +229,7 @@ func _ready() -> void:
 		player.charges = 1
 		wave_break = 2.0
 		if level != null:
-			wave_break = 4.0
+			wave_break = FIRST_BREAK
 			hud.announce_boss(level.title, level.subtitle)
 			hud.show_message("PIT FIGHTS\nFour floors, five waves each, a boss at the bottom of each.\nEnvironment kills and chains score more.")
 		else:
@@ -307,15 +310,35 @@ func _physics_process(delta: float) -> void:
 	if chain_timer <= 0.0:
 		chain = 0
 	_update_attack_slots()
+	if wave_alive <= 0 and Input.is_action_just_pressed("trees"):
+		toggle_trees()
 	if cage_due:
 		var cage: Node = level.cage() if level != null else null
 		if cage != null and cage.waiting() and cage.has_player(player) and Input.is_action_just_pressed("interact"):
 			_descend()
 		return
-	if wave_alive <= 0 and not drafting:
+	if wave_alive <= 0:
+		# The break counts down even with the upgrade trees open; Ready skips the rest of it.
+		if Input.is_action_just_pressed("ready"):
+			ready_up()
 		wave_break -= delta
 		if wave_break <= 0.0:
 			_spawn_wave()
+
+## Between waves: start the next wave now.
+func ready_up() -> void:
+	if wave_alive > 0 or cage_due or descending:
+		return
+	wave_break = 0.0
+
+## Between waves: open or close the upgrade trees.
+func toggle_trees() -> void:
+	if drafting:
+		for c in get_children():
+			if c.get_script() == UpgradeTree:
+				c.finish()
+	elif wave_alive <= 0 and not player.is_dead:
+		_open_draft()
 
 ## The closest melee hunters get to attack; everyone else circles and waits their turn.
 func _update_attack_slots() -> void:
@@ -355,15 +378,18 @@ func _wave_roster(n: int) -> Array:
 	for i in (n - 3) / 3: r.append(TOUCHED_SCENE)
 	return r
 
-## Between waves: the shop, where points buy upgrades.
+## Between waves: the upgrade trees. They don't stop the game: walk about, buy at the racks,
+## and the break keeps counting down. Attacks wait until they're closed.
 func _open_draft() -> void:
+	if drafting:
+		return
 	drafting = true
+	player.menu_open = true
 	var tree := UpgradeTree.new()
 	tree.main = self
 	tree.player = player
 	tree.bought.connect(_on_upgrade_bought)
 	tree.closed.connect(_on_shop_closed)
-	get_tree().paused = true
 	add_child(tree)
 
 func _on_upgrade_bought(id: String) -> void:
@@ -373,15 +399,12 @@ func _on_upgrade_bought(id: String) -> void:
 			chain_bonus += 1.5
 
 func _on_shop_closed() -> void:
-	get_tree().paused = false
 	drafting = false
-	wave_break = 2.0
-	if cage_due and level != null and level.cage() != null:
-		level.cage().call_down()
-		hud.show_hint("The cage is coming down for you.\nStep inside and press %s to ride it to the next floor." % "F",
-			"The cage is coming down for you.\nStep inside and press %s to ride it to the next floor." % "X", 20.0)
+	player.menu_open = false
 
 func _spawn_wave() -> void:
+	if drafting:
+		toggle_trees()   # The wave's here: put the trees away.
 	wave += 1
 	gear_dropped_this_wave = false
 	player.second_wind_ready = true
@@ -542,6 +565,10 @@ func _wave_cleared() -> void:
 	if challenge.get("kind", "") == "untouched" and not challenge.failed:
 		_challenge_progress(1)
 	wave_break = WAVE_BREAK
+	if cage_due and level != null and level.cage() != null:
+		level.cage().call_down()
+		hud.show_hint("The cage is coming down for you.\nStep inside and press %s to ride it to the next floor." % "F",
+			"The cage is coming down for you.\nStep inside and press %s to ride it to the next floor." % "X", 20.0)
 	player.armor = player.armor_max
 	Fx.popup(player, player.global_position + Vector2(0, -60), "WAVE %d CLEARED" % wave, Color(0.7, 1.0, 0.6))
 	Sfx.ui(self, "crowd_cheer", -2.0)
@@ -739,7 +766,7 @@ func _arrived() -> void:
 	get_tree().paused = false
 	descending = false
 	cage_due = false
-	wave_break = 3.0
+	wave_break = FIRST_BREAK
 	_rebuild_nav_soon()
 	hud.announce_boss(level.title, level.subtitle)
 	Sfx.ui(self, "crowd_cheer", -6.0)

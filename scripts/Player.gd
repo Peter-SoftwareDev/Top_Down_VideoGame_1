@@ -132,6 +132,10 @@ var weapon := "rusty"
 var upgrades := {}
 ## Hotbar: weapons and throwables you own, in the order you got them. 1-9 / mouse wheel.
 var owned: Array[String] = ["rusty"]
+## The weapon the last purchase replaced ("" if none): it goes back on its rack.
+var last_replaced := ""
+## The upgrade trees are open: you can walk about and buy at racks, but not fight.
+var menu_open := false
 ## Per weapon: level (1-4), the level IV fork ("a"/"b"), and mastery (kills with it).
 var levels := {}
 var forks := {}
@@ -372,7 +376,9 @@ func _physics_process(delta: float) -> void:
 			primary_cd = 0.0
 			charges = secondary_max_charges
 			charge_cd = 0.0
-		if loadout == Loadout.CROSSBOW:
+		if menu_open:
+			drawing = false   # Clicking the trees' buttons mustn't swing or kick.
+		elif loadout == Loadout.CROSSBOW:
 			if Input.is_action_just_pressed("primary"):
 				use_primary()
 		elif brawler_kit and weapon == "bow":
@@ -390,7 +396,7 @@ func _physics_process(delta: float) -> void:
 				use_primary()
 		elif Input.is_action_pressed("primary"):
 			use_primary()
-		if Input.is_action_just_pressed("secondary"):
+		if Input.is_action_just_pressed("secondary") and not menu_open:
 			use_secondary()
 	move_and_slide()
 	_update_knocked()
@@ -666,16 +672,40 @@ func give_weapon(id: String, equip_now: bool = true) -> bool:
 		items[id] = items.get(id, 0) + 1
 		if not owned.has(id):
 			owned.append(id)
+			_sort_hotbar()
 		return true
 	if owned.has(id):
 		return false
+	# One weapon per class: a new one replaces what you carried in that class.
+	var old := carried_in_class(Arsenal.weapon_class(id))
+	var was_held := old != "" and weapon == old
+	if old != "":
+		owned.erase(old)
+		last_replaced = old
+		Fx.popup(self, global_position + Vector2(0, -58), "%s  ->  %s" % [Arsenal.WEAPONS[old].short, Arsenal.WEAPONS[id].short], Color(0.9, 0.85, 0.6))
+	else:
+		last_replaced = ""
 	owned.append(id)
-	levels[id] = 1
-	mastery[id] = 0
+	_sort_hotbar()
+	# Levels and mastery stay with the weapon: buy it back later and it's as you left it.
+	if not levels.has(id):
+		levels[id] = 1
+		mastery[id] = 0
 	bolts = mini(bolts + Arsenal.WEAPONS[id].get("ammo", 0), max_bolts)
-	if equip_now:
+	if equip_now or was_held:
 		switch_to(id)
 	return true
+
+## The weapon you carry in a class ("sidearm", "heavy", "ranged"), or "".
+func carried_in_class(c: String) -> String:
+	for w in owned:
+		if not Arsenal.is_throwable(w) and Arsenal.weapon_class(w) == c:
+			return w
+	return ""
+
+## Keep the hotbar in a fixed order: 1 sidearm, 2 two-hander, 3 ranged, then throwables.
+func _sort_hotbar() -> void:
+	owned.sort_custom(func(a, b): return Arsenal.slot_rank(a) < Arsenal.slot_rank(b))
 
 func switch_to(id: String) -> void:
 	if not owned.has(id) or id == weapon:

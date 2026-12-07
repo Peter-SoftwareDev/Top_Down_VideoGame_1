@@ -9,6 +9,7 @@ const EnemyScript = preload("res://scripts/Enemy.gd")
 const SaveData = preload("res://scripts/SaveData.gd")
 const PlayerScript = preload("res://scripts/Player.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const Arsenal = preload("res://scripts/Arsenal.gd")
 var fails := 0
 var scene: Node
 var deaths := {}
@@ -1106,7 +1107,7 @@ func _run() -> void:
 	for e in get_nodes_in_group("enemy"):
 		e.take_damage(99, "blade", false)
 	await _step(100)
-	_check("clearing a wave opens the upgrade trees", scene.drafting and paused, [scene.drafting, paused])
+	_check("clearing a wave opens the upgrade trees (without pausing)", scene.drafting and not paused, [scene.drafting, paused])
 	_check("kills earn spendable points", scene.purse > 0 and scene.purse == scene.score, [scene.purse, scene.score])
 	var tree: Node = null
 	for n in scene.get_children():
@@ -1214,6 +1215,8 @@ func _run() -> void:
 	await _quickwins()
 	await _bosses()
 	await _floors()
+	await _weapon_classes()
+	await _between_waves()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -1807,7 +1810,7 @@ func _quickwins() -> void:
 	# Q2. Every main action has a gamepad button or stick.
 	var unbound: Array = []
 	for act in ["move_up", "move_down", "move_left", "move_right", "aim_up", "aim_down", "aim_left", "aim_right",
-			"primary", "secondary", "dodge", "interact", "menu", "restart", "weapon_next", "weapon_prev"]:
+			"primary", "secondary", "dodge", "interact", "menu", "ready", "trees", "weapon_next", "weapon_prev"]:
 		var pad := false
 		for ev in InputMap.action_get_events(act):
 			if ev is InputEventJoypadButton or ev is InputEventJoypadMotion:
@@ -1837,7 +1840,7 @@ func _quickwins() -> void:
 	panel.give_all()
 	panel.add_points(500)
 	var purse0: int = scene.purse
-	_check("the debug panel gives every weapon and points", p.owns("maul") and p.owns("bow") and p.items.get("firepot", 0) > 0 and purse0 >= 500, [p.owned, purse0])
+	_check("the debug panel gives the best weapon of each class, every throwable, and points", p.owns("sword") and p.owns("maul") and p.owns("crossbow") and p.items.get("firepot", 0) > 0 and purse0 >= 500, [p.owned, purse0])
 	p.god = true
 	var hp0: int = p.health
 	p.invuln = 0.0
@@ -2462,6 +2465,98 @@ func _floors() -> void:
 	pmenu._unhandled_input(r)
 	await _step(2)
 	_check("R no longer restarts the run", current_scene == before_scene and is_instance_valid(scene) and not pmenu.open)
+	scene.queue_free()
+	scene = null
+	await process_frame
+
+# --- Weapon classes: one of each, the better one replaces the lesser -------------------------
+
+func _weapon_classes() -> void:
+	await _combat_scene()
+	var p = scene.get_node("Player")
+	p.god = true
+	scene.wave_break = 1e9
+	_check("you start with the rusty blade as your sidearm", p.owned == ["rusty"] and p.carried_in_class("sidearm") == "rusty")
+	p.give_weapon("sword")
+	_check("a sword replaces the rusty blade in the same slot", p.owned == ["sword"] and p.weapon == "sword" and not p.owns("rusty"), p.owned)
+	p.give_weapon("crossbow", false)
+	p.give_weapon("pike", false)
+	p.give_weapon("wasps")
+	_check("the hotbar is ordered: sidearm, two-hander, ranged, throwables", p.owned == ["sword", "pike", "crossbow", "wasps"], p.owned)
+	p.switch_to("crossbow")
+	p.levels.crossbow = 3
+	p.give_weapon("sling")
+	_check("a ranged weapon replaces the ranged one, and goes in hand if that was held", p.owned == ["sword", "pike", "sling", "wasps"] and p.weapon == "sling", [p.owned, p.weapon])
+	p.give_weapon("crossbow")
+	_check("buy one back and its levels are as you left them", p.levels.crossbow == 3 and p.owned[2] == "crossbow", p.levels)
+
+	# Racks: the prompt warns, half the old price comes back, and the old weapon's rack restocks.
+	var racks := get_nodes_in_group("rack")
+	var maul_rack: Node = racks.filter(func(r): return r.kind == "weapon" and r.item == "maul")[0]
+	var pike_rack: Node = racks.filter(func(r): return r.kind == "weapon" and r.item == "pike")[0]
+	pike_rack.sold_out = true
+	_check("a rack says what it would replace", maul_rack.detail(p).begins_with("Replaces your Pike"), maul_rack.detail(p))
+	scene.purse = 1000
+	maul_rack.buy(p)
+	var back: int = Arsenal.trade_in("pike")
+	_check("buying the maul trades in the pike: half its price back, and its rack restocked",
+		p.owns("maul") and not p.owns("pike") and scene.purse == 1000 - maul_rack.price + back and not pike_rack.sold_out, [scene.purse, pike_rack.sold_out])
+	scene.queue_free()
+	scene = null
+	await process_frame
+
+# --- The break between waves --------------------------------------------------------------------
+
+func _between_waves() -> void:
+	await _floor_scene()
+	var p = scene.player
+	p.god = true
+	_check("the first wave of a floor waits %d seconds" % int(MainScript.FIRST_BREAK), scene.wave == 0 and scene.wave_break > 10.0, scene.wave_break)
+	# Ready starts it now.
+	Input.action_press("ready")
+	await _step(2)
+	Input.action_release("ready")
+	await _step(2)
+	_check("Ready (R) starts the wave straight away", scene.wave == 1 and scene.wave_alive > 0, [scene.wave, scene.wave_alive])
+	for e in get_nodes_in_group("enemy"):
+		e.take_damage(99, "blade", false)
+	for i in 3000:
+		await physics_frame
+		if scene.drafting:
+			break
+	_check("after a wave: the upgrade trees open, the game is NOT paused, and a long break starts",
+		scene.drafting and not paused and scene.wave_break > 20.0, [scene.drafting, paused, scene.wave_break])
+	var before: Vector2 = p.global_position
+	Input.action_press("move_right")
+	await _step(30)
+	Input.action_release("move_right")
+	_check("you can walk about with the trees open", p.global_position.x > before.x + 30.0, p.global_position - before)
+	var cd: float = p.primary_cd
+	Input.action_press("primary")
+	await _step(3)
+	Input.action_release("primary")
+	_check("but clicking doesn't swing your weapon", p.primary_cd <= cd and p.combo_step == 0, p.primary_cd)
+	var t0: float = scene.wave_break
+	await _step(60)
+	_check("the break counts down with the trees open", scene.wave_break < t0 - 0.5, [t0, scene.wave_break])
+	Input.action_press("trees")
+	await _step(2)
+	Input.action_release("trees")
+	await _step(2)
+	_check("Tab closes the trees, and your attacks come back", not scene.drafting and not p.menu_open)
+	Input.action_press("trees")
+	await _step(2)
+	Input.action_release("trees")
+	await _step(2)
+	_check("Tab opens them again between waves", scene.drafting and p.menu_open)
+	scene.wave_break = 0.05
+	await _step(6)
+	_check("when the break runs out the wave comes in and the trees are put away", scene.wave == 2 and not scene.drafting and not p.menu_open, [scene.wave, scene.drafting])
+	Input.action_press("trees")
+	await _step(2)
+	Input.action_release("trees")
+	await _step(2)
+	_check("no trees mid-wave", not scene.drafting)
 	scene.queue_free()
 	scene = null
 	await process_frame
