@@ -43,6 +43,12 @@ func _ready() -> void:
 	lamp.position = Vector2(0, -10)
 	add_child(lamp)
 
+## What it costs you right now (Patron takes 10% off per rank).
+func cost() -> int:
+	var p := get_tree().get_first_node_in_group("player") if is_inside_tree() else null
+	var off: int = p.upgrades.get("patron", 0) if p != null and "upgrades" in p else 0
+	return int(round(price * (1.0 - 0.1 * off)))
+
 func default_price() -> int:
 	match kind:
 		"weapon", "item":
@@ -80,8 +86,8 @@ func blocked_reason(player: Node) -> String:
 			if player.owns(item):
 				return "already yours"
 		"item":
-			if player.items.get(item, 0) >= Arsenal.MAX_ITEMS:
-				return "carrying %d (max)" % Arsenal.MAX_ITEMS
+			if player.items.get(item, 0) >= player.max_items():
+				return "carrying %d (max)" % player.max_items()
 		"ammo":
 			if player.bolts >= player.max_bolts:
 				return "bolts full"
@@ -89,8 +95,8 @@ func blocked_reason(player: Node) -> String:
 			if player.health >= player.max_health:
 				return "at full health"
 	var m := _main()
-	if m != null and m.purse < price:
-		return "need %d more" % (price - m.purse)
+	if m != null and m.purse < cost():
+		return "need %d more" % (cost() - m.purse)
 	return ""
 
 ## The second line of the prompt: what it does for you.
@@ -117,7 +123,8 @@ func buy(player: Node) -> bool:
 			Fx.popup(player, player.global_position + Vector2(0, -44), blocked_reason(player), Color(0.85, 0.7, 0.6))
 			Sfx.ui(self, "ui")
 		return false
-	m.purse -= price
+	var paid := cost()
+	m.purse -= paid
 	match kind:
 		"weapon":
 			player.give_weapon(item)
@@ -149,7 +156,7 @@ func buy(player: Node) -> bool:
 		"heal":
 			player.health = mini(player.health + HEAL_AMOUNT, player.max_health)
 			player.health_changed.emit(player.health, player.max_health)
-	Fx.popup(player, player.global_position + Vector2(0, -50), "-%d  %s" % [price, title()], Color(1.0, 0.85, 0.4))
+	Fx.popup(player, player.global_position + Vector2(0, -50), "-%d  %s" % [paid, title()], Color(1.0, 0.85, 0.4))
 	Sfx.ui(self, "coins")
 	Fx.ring(self, global_position, 26.0, Color(1.0, 0.85, 0.4, 0.8))
 	queue_redraw()
@@ -172,7 +179,7 @@ func _draw() -> void:
 		draw_arc(Vector2(0, -8), 22.0, 0.0, TAU, 24, Color(1.0, 0.85, 0.4, glow), 1.5)
 	# Price tag (or SOLD).
 	var font := ThemeDB.fallback_font
-	var tag := "SOLD" if sold_out else "%d" % price
+	var tag := "SOLD" if sold_out else "%d" % cost()
 	var w := font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 	draw_rect(Rect2(-w * 0.5 - 3, 6, w + 6, 13), Color(0.1, 0.08, 0.06, 0.85))
 	draw_string(font, Vector2(-w * 0.5, 16), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.85, 0.4) if not sold_out else Color(0.6, 0.55, 0.5))

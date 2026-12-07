@@ -136,6 +136,13 @@ var owned: Array[String] = ["rusty"]
 var last_replaced := ""
 ## The upgrade trees are open: you can walk about and buy at racks, but not fight.
 var menu_open := false
+## Upgrade state: a Haymaker being wound up (seconds held), the kick's power multiplier,
+## double dodge, and the crowd favourite's once-a-floor save.
+var _kick_hold := -1.0
+var _kick_power := 1.0
+var _dodge_chain := 0
+var _last_dodge_ms := -100000
+var favourite_ready := true
 ## Per weapon: level (1-4), the level IV fork ("a"/"b"), and mastery (kills with it).
 var levels := {}
 var forks := {}
@@ -353,6 +360,8 @@ func _physics_process(delta: float) -> void:
 			_end_dodge()
 	else:
 		var speed := CROUCH_SPEED if crouching else SPEED
+		if last_stand():
+			speed *= 1.25
 		if drawing:
 			speed *= 0.55   # Drawing a bow: slow, steady steps.
 		if shocked > 0.0:
@@ -396,7 +405,22 @@ func _physics_process(delta: float) -> void:
 				use_primary()
 		elif Input.is_action_pressed("primary"):
 			use_primary()
-		if Input.is_action_just_pressed("secondary") and not menu_open:
+		if upgrades.has("chargekick") and brawler_kit and not menu_open:
+			# Haymaker: hold to wind up, let go to kick.
+			if Input.is_action_just_pressed("secondary") and charges > 0:
+				_kick_hold = 0.0
+			elif _kick_hold >= 0.0 and Input.is_action_pressed("secondary"):
+				var was := _kick_hold
+				_kick_hold = minf(_kick_hold + delta, 1.0)
+				if was < 1.0 and _kick_hold >= 1.0:
+					Fx.ring(self, global_position, 26.0, Color(1.0, 0.8, 0.4, 0.9))
+					Sfx.play(self, "ui", Vector2.INF, -6.0, 1.6)
+			elif _kick_hold >= 0.0:
+				_kick_power = 1.0 + 1.5 * _kick_hold
+				_kick_hold = -1.0
+				use_secondary()
+				_kick_power = 1.0
+		elif Input.is_action_just_pressed("secondary") and not menu_open:
 			use_secondary()
 	move_and_slide()
 	_update_knocked()
@@ -667,7 +691,7 @@ func owns(id: String) -> bool:
 ## Add a weapon (or throwable) to the hotbar. Returns false if already owned.
 func give_weapon(id: String, equip_now: bool = true) -> bool:
 	if Arsenal.is_throwable(id):
-		if items.get(id, 0) >= Arsenal.MAX_ITEMS:
+		if items.get(id, 0) >= max_items():
 			return false
 		items[id] = items.get(id, 0) + 1
 		if not owned.has(id):
@@ -808,7 +832,7 @@ func _spawn_bolt(dir: Vector2, dmg: int, knock: float, pierce: int = 0, arrow: b
 	b.pierce = pierce
 	b.weapon_id = weapon
 	b.arrow = arrow
-	b.flaming = arrow_lit > 0.0
+	b.flaming = arrow_lit > 0.0 or upgrades.has("flametipped")
 	b.position = global_position + dir * (RADIUS + 6.0)
 	get_parent().add_child(b)
 
@@ -949,6 +973,16 @@ func start_dodge(dir: Vector2) -> void:
 	dodge_dir = dir
 	dodge_time = DODGE_TIME
 	dodge_cd = dodge_cooldown + DODGE_TIME
+	if upgrades.has("doubledodge"):
+		# The first dodge leaves a second one ready straight after; the second costs the cooldown.
+		if Time.get_ticks_msec() - _last_dodge_ms > 1500:
+			_dodge_chain = 0
+		if _dodge_chain == 0:
+			dodge_cd = DODGE_TIME + 0.05
+			_dodge_chain = 1
+		else:
+			_dodge_chain = 0
+		_last_dodge_ms = Time.get_ticks_msec()
 	Sfx.play(self, "dodge")
 	if burn_time > 0.0:
 		extinguish_fire("rolled it out")
@@ -988,14 +1022,25 @@ func _shove() -> void:
 	# A scuff of dust where the planted foot pushes off.
 	Fx.ring(self, global_position + aim * 10.0 + Vector2(0, 6), 14.0, Color(0.7, 0.62, 0.5, 0.5))
 	var hit := false
-	var force := kick_force * (1.6 if crit_ready else 1.0)
+	var force := kick_force * (1.6 if crit_ready else 1.0) * _kick_power
+	var haymaker := _kick_power >= 1.8
+	if haymaker:
+		Fx.popup(self, global_position + Vector2(0, -44), "HAYMAKER!", Color(1.0, 0.8, 0.4))
 	for e in get_tree().get_nodes_in_group("pushable"):
 		if e.is_dying():
 			continue
 		if _in_arc(e, SHOVE_RANGE, kick_arc):
+			if upgrades.has("kindling") and e.get("burn_time") != null and e.burn_time > 0.0:
+				var field := get_tree().get_first_node_in_group("fire_field")
+				if field != null:
+					field.ignite_area(e.global_position, 56.0, field.FUEL.coals)
+					Fx.popup(e, e.global_position + Vector2(0, -40), "KINDLING", Color(1.0, 0.6, 0.25))
+			if haymaker and e.has_method("break_guard"):
+				e.break_guard(aim)
 			# Push straight along the aim so it's easy to predict where things go.
-			if kick_damage > 0 and e.is_in_group("enemy"):
-				e.take_damage(kick_damage, "blade", false)
+			var dmg := kick_damage + (1 if haymaker else 0)
+			if dmg > 0 and e.is_in_group("enemy"):
+				e.take_damage(dmg, "blade", false)
 				if e.is_dying():
 					continue
 			e.apply_knockback(aim * force, kick_stun)
@@ -1005,6 +1050,9 @@ func _shove() -> void:
 	for k in get_tree().get_nodes_in_group("kickable"):
 		if _in_arc(k, SHOVE_RANGE, kick_arc) and k.kicked(aim, self):
 			hit = true
+	if not hit and upgrades.has("earthshaker"):
+		_stamp()
+		hit = true
 	if hit:
 		crit_ready = false
 		add_shake(4.0)
@@ -1116,7 +1164,7 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 					blocked = true
 					continue
 			_mark(e)
-			e.take_damage(dmg, "blade")
+			e.take_damage(dmg * (2 if last_stand() else 1), "blade")
 			_impact_sound(e, finisher)
 			if knock < 0.0:
 				# Yank: pull him in, to land just in front of you.
@@ -1189,7 +1237,10 @@ func apply_upgrade(id: String) -> void:
 		combo_step = 0
 	match id:
 		"kick1":
-			kick_force *= 1.25
+			kick_force *= 1.15
+		"charge":
+			secondary_max_charges += 1
+			charges = secondary_max_charges
 		"hobnails":
 			kick_damage = 1
 			kick_stun = 0.8
@@ -1197,13 +1248,11 @@ func apply_upgrade(id: String) -> void:
 			kick_force *= 1.6
 		"sweep":
 			kick_arc = 180.0
-			secondary_max_charges += 1
-			charges = secondary_max_charges
 		"hearty":
 			max_health += 1
 			health = mini(health + 2, max_health)
 		"step":
-			dodge_cooldown *= 0.6
+			dodge_cooldown *= 0.8
 		"ironskin":
 			bonus_armor += 1
 			_recalc_gear()
@@ -1260,7 +1309,7 @@ func _burn(delta: float) -> void:
 	if field != null:
 		field.touch(global_position)   # You set the straw alight as you run.
 	if _burn_tick <= 0.0:
-		_burn_tick = BURN_TICK
+		_burn_tick = BURN_TICK / pow(0.65, upgrades.get("asbestos", 0))   # Asbestos: less often.
 		_hurt(1, "BURNING")
 
 ## Fire and lightning hurt straight through armour, with no knockback.
@@ -1271,6 +1320,7 @@ func _hurt(amount: int, text: String) -> void:
 		second_wind_ready = false
 		amount = health - 1
 		Fx.popup(self, global_position + Vector2(0, -50), "SECOND WIND", Color(1.0, 0.95, 0.6))
+	amount = _crowd_saves(amount)
 	health = maxi(health - amount, 0)
 	Fx.popup(self, global_position + Vector2(0, -30), text, Color(1.0, 0.5, 0.35))
 	Sfx.play(self, "player_hurt")
@@ -1310,6 +1360,9 @@ func scald(push: Vector2) -> void:
 ## Struck by Rift lightning. Mid-roll you're off the ground and it misses you.
 func shock(amount: int = 1) -> bool:
 	if is_dead or dodge_time > 0.0:
+		return false
+	if upgrades.has("insulated"):
+		Fx.popup(self, global_position + Vector2(0, -36), "insulated", Color(0.7, 0.9, 1.0))
 		return false
 	shocked = SHOCK_TIME
 	Sfx.play(self, "zap")
@@ -1356,6 +1409,7 @@ func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 		amount = health - 1
 		Fx.popup(self, global_position + Vector2(0, -50), "SECOND WIND", Color(1.0, 0.95, 0.6))
 		Fx.hitstop(self, 0.4, 0.3)
+	amount = _crowd_saves(amount)
 	health = maxi(health - amount, 0)
 	invuln = HIT_INVULN
 	Sfx.play(self, "hit_blunt")
@@ -1642,3 +1696,36 @@ func _draw_trail(o: CanvasItem, c0: Vector2, a_from: float, a_to: float, r_in: f
 		var pts := PackedVector2Array([c0 + Vector2.from_angle(b0) * r_out, c0 + Vector2.from_angle(b1) * r_out,
 				c0 + Vector2.from_angle(b1) * inner, c0 + Vector2.from_angle(b0) * lerpf(r_out - 4.0, r_in, t0)])
 		o.draw_primitive(pts, PackedColorArray([tip0, tip1, Color(tip1, tip1.a * 0.15), Color(tip0, tip0.a * 0.15)]), PackedVector2Array())
+
+# --- Upgrades with new abilities ------------------------------------------------------
+
+## How many of each throwable you can carry (Bandolier adds to it).
+func max_items() -> int:
+	return Arsenal.MAX_ITEMS + upgrades.get("bandolier", 0)
+
+## Last stand: on your last point of health.
+func last_stand() -> bool:
+	return upgrades.has("laststand") and health == 1 and not is_dead
+
+## Crowd favourite: once a floor, a blow that would kill you leaves you on 2.
+func _crowd_saves(amount: int) -> int:
+	if amount >= health and favourite_ready and upgrades.has("favourite"):
+		favourite_ready = false
+		Fx.popup(self, global_position + Vector2(0, -60), "THE CROWD WON'T LET YOU DIE", Color(1.0, 0.85, 0.4))
+		Sfx.ui(self, "crowd_roar", -2.0)
+		Fx.hitstop(self, 0.5, 0.3)
+		return health - 2   # Negative when you're on 1: you're lifted to 2.
+	return amount
+
+## Earthshaker: a kick that meets nothing stamps the ground and knocks everyone close down.
+func _stamp() -> void:
+	Fx.popup(self, global_position + Vector2(0, -40), "STAMP!", Color(0.9, 0.8, 0.6))
+	Fx.ring(self, global_position, 110.0, Color(0.8, 0.7, 0.55, 0.9))
+	Sfx.play(self, "slam")
+	add_shake(7.0)
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if e.is_dying():
+			continue
+		var d: Vector2 = e.global_position - global_position
+		if d.length() <= 110.0:
+			e.apply_knockback(d.normalized() * 260.0, 1.2)

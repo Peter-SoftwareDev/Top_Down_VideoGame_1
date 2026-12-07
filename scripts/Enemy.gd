@@ -1073,6 +1073,10 @@ func _do_knocked(delta: float) -> void:
 		elif other is StaticBody2D and speed_before >= WALL_SLAM_SPEED and not slammed:
 			slammed = true
 			pending_stun = maxf(pending_stun, WALL_SLAM_STUN)
+			var pl := get_tree().get_first_node_in_group("player")
+			if pl != null and "upgrades" in pl and pl.upgrades.has("wallslam"):
+				pending_stun *= 2.0   # Wall slam: down for longer, and it hurts.
+				take_damage.call_deferred(1, "crush", false)
 			knock_velocity = knock_velocity.bounce(col.get_normal()) * 0.25
 			Fx.popup(self, global_position + Vector2(0, -28), "SLAM", Color(0.9, 0.9, 0.9))
 			Sfx.play(self, "slam")

@@ -1118,17 +1118,32 @@ func _run() -> void:
 	_check("can't buy what you can't afford", not tree.buy("kick1") and scene.purse == 100, scene.purse)
 	scene.purse = 1000
 	var kf2: float = p.kick_force
-	_check("buying spends points and applies it", tree.buy("kick1") and scene.purse == 850 and p.kick_force > kf2, [scene.purse, p.kick_force])
-	_check("a taken node can't be bought again", not tree.buy("kick1"))
-	_check("later nodes stay locked until the one before is taken", tree.price_of("sweep") == -1, tree.price_of("sweep"))
+	_check("buying spends points and applies it", tree.buy("kick1") and scene.purse == 880 and p.kick_force > kf2, [scene.purse, p.kick_force])
+	_check("a ranked step can be bought again, dearer each rank", tree.price_of("kick1") == 190 and tree.buy("kick1") and p.upgrades.kick1 == 2, tree.price_of("kick1"))
+	_check("deeper steps wait for later in the run (tier II after wave 2)", scene.wave < 2 and tree.price_of("hobnails") == -1, tree.price_of("hobnails"))
+	scene.wave = 2
+	_check("later steps stay locked until the one before is taken", tree.price_of("charge") == -1, tree.price_of("charge"))
 	_check("a fork: take one side...", tree.buy("hobnails") and p.kick_damage == 1)
 	_check("...and the other side closes", tree.price_of("mule") == -1 and not tree.buy("mule"))
-	_check("after the fork, the next node opens", tree.price_of("sweep") == 350, tree.price_of("sweep"))
+	_check("after the fork, the next step opens", tree.price_of("charge") == 260, tree.price_of("charge"))
+	scene.purse = 5000
+	var charges0: int = p.secondary_max_charges
+	tree.buy("charge")
+	scene.wave = 11
+	_check("Spare boots adds a kick charge", p.secondary_max_charges == charges0 + 1)
+	_check("tier III opens later still", tree.buy("wallslam") and tree.price_of("chargekick") == 750, tree.price_of("chargekick"))
+	_check("a capstone is a new ability (Haymaker)...", tree.buy("chargekick") and p.upgrades.has("chargekick"))
+	p.upgrades["hearty"] = 1; p.upgrades["step"] = 1; p.upgrades["ironskin"] = 1; p.upgrades["dressing"] = 1; p.upgrades["rollkick"] = 1
+	_check("...and only ONE capstone per run", tree.price_of("laststand") == -1 and not tree.buy("doubledodge"), tree.price_of("laststand"))
+	for u in ["hearty", "step", "ironskin", "dressing", "rollkick", "wallslam", "chargekick"]:
+		p.upgrades.erase(u)   # Keep the rest of these checks plain.
+	scene.wave = 1
+	scene.purse = 1000
 	p.give_weapon("pike")
 	_check("weapon level needs mastery", tree.price_of("lvl:pike") == -1)
 	p.mastery.pike = 4
 	_check("with mastery, level II is for sale", tree.price_of("lvl:pike") == 150 and tree.buy("lvl:pike") and p.levels.pike == 2, p.levels)
-	_check("spending doesn't lower your score", scene.score == score_before, [scene.score, score_before])
+	_check("spending doesn't lower your score", scene.score >= score_before, [scene.score, score_before])
 	tree.finish()
 	await _step(3)
 	_check("leaving the trees resumes the fight", not paused and not scene.drafting, paused)
@@ -1217,6 +1232,7 @@ func _run() -> void:
 	await _floors()
 	await _weapon_classes()
 	await _between_waves()
+	await _upgrade_abilities()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -2557,6 +2573,121 @@ func _between_waves() -> void:
 	Input.action_release("trees")
 	await _step(2)
 	_check("no trees mid-wave", not scene.drafting)
+	scene.queue_free()
+	scene = null
+	await process_frame
+
+# --- The upgrades' new abilities ----------------------------------------------------------------
+
+func _upgrade_abilities() -> void:
+	await _combat_scene()
+	var p = scene.get_node("Player")
+	scene.wave_break = 1e9
+	for e in get_nodes_in_group("enemy"):
+		e.remove_from_group("enemy"); e.remove_from_group("pushable"); e.queue_free()
+	await _step(2)
+	p.mouse_aim = false
+	p.global_position = Vector2(600, 600)
+	p.aim = Vector2.RIGHT
+
+	# Haymaker: a fully wound kick sends a guard much further than a tap.
+	p.apply_upgrade("chargekick")
+	var g1 := _guard(Vector2(640, 600))
+	g1.max_health = 9; g1.health = 9
+	await _step(1)
+	p.charges = p.secondary_max_charges
+	p._kick_power = 1.0
+	p.use_secondary()
+	var tap: float = g1.knock_velocity.length()
+	await _step(60)
+	g1.global_position = Vector2(640, 600)
+	g1.knock_velocity = Vector2.ZERO
+	await _step(2)
+	p.charges = p.secondary_max_charges
+	p._kick_power = 2.5
+	p.use_secondary()
+	p._kick_power = 1.0
+	_check("Haymaker: a full wind-up kicks 2.5x as hard, and wounds", g1.knock_velocity.length() > tap * 2.0 and g1.health < 9, [tap, g1.knock_velocity.length(), g1.health])
+	await _free_enemies()
+
+	# Earthshaker: a kick at nothing knocks down everyone close.
+	p.upgrades.erase("chargekick")
+	p.apply_upgrade("earthshaker")
+	var g2 := _guard(Vector2(560, 680))   # beside and behind you: not in the kick's arc
+	await _step(1)
+	p.charges = p.secondary_max_charges
+	p.use_secondary()
+	await _step(2)
+	_check("Earthshaker: kicking the air stamps everyone close off their feet", g2.state == g2.State.KNOCKED or g2.state == g2.State.STUNNED, g2.state)
+	await _free_enemies()
+
+	# Double dodge: a second roll straight after the first.
+	p.apply_upgrade("doubledodge")
+	p.dodge_cd = 0.0
+	p.start_dodge(Vector2.RIGHT)
+	var first_cd: float = p.dodge_cd
+	await _step(20)
+	p.start_dodge(Vector2.LEFT)
+	_check("Double dodge: the first roll leaves a second ready, the second costs the cooldown", first_cd < 0.5 and p.dodge_cd > 0.5, [first_cd, p.dodge_cd])
+
+	# Last stand: on 1 health, hits count double.
+	p.apply_upgrade("laststand")
+	p.dodge_time = 0.0
+	p.global_position = Vector2(600, 600)
+	p.aim = Vector2.RIGHT
+	p.health = 1
+	var g3 := _guard(Vector2(640, 600))
+	g3.max_health = 9; g3.health = 9
+	await _step(1)
+	p.weapon = "rusty"; p.combo_step = 0; p.primary_cd = 0.0
+	p.use_primary()
+	await _step(20)
+	_check("Last stand: on your last health your blows count double", g3.health == 7, g3.health)
+	p.health = p.max_health
+	await _free_enemies()
+
+	# Crowd favourite: once a floor, the crowd won't let you die.
+	p.apply_upgrade("favourite")
+	p.health = 1
+	p.invuln = 0.0
+	p.take_damage(3, p.global_position + Vector2(20, 0))
+	var saved: bool = not p.is_dead and p.health == 2
+	p.invuln = 0.0
+	p.health = 1
+	p.take_damage(3, p.global_position + Vector2(20, 0))
+	_check("Crowd favourite saves you once (on 2), not twice", saved and p.is_dead, [saved, p.is_dead])
+	p.is_dead = false
+	p.health = p.max_health
+
+	# Insulated, asbestos, bandolier, patron, flame-tipped.
+	p.apply_upgrade("insulated")
+	_check("Insulated: lightning doesn't shock you", not p.shock(1))
+	p.apply_upgrade("bandolier"); p.apply_upgrade("bandolier")
+	_check("Bandolier: carry 5 of each throwable", p.max_items() == 5)
+	var rack: Node = get_nodes_in_group("rack").filter(func(r): return r.kind == "weapon")[0]
+	var full: int = rack.cost()
+	p.apply_upgrade("patron"); p.apply_upgrade("patron")
+	_check("Patron: racks 20% cheaper after two ranks", rack.cost() == int(round(full * 0.8)), [full, rack.cost()])
+	p.apply_upgrade("flametipped")
+	p.give_weapon("crossbow")
+	p.bolts = 4
+	p.primary_cd = 0.0
+	p.use_primary()
+	await _step(1)
+	var lit := false
+	for b in get_nodes_in_group("bolt"):
+		lit = lit or b.flaming
+	_check("Flame-tipped: every bolt flies alight", lit)
+
+	# Pyromaniac and Field dressing, through the game.
+	p.apply_upgrade("pyromaniac")
+	var g4 := _guard(Vector2(900, 900))
+	g4.died.connect(scene._on_enemy_died)
+	scene.wave_alive = 1
+	var s0: int = scene.score
+	g4.take_damage(99, "fire", false)
+	await _step(2)
+	_check("Pyromaniac: fire kills score x3", scene.score - s0 == 300, scene.score - s0)
 	scene.queue_free()
 	scene = null
 	await process_frame

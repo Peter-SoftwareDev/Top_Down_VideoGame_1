@@ -20,7 +20,7 @@ const SPREAD_INTERVAL := 0.4
 const SPREAD_CHANCE := 0.55       # Per flammable side neighbour, per spread tick.
 const SPREAD_CHANCE_DIAG := 0.3
 const EXPOSE_INTERVAL := 0.1
-const MAX_LIGHTS := 14
+const MAX_LIGHTS := 6   # Each 2D light redraws everything it touches: a few big ones, not many small.
 ## Seconds of burning per fuel.
 const FUEL := {"straw": 7.0, "grease": 5.0, "pitch": 5.5, "coals": 4.5, "spark": 2.5, "trail": 1.2}
 
@@ -315,7 +315,8 @@ func _physics_process(delta: float) -> void:
 		_expose_t = EXPOSE_INTERVAL
 		_expose()
 	_update_lights()
-	queue_redraw()
+	if Engine.get_physics_frames() % 2 == 0:
+		queue_redraw()   # Flames flicker just as well at 30 redraws a second.
 
 ## Everyone standing in fire catches it.
 func _expose() -> void:
@@ -334,7 +335,7 @@ func _expose() -> void:
 func _update_lights() -> void:
 	var blocks := {}
 	for c in burning.keys():
-		var bk := Vector2i(floori(c.x / 4.0), floori(c.y / 4.0))
+		var bk := Vector2i(floori(c.x / 6.0), floori(c.y / 6.0))   # 6x6-cell patches
 		if not blocks.has(bk):
 			blocks[bk] = [Vector2.ZERO, 0]
 		blocks[bk][0] += center_of(c)
@@ -352,7 +353,7 @@ func _update_lights() -> void:
 		var blk: Array = blocks[keys[i]]
 		l.enabled = true
 		l.position = blk[0] / float(blk[1])
-		l.texture_scale = (90.0 + sqrt(float(blk[1])) * 45.0) / 128.0
+		l.texture_scale = (110.0 + sqrt(float(blk[1])) * 40.0) / 128.0
 		l.energy = 0.9 + sin(_t * 11.0 + i) * 0.1 + sin(_t * 6.7 + i * 2.0) * 0.08
 		if roar != null:
 			# A bigger blaze roars louder.
@@ -361,52 +362,77 @@ func _update_lights() -> void:
 				roar.play(randf() * 3.0)
 
 func _draw() -> void:
+	# Drawn from three small textures made once (a soft glow, a flame tongue, a spark) instead
+	# of hundreds of circles and polygons: a big blaze used to cost more than everything else.
+	if _glow == null:
+		_make_textures()
 	# Scorched straw: soft black ash.
 	for c in scorched:
 		if burning.has(c):
 			continue
 		var p := center_of(c)
 		var sd := float(c.x * 73 + c.y * 31)
-		draw_circle(p, 19.0, Color(0.05, 0.04, 0.04, 0.32))
-		draw_circle(p + Vector2(sin(sd) * 6.0, cos(sd) * 5.0), 11.0, Color(0.02, 0.02, 0.02, 0.4))
-	# A glowing bed of embers under every burning cell. Overlapping circles merge neighbours
-	# into one blaze instead of a grid of squares.
+		_soft(p, 19.0, Color(0.05, 0.04, 0.04, 0.5))
+		_soft(p + Vector2(sin(sd) * 6.0, cos(sd) * 5.0), 11.0, Color(0.02, 0.02, 0.02, 0.6))
+	# A glowing bed of embers under every burning cell; neighbours merge into one blaze.
 	for c in burning:
-		var b: Dictionary = burning[c]
-		var size := _size(b)
+		var size := _size(burning[c])
 		var p := center_of(c)
-		draw_circle(p, 24.0 * size, Color(0.5, 0.1, 0.02, 0.22))
-		draw_circle(p, 15.0 * size, Color(0.85, 0.28, 0.05, 0.35))
+		_soft(p, 26.0 * size, Color(0.6, 0.14, 0.03, 0.4))
+		_soft(p, 15.0 * size, Color(1.0, 0.45, 0.1, 0.45))
 	for c in burning:
 		var b: Dictionary = burning[c]
 		var size := _size(b)
 		var p := center_of(c)
 		var sd := float(c.x * 73 + c.y * 31)
-		draw_circle(p + Vector2(sin(sd * 3.1) * 5.0, 2.0), 8.0 * size, Color(1.0, 0.6, 0.15, 0.45))
-		# Tongues of flame: each its own height and sway.
+		# Tongues of flame: each its own height and sway (the tip leans, the base stays put).
 		for k in 3:
 			var hk := 0.6 + 0.6 * fposmod(sin(sd * 1.3 + k * 4.7) * 43.7, 1.0)
 			var ph := _t * (8.0 + k * 2.3 + hk * 2.0) + sd + k * 2.1
 			var base := p + Vector2(sin(sd * 1.7 + k * 2.4) * 10.0, cos(sd * 2.3 + k * 1.9) * 8.0 + 4.0)
-			var h := (13.0 + 5.0 * sin(ph)) * size * hk
-			var w := (4.5 + 1.5 * hk) * size
-			_tongue(base, h, w, sin(ph * 0.7) * 3.0)
-		# A rising ember now and then.
+			var h := (15.0 + 5.0 * sin(ph)) * size * hk
+			var w := (5.0 + 1.5 * hk) * size
+			draw_set_transform(base, sin(ph * 0.7) * 0.22, Vector2.ONE)
+			draw_texture_rect(_flame, Rect2(-w, -h, w * 2.0, h * 1.15), false)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		# A rising spark now and then.
 		var em := fmod(_t * 0.8 + sd * 0.13, 1.0)
-		draw_circle(p + Vector2(sin(sd + _t * 3.0) * 8.0, -em * 30.0), 1.2, Color(1.0, 0.7, 0.3, 1.0 - em))
+		draw_texture_rect(_spark, Rect2(p + Vector2(sin(sd + _t * 3.0) * 8.0 - 1.5, -em * 30.0 - 1.5), Vector2(3, 3)), false, Color(1, 1, 1, 1.0 - em))
+
+var _glow: Texture2D
+var _flame: ImageTexture
+var _spark: ImageTexture
+
+## A soft round blob of colour.
+func _soft(p: Vector2, r: float, col: Color) -> void:
+	draw_texture_rect(_glow, Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), false, col)
+
+## The flame: a teardrop, deep orange at the edge, yellow inside, near-white at the root.
+func _make_textures() -> void:
+	_glow = Fx.radial_texture(64)
+	var w := 16
+	var h := 32
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in h:
+		var v := float(y) / (h - 1)          # 0 at the tip, 1 at the root
+		var half := sin(pow(v, 0.8) * PI * 0.62) * 0.5   # narrow tip, round belly
+		if v > 0.87:
+			half *= sqrt(maxf(1.0 - (v - 0.87) / 0.13, 0.0))   # rounded underside
+		for x in w:
+			var u := absf((x + 0.5) / w - 0.5)
+			if half <= 0.0 or u > half:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			var inner := 1.0 - u / half                      # 1 on the centre line
+			var heat := clampf(inner * 0.8 + v * 0.6 - 0.2, 0.0, 1.0)
+			var col := Color(0.95, 0.32, 0.06).lerp(Color(1.0, 0.62, 0.15), smoothstep(0.25, 0.55, heat))
+			col = col.lerp(Color(1.0, 0.93, 0.6), smoothstep(0.7, 0.95, heat))
+			col.a = clampf(inner * 3.0, 0.0, 1.0) * (0.85 + 0.15 * v)
+			img.set_pixel(x, y, col)
+	_flame = ImageTexture.create_from_image(img)
+	var dot := Image.create(3, 3, false, Image.FORMAT_RGBA8)
+	dot.fill(Color(1.0, 0.7, 0.3, 1.0))
+	_spark = ImageTexture.create_from_image(dot)
 
 func _size(b: Dictionary) -> float:
 	return clampf(b.age / 0.25, 0.2, 1.0) * lerpf(0.45, 1.0, clampf(b.fuel / 1.2, 0.0, 1.0))
-
-## One flame: a teardrop that licks up from `base`, swaying `sway` px at the tip.
-func _tongue(base: Vector2, h: float, w: float, sway: float) -> void:
-	var tip := base + Vector2(sway, -h)
-	var outer := PackedVector2Array([base + Vector2(-w, 0), base + Vector2(-w * 0.85, -h * 0.35) + Vector2(sway * 0.3, 0), tip,
-		base + Vector2(w * 0.85, -h * 0.35) + Vector2(sway * 0.3, 0), base + Vector2(w, 0), base + Vector2(0, w * 0.5)])
-	draw_colored_polygon(outer, Color(0.95, 0.32, 0.06, 0.8))
-	var w2 := w * 0.6
-	var mid := base.lerp(tip, 0.75)
-	draw_colored_polygon(PackedVector2Array([base + Vector2(-w2, 0), base + Vector2(-w2 * 0.8, -h * 0.3) + Vector2(sway * 0.25, 0), mid,
-		base + Vector2(w2 * 0.8, -h * 0.3) + Vector2(sway * 0.25, 0), base + Vector2(w2, 0)]), Color(1.0, 0.62, 0.15, 0.9))
-	var w3 := w * 0.3
-	draw_colored_polygon(PackedVector2Array([base + Vector2(-w3, 0), base.lerp(tip, 0.4), base + Vector2(w3, 0)]), Color(1.0, 0.93, 0.6, 0.95))

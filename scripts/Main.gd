@@ -2,6 +2,8 @@ extends Node2D
 ## M0 combat sandbox: one room to test whether physics combat is fun.
 
 const Fx = preload("res://scripts/Fx.gd")
+const Lightning = preload("res://scripts/Lightning.gd")
+const Arsenal = preload("res://scripts/Arsenal.gd")
 const Sfx = preload("res://scripts/Sfx.gd")
 const LoadoutSelect = preload("res://scripts/LoadoutSelect.gd")
 const SaveData = preload("res://scripts/SaveData.gd")
@@ -396,7 +398,7 @@ func _on_upgrade_bought(id: String) -> void:
 	player.apply_upgrade(id)
 	match id:
 		"showman":
-			chain_bonus += 1.5
+			chain_bonus += 1.0
 
 func _on_shop_closed() -> void:
 	drafting = false
@@ -526,8 +528,11 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 			base = enemy.bounty
 		chain = chain + 1 if chain_timer > 0.0 else 1
 		chain_timer = CHAIN_TIME + chain_bonus
+		_kill_upgrades(enemy)
 		_challenge_kill(cause)
 		var mult: float = CAUSE_MULT.get(cause, 1.0)
+		if player.upgrades.has("pyromaniac") and (cause == "fire" or cause == "steam"):
+			mult = 3.0
 		if player.upgrades.has("bloodsport") and (cause == "pit" or cause == "water" or cause == "crush"):
 			mult *= 1.5
 		var points := int(base * mult * (1.0 + 0.5 * (chain - 1)))
@@ -565,6 +570,10 @@ func _wave_cleared() -> void:
 	if challenge.get("kind", "") == "untouched" and not challenge.failed:
 		_challenge_progress(1)
 	wave_break = WAVE_BREAK
+	if player.upgrades.has("dressing") and player.health < player.max_health:
+		player.health += 1   # Field dressing.
+		player.health_changed.emit(player.health, player.max_health)
+		Fx.popup(player, player.global_position + Vector2(0, -80), "+1 field dressing", Color(0.6, 1.0, 0.6))
 	if cage_due and level != null and level.cage() != null:
 		level.cage().call_down()
 		hud.show_hint("The cage is coming down for you.\nStep inside and press %s to ride it to the next floor." % "F",
@@ -638,9 +647,15 @@ func _challenge_progress(n: int) -> void:
 	challenge.have = mini(challenge.have + n, challenge.need)
 	if challenge.have >= challenge.need:
 		challenge.done = true
+		if player.upgrades.has("encore"):
+			challenge.reward *= 2   # Encore: the crowd pays double.
 		score += challenge.reward
 		purse += challenge.reward
 		Fx.popup(player, player.global_position + Vector2(0, -90), "THE CROWD ROARS!  +%d" % challenge.reward, Color(1.0, 0.85, 0.3))
+		if player.upgrades.has("gifts"):
+			var gift: String = ["wasps", "grease", "firepot", "riftshard"].pick_random()
+			if player.give_weapon(gift, false):
+				Fx.popup(player, player.global_position + Vector2(0, -110), "A GIFT FROM THE STANDS: " + Arsenal.WEAPONS[gift].name, Color(1.0, 0.8, 0.5))
 		Sfx.ui(self, "crowd_roar")
 		Fx.shake(self, 4.0)
 
@@ -706,6 +721,7 @@ func _load_floor(i: int) -> void:
 		remove_child(level)
 		level.queue_free()
 	_clear_leftovers()
+	player.favourite_ready = true   # Crowd favourite: once per floor.
 	level = load(FLOOR_SCENES[i]).instantiate()
 	add_child(level)
 	move_child(level, 0)
@@ -800,3 +816,30 @@ func _connect_world() -> void:
 	hud.show_message("")
 	hud.show_hint("The gates are open: all four floors are joined up.\nWander where you like. The crowd still wants blood: the waves keep coming.", "", 12.0)
 	Sfx.ui(self, "crowd_roar", -2.0)
+
+# --- Upgrades that act on kills ---------------------------------------------------------------
+
+var _kill_count := 0
+func _kill_upgrades(enemy: Node) -> void:
+	_kill_count += 1
+	# Showstopper: every 5-kill chain refills your kicks and dodge and readies a critical hit.
+	if player.upgrades.has("showstopper") and chain > 0 and chain % 5 == 0:
+		player.charges = player.secondary_max_charges
+		player.dodge_cd = 0.0
+		player.crit_ready = true
+		Fx.popup(player, player.global_position + Vector2(0, -96), "SHOWSTOPPER!", Color(1.0, 0.8, 0.4))
+		Sfx.ui(self, "crowd_roar", -4.0)
+	# Stormcaller: every 4th kill brings lightning down on the nearest guard still standing.
+	if player.upgrades.has("stormcaller") and _kill_count % 4 == 0:
+		var best: Node2D = null
+		var bd := 600.0
+		for e in get_tree().get_nodes_in_group("enemy"):
+			if e == enemy or e.is_dying():
+				continue
+			var d: float = e.global_position.distance_to(player.global_position)
+			if d < bd:
+				bd = d
+				best = e
+		if best != null:
+			Fx.popup(best, best.global_position + Vector2(0, -50), "STORMCALLER", Color(0.6, 0.85, 1.0))
+			Lightning.strike.call_deferred(self, best.global_position)

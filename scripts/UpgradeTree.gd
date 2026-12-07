@@ -14,36 +14,71 @@ const Arsenal = preload("res://scripts/Arsenal.gd")
 signal bought(id: String)
 signal closed
 
-## A node is {id, name, desc, price}; a fork is {"fork": [node, node]}.
+## A node is {id, name, desc, price, tier}, plus optional:
+##   ranks    bought more than once (price is then a list, one per rank): small, steady gains
+##   capstone the big new ability at the end of a tree. ONLY ONE CAPSTONE PER RUN.
+## A fork is {"fork": [node, node]}: take one and the other closes for the run.
+## A step opens once you own at least one rank of the step above it, and deeper tiers open
+## only as the run goes on (see TIER_WAVE): you can't rush a tree on the first floor.
+const TIER_WAVE := {1: 0, 2: 2, 3: 6, 4: 11}
 const TREES := [
 	{"title": "BOOT", "sub": "your kick", "nodes": [
-		{"id": "kick1", "name": "Stronger kick", "desc": "Kick 25% harder.", "price": 150},
+		{"id": "kick1", "name": "Stronger kick", "desc": "+15% kick force per rank.", "price": [120, 190, 280], "ranks": 3, "tier": 1},
 		{"fork": [
-			{"id": "hobnails", "name": "Hobnails", "desc": "Kicks hit for 1 and stun twice as long.", "price": 300},
-			{"id": "mule", "name": "Mule kick", "desc": "Kick 60% harder: launch them across the room.", "price": 300}]},
-		{"id": "sweep", "name": "Sweep", "desc": "Kick a half circle around you. +1 kick charge.", "price": 350},
+			{"id": "hobnails", "name": "Hobnails", "desc": "Kicks hit for 1 and stun twice as long.", "price": 340, "tier": 2},
+			{"id": "mule", "name": "Mule kick", "desc": "Kick 60% harder: launch them across the room.", "price": 340, "tier": 2}]},
+		{"id": "charge", "name": "Spare boots", "desc": "+1 kick charge per rank.", "price": [260, 420], "ranks": 2, "tier": 2},
+		{"fork": [
+			{"id": "sweep", "name": "Sweep", "desc": "Kick a half circle around you.", "price": 450, "tier": 3},
+			{"id": "wallslam", "name": "Wall slam", "desc": "Anyone slammed into a wall takes a wound and stays down twice as long.", "price": 450, "tier": 3}]},
+		{"fork": [
+			{"id": "chargekick", "name": "Haymaker", "desc": "NEW: hold kick to wind up (up to 1 s), release for up to 2.5x force that smashes shields and wounds.", "price": 750, "tier": 4, "capstone": true},
+			{"id": "earthshaker", "name": "Earthshaker", "desc": "NEW: a kick that hits nobody stamps the ground: everyone close is knocked off their feet.", "price": 750, "tier": 4, "capstone": true}]},
 	]},
 	{"title": "HIDE", "sub": "staying alive", "nodes": [
-		{"id": "hearty", "name": "Hearty", "desc": "+1 max health, and heal 2.", "price": 150},
-		{"id": "step", "name": "Quick step", "desc": "Dodge cooldown 40% shorter.", "price": 200},
+		{"id": "hearty", "name": "Hearty", "desc": "+1 max health and heal 2, per rank.", "price": [150, 260, 400], "ranks": 3, "tier": 1},
+		{"id": "step", "name": "Quick step", "desc": "Dodge cooldown 20% shorter per rank.", "price": [170, 290], "ranks": 2, "tier": 1},
 		{"fork": [
-			{"id": "ironskin", "name": "Iron skin", "desc": "+1 armour, refilled every wave.", "price": 300},
-			{"id": "secondwind", "name": "Second wind", "desc": "Once a wave, a killing blow leaves you on 1.", "price": 300}]},
+			{"id": "ironskin", "name": "Iron skin", "desc": "+1 armour, refilled every wave.", "price": 350, "tier": 2},
+			{"id": "secondwind", "name": "Second wind", "desc": "Once a wave, a killing blow leaves you on 1.", "price": 350, "tier": 2}]},
+		{"id": "dressing", "name": "Field dressing", "desc": "Heal 1 at the end of every wave.", "price": 400, "tier": 3},
 		{"fork": [
-			{"id": "shadowstep", "name": "Shadow step", "desc": "Dodge through guards; they stumble.", "price": 350},
-			{"id": "rollkick", "name": "Roll kick", "desc": "Every dodge ends in a free kick.", "price": 350}]},
+			{"id": "shadowstep", "name": "Shadow step", "desc": "Dodge through guards; they stumble.", "price": 450, "tier": 3},
+			{"id": "rollkick", "name": "Roll kick", "desc": "Every dodge ends in a free kick.", "price": 450, "tier": 3}]},
+		{"fork": [
+			{"id": "laststand", "name": "Last stand", "desc": "NEW: on your last point of health you hit twice as hard and move 25% faster.", "price": 700, "tier": 4, "capstone": true},
+			{"id": "doubledodge", "name": "Double dodge", "desc": "NEW: two dodges back to back before the cooldown.", "price": 700, "tier": 4, "capstone": true}]},
 	]},
 	{"title": "CROWD", "sub": "points and style", "nodes": [
-		{"id": "showman", "name": "Showman", "desc": "Kill chains last 1.5 s longer.", "price": 150},
+		{"id": "showman", "name": "Showman", "desc": "Kill chains last 1 s longer per rank.", "price": [130, 220], "ranks": 2, "tier": 1},
+		{"id": "patron", "name": "Patron", "desc": "Everything on the racks 10% cheaper per rank.", "price": [200, 330], "ranks": 2, "tier": 1},
 		{"fork": [
-			{"id": "bloodsport", "name": "Bloodsport", "desc": "+50% points for pit, water and crush kills.", "price": 300},
-			{"id": "interest", "name": "Purse interest", "desc": "Unspent points grow 10% each wave.", "price": 300}]},
-		{"id": "drop", "name": "Feed the Drop", "desc": "Every pit or water kill heals 1.", "price": 250},
+			{"id": "bloodsport", "name": "Bloodsport", "desc": "+50% points for pit, water and crush kills.", "price": 350, "tier": 2},
+			{"id": "interest", "name": "Purse interest", "desc": "Unspent points grow 10% each wave.", "price": 350, "tier": 2}]},
+		{"id": "encore", "name": "Encore", "desc": "The crowd's demands pay double.", "price": 400, "tier": 3},
+		{"fork": [
+			{"id": "drop", "name": "Feed the Drop", "desc": "Every pit or water kill heals 1.", "price": 450, "tier": 3},
+			{"id": "gifts", "name": "Gifts from the stands", "desc": "Meet a demand and the crowd throws you a throwable.", "price": 450, "tier": 3}]},
+		{"fork": [
+			{"id": "favourite", "name": "Crowd favourite", "desc": "NEW: once per floor, a killing blow leaves you standing on 2 (the crowd won't let you die).", "price": 750, "tier": 4, "capstone": true},
+			{"id": "showstopper", "name": "Showstopper", "desc": "NEW: every 5-kill chain refills your kicks and dodge and readies a critical hit.", "price": 750, "tier": 4, "capstone": true}]},
+	]},
+	{"title": "ELEMENTS", "sub": "fire, steam, lightning", "nodes": [
+		{"id": "asbestos", "name": "Asbestos", "desc": "Burning hurts you 35% less often per rank.", "price": [150, 250], "ranks": 2, "tier": 1},
+		{"id": "pyromaniac", "name": "Pyromaniac", "desc": "Fire and steam kills score x3 instead of x2.", "price": 300, "tier": 2},
+		{"fork": [
+			{"id": "kindling", "name": "Kindling", "desc": "Kick a burning guard and the fire bursts out around him.", "price": 400, "tier": 2},
+			{"id": "insulated", "name": "Insulated", "desc": "Rift lightning never shocks you.", "price": 400, "tier": 2}]},
+		{"id": "bandolier", "name": "Bandolier", "desc": "Carry 1 more of each throwable per rank (3 -> 5).", "price": [300, 450], "ranks": 2, "tier": 3},
+		{"fork": [
+			{"id": "stormcaller", "name": "Stormcaller", "desc": "NEW: every 4th kill calls Rift lightning down on the nearest guard.", "price": 750, "tier": 4, "capstone": true},
+			{"id": "flametipped", "name": "Flame-tipped", "desc": "NEW: every bow and crossbow shot flies alight.", "price": 750, "tier": 4, "capstone": true}]},
 	]},
 ]
 
 const GOLD := Color(0.75, 0.62, 0.35)
 const GREEN := Color(0.45, 0.75, 0.45)
+const CAPSTONE := Color(0.85, 0.5, 0.95)
 
 var main: Node
 var player: Node
@@ -55,19 +90,44 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build()
 
-## Every option in the trees, flattened, with whether it's open to buy right now.
-static func node_state(p: Node, tree: Dictionary, index: int, option: Dictionary) -> String:
+static func ranks_of(option: Dictionary) -> int:
+	return option.get("ranks", 1)
+
+## The price of the next rank of `option` for this player.
+static func next_price(p: Node, option: Dictionary) -> int:
+	var pr = option.price
+	if pr is Array:
+		return pr[clampi(p.upgrades.get(option.id, 0), 0, pr.size() - 1)]
+	return pr
+
+## The state of one option: "owned" (every rank), "other" (the other branch was taken),
+## "capstone" (you've taken another capstone), "locked" (take the step above first),
+## "tier" (not this early in the run), or "open".
+static func node_state(p: Node, tree: Dictionary, index: int, option: Dictionary, wave: int = 999) -> String:
 	var id: String = option.id
-	if p.upgrades.has(id):
+	if p.upgrades.get(id, 0) >= ranks_of(option):
 		return "owned"
 	var step: Dictionary = tree.nodes[index]
 	if step.has("fork"):
 		for o in step.fork:
 			if o.id != id and p.upgrades.has(o.id):
 				return "other"   # The other branch was taken.
+	if option.get("capstone", false) and p.upgrades.has(id) == false and capstone_taken(p) != "":
+		return "capstone"
 	if index > 0 and not _step_taken(p, tree.nodes[index - 1]):
 		return "locked"
+	if wave < TIER_WAVE.get(option.get("tier", 1), 0):
+		return "tier"
 	return "open"
+
+## The capstone you've taken this run, or "".
+static func capstone_taken(p: Node) -> String:
+	for t in TREES:
+		for step in t.nodes:
+			for o in (step.fork if step.has("fork") else [step]):
+				if o.get("capstone", false) and p.upgrades.has(o.id):
+					return o.id
+	return ""
 
 static func _step_taken(p: Node, step: Dictionary) -> bool:
 	if step.has("fork"):
@@ -112,9 +172,9 @@ func price_of(id: String) -> int:
 			return -1
 		return Arsenal.LEVEL_PRICE[4]
 	var f := find_option(id)
-	if f.is_empty() or node_state(player, f[0], f[1], f[2]) != "open":
+	if f.is_empty() or node_state(player, f[0], f[1], f[2], main.wave) != "open":
 		return -1
-	return f[2].price
+	return next_price(player, f[2])
 
 func finish() -> void:
 	closed.emit()
@@ -179,17 +239,21 @@ func _build() -> void:
 	row.add_child(_tree_column(TREES[1]))
 	var middle := Control.new()
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	middle.size_flags_stretch_ratio = 1.5
+	middle.size_flags_stretch_ratio = 0.9
 	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(middle)
 	row.add_child(_tree_column(TREES[2]))
+	row.add_child(_tree_column(TREES[3]))
 	row.add_child(_weapon_column())
 
 	var bottom := HBoxContainer.new()
 	bottom.alignment = BoxContainer.ALIGNMENT_CENTER
 	bottom.add_theme_constant_override("separation", 20)
 	column.add_child(bottom)
-	bottom.add_child(_label("Forks: one side closes the other for the run.  You can walk about with this open; weapons and armour are on the racks.", 13, Color(0.6, 0.58, 0.54)))
+	var foot := _label("Forks close their other side for the run.  Deeper steps open as the run goes on.  Only ONE capstone per run.  You can walk about with this open.", 13, Color(0.6, 0.58, 0.54), HORIZONTAL_ALIGNMENT_LEFT, true)
+	foot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.custom_minimum_size = Vector2(200, 0)
+	bottom.add_child(foot)
 	var pad: bool = player != null and player.get("using_pad")
 	var shut := Button.new()
 	shut.text = "[%s]  Close" % ("Back" if pad else "Tab")
@@ -249,7 +313,10 @@ func _tree_column(t: Dictionary) -> Control:
 	return pv[0]
 
 func _option_button(t: Dictionary, i: int, o: Dictionary) -> Button:
-	var st := node_state(player, t, i, o)
+	var st := node_state(player, t, i, o, main.wave)
+	var price := next_price(player, o)
+	var ranks := ranks_of(o)
+	var have: int = player.upgrades.get(o.id, 0)
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(0, 52)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -260,13 +327,20 @@ func _option_button(t: Dictionary, i: int, o: Dictionary) -> Button:
 	match st:
 		"owned": tail = "TAKEN"
 		"other": tail = "closed (other branch)"
-		"locked": tail = "%d  (locked)" % o.price
-		_: tail = "%d points" % o.price if o.price <= main.purse else "%d  (need %d)" % [o.price, o.price - main.purse]
-	b.text = "%s  -  %s\n%s" % [o.name, tail, o.desc]
-	var can: bool = st == "open" and o.price <= main.purse
+		"capstone": tail = "closed (one capstone per run)"
+		"locked": tail = "%d  (locked)" % price
+		"tier": tail = "%d  (after wave %d)" % [price, TIER_WAVE[o.get("tier", 1)]]
+		_: tail = "%d points" % price if price <= main.purse else "%d  (need %d)" % [price, price - main.purse]
+	var name: String = o.name
+	if ranks > 1:
+		name += "  %s/%s" % [Arsenal.ROMAN[mini(have + (0 if st == "owned" else 1), 4)], Arsenal.ROMAN[ranks]]
+	if o.get("capstone", false):
+		name = "CAPSTONE: " + name
+	b.text = "%s  -  %s\n%s" % [name, tail, o.desc]
+	var can: bool = st == "open" and price <= main.purse
 	b.disabled = not can
 	b.pressed.connect(buy.bind(o.id))
-	_style(b, can or st == "owned", GREEN if st == "owned" else GOLD)
+	_style(b, can or st == "owned", GREEN if st == "owned" else (CAPSTONE if o.get("capstone", false) else GOLD))
 	return b
 
 func _weapon_column() -> Control:
