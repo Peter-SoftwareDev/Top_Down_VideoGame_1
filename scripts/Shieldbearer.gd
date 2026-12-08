@@ -10,6 +10,7 @@ var guard_up := true
 var _broken_t := 0.0
 
 func _ready() -> void:
+	pay_weight = 1.5
 	radius = 15.0
 	heavy = true
 	conductive = true   # Iron shield and mail: Rift lightning loves him.

@@ -22,7 +22,7 @@ var boss_title := ""
 var boss_hint := ""
 var boss_hint_pad := ""
 ## Points for the kill (on top of the usual cause multiplier).
-var bounty := 2000
+var bounty := 400   # A flat purse for bringing him down (no style multipliers).
 ## The ready-made 40x52 sheet in assets/art/chars/bosses/.
 var sheet := ""
 ## Share of max health a fall into a pit costs.

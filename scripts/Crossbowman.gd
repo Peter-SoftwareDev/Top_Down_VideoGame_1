@@ -16,6 +16,7 @@ var shot_cd := 1.2
 var _locked := Vector2.ZERO
 
 func _ready() -> void:
+	pay_weight = 1.2
 	radius = 13.0
 	walk_speed = 70.0
 	chase_speed = 105.0

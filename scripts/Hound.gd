@@ -13,6 +13,7 @@ var tracking := false
 var trail_time := -INF
 
 func _ready() -> void:
+	pay_weight = 0.7
 	radius = 10.0
 	walk_speed = 95.0
 	chase_speed = 215.0

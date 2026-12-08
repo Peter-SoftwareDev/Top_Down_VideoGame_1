@@ -29,6 +29,7 @@ const PIN_DAMAGE := 2
 var _heavy_popup_cd := 0.0
 
 func _ready() -> void:
+	pay_weight = 2.5
 	radius = 20.0
 	heavy = true
 	attack_range = 52.0

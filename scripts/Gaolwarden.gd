@@ -47,7 +47,7 @@ func _ready() -> void:
 	recover_time = 0.6
 	shout_text = "BACK TO YOUR CELL!"
 	conductive = true   # Keys, chain and an iron mask.
-	bounty = 2000
+	bounty = 400
 	thresholds = [0.7, 0.4]
 	arena_spot = Vector2(560, 760)
 	cds = {"lasso": 1.5, "manacles": 5.0}

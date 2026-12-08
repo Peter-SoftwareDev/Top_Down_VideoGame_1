@@ -132,7 +132,7 @@ func _draw_status_and_help(vp: Vector2, light: Color) -> void:
 		lines = [
 			"Wave %d   (%d left)" % [main.wave, maxi(main.wave_alive, 0)],
 			"Points %d   Score %d   Best %d" % [main.purse, main.score, maxi(main.best_score, main.score)],
-			"Chain x%d" % main.chain if main.chain > 1 else "Pit / water x3   crush / fire / shock x2",
+			"Chain %d  (x%.2f)" % [main.chain, minf(1.0 + main.CHAIN_STEP * (main.chain - 1), main.CHAIN_MAX)] if main.chain > 1 else "Pit / water x2.5   crush / fire / shock x1.75",
 		]
 		if not main.challenge.is_empty():
 			var ch: Dictionary = main.challenge

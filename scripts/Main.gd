@@ -131,7 +131,22 @@ const CHAIN_TIME := 3.0          # Kill again within this to keep the chain goin
 ## floor. Press Ready (R / Y) to start the next wave early.
 const WAVE_BREAK := 25.0
 const FIRST_BREAK := 15.0   # Before the first wave of a floor.
-const CAUSE_MULT := {"pit": 3.0, "water": 3.0, "crush": 2.0, "friendly": 2.0, "fire": 2.0, "shock": 2.0, "steam": 2.0}
+## The economy. Each wave has a prize pool, split between its fighters by how much trouble each
+## is (Enemy.pay_weight): a bigger wave is a harder fight, not a richer one. Style multiplies
+## a kill's share: the way he died, and keeping a chain going. Bosses pay a flat purse.
+## Over a run, a fair player earns about 60% of everything on the racks and in the trees, and a
+## stylish one about 90%: you can't have it all, so choose.
+const POOL_BASE := 90
+const POOL_PER_WAVE := 18
+const MIN_PAY := 10
+const CAUSE_MULT := {"pit": 2.5, "water": 2.5, "crush": 1.75, "friendly": 1.75, "fire": 1.75, "shock": 1.75, "steam": 1.75}
+const CHAIN_STEP := 0.25   # Each kill in a chain after the first adds 25%...
+const CHAIN_MAX := 2.0     # ...up to double.
+const MULT_MAX := 4.0      # Everything stacked together never pays more than 4x.
+const INTEREST_CAP := 50
+const VICTORY_BONUS := 1500   # Score only: the run is over.
+## Pay per unit of pool weight this wave (minions a boss calls in are paid at this rate).
+var pay_rate := 30.0
 
 var wave := 0
 var score := 0
@@ -411,7 +426,7 @@ func _spawn_wave() -> void:
 	gear_dropped_this_wave = false
 	player.second_wind_ready = true
 	if player.upgrades.has("interest") and purse > 0:
-		var gain := int(purse * 0.1)
+		var gain := mini(int(purse * 0.1), INTEREST_CAP)
 		purse += gain
 		Fx.popup(player, player.global_position + Vector2(0, -80), "+%d interest" % gain, Color(1.0, 0.85, 0.4))
 		Sfx.ui(self, "coins", -4.0)
@@ -449,6 +464,31 @@ func _spawn_wave() -> void:
 		if boss:
 			_announce_boss(e)
 	wave_alive = roster.size()
+	_share_pool()
+
+## Split this wave's prize pool between everyone in it.
+func _share_pool() -> void:
+	var total := 0.0
+	var fighters := []
+	for e in get_node("Enemies").get_children():
+		if e.is_in_group("enemy") and not e.is_in_group("boss") and not e.is_dying():
+			fighters.append(e)
+			total += e.pay_weight
+	if total <= 0.0:
+		return
+	pay_rate = float(POOL_BASE + POOL_PER_WAVE * wave) / total
+	for e in fighters:
+		e.pay = maxi(MIN_PAY, roundi(pay_rate * e.pay_weight))
+
+## What a kill is worth with style: how he died, the chain, and your upgrades (capped).
+func kill_multiplier(cause: String) -> float:
+	var mult: float = CAUSE_MULT.get(cause, 1.0)
+	if player.upgrades.has("pyromaniac") and (cause == "fire" or cause == "steam"):
+		mult = CAUSE_MULT.pit
+	if player.upgrades.has("bloodsport") and (cause == "pit" or cause == "water" or cause == "crush"):
+		mult *= 1.5
+	mult *= minf(1.0 + CHAIN_STEP * (chain - 1), CHAIN_MAX)
+	return minf(mult, MULT_MAX)
 
 func _announce_boss(b: Node) -> void:
 	hud.announce_boss(b.boss_name, b.boss_title)
@@ -462,6 +502,7 @@ func add_minion(e: Node2D) -> void:
 	if mode == "combat":
 		e.died.connect(_on_enemy_died)
 		wave_alive += 1
+		e.pay = maxi(MIN_PAY, roundi(pay_rate * e.pay_weight * 0.5))
 	e.start_hunting()
 
 ## Debug panel: jump straight to wave `n` (whatever was fighting has been cleared away).
@@ -478,7 +519,7 @@ func debug_start_wave(n: int) -> void:
 
 ## The first three waves teach the basics, once (until you've reached wave 4).
 const TIPS := {
-	1: ["Wave 1.  %s to attack,  %s to KICK.\nKick guards over a pit's edge or into deep water: those kills score x3.", ["LMB", "RMB"], ["RT", "LT"]],
+	1: ["Wave 1.  %s to attack,  %s to KICK.\nKick guards over a pit's edge or into deep water: those kills pay x2.5.", ["LMB", "RMB"], ["RT", "LT"]],
 	2: ["Points are money. Stand at a rack and press %s to buy, even mid-wave.\nKick a brazier over to spill burning coals, or a Rift coil for lightning.", ["F"], ["X"]],
 	3: ["Swing just as a guard's wind-up ends to PARRY him.\n%s just before a hit lands: a PERFECT DODGE slows time and your next hit counts double.", ["Dodge (Space)"], ["Dodge (A)"]],
 }
@@ -523,26 +564,19 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 	if boss and mode == "combat":
 		_boss_down(enemy)
 	if mode == "combat":
-		var base := 400 if enemy.max_health >= 6 else (60 if enemy.max_health <= 1 else 100)
-		if boss:
-			base = enemy.bounty
 		chain = chain + 1 if chain_timer > 0.0 else 1
 		chain_timer = CHAIN_TIME + chain_bonus
 		_kill_upgrades(enemy)
 		_challenge_kill(cause)
-		var mult: float = CAUSE_MULT.get(cause, 1.0)
-		if player.upgrades.has("pyromaniac") and (cause == "fire" or cause == "steam"):
-			mult = 3.0
-		if player.upgrades.has("bloodsport") and (cause == "pit" or cause == "water" or cause == "crush"):
-			mult *= 1.5
-		var points := int(base * mult * (1.0 + 0.5 * (chain - 1)))
+		# A boss pays a flat purse; everyone else their share of the pool, with style.
+		var points: int = enemy.bounty if boss else roundi(enemy.pay * kill_multiplier(cause))
 		score += points
 		purse += points
 		var label := "+%d" % points
-		if CAUSE_MULT.has(cause):
-			label += "  x%d %s" % [int(CAUSE_MULT[cause]), cause.to_upper()]
-		if chain > 1:
-			label += "  CHAIN x%d" % chain
+		if not boss and CAUSE_MULT.has(cause):
+			label += "  %s" % cause.to_upper()
+		if not boss and chain > 1:
+			label += "  CHAIN %d" % chain
 		Fx.popup(enemy, enemy.global_position + Vector2(0, -44), label, Color(1.0, 0.85, 0.4))
 		# The stands love a good fall.
 		if (cause == "pit" or cause == "water" or chain >= 4) and Time.get_ticks_msec() > _ooh_at:
@@ -599,6 +633,7 @@ func _boss_down(b: Node) -> void:
 ## The run is won.
 func _victory() -> void:
 	won = true
+	score += VICTORY_BONUS
 	Sfx.ui(self, "gong")
 	Sfx.ui(self, "crowd_cheer")
 	var new_best := SaveData.record_run(score, wave, true)
@@ -626,7 +661,7 @@ func _new_challenge() -> void:
 	challenge.have = 0
 	challenge.done = false
 	challenge.failed = false
-	challenge.reward = 100 + 30 * wave
+	challenge.reward = 50 + 10 * wave
 	Fx.popup(player, player.global_position + Vector2(0, -82), "THE CROWD WANTS: " + challenge_text(), Color(1.0, 0.75, 0.45))
 
 func challenge_text() -> String:

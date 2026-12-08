@@ -56,7 +56,7 @@ func _ready() -> void:
 	shout_text = "INTO THE FIRE!"
 	conductive = true
 	fire_immune = true
-	bounty = 3000
+	bounty = 600
 	arena_spot = Vector2(1250, 1540)
 	cds = {"quake": 1.0, "slag": 2.5, "bellows": 3.0}
 	super._ready()

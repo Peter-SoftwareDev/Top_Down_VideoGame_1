@@ -86,6 +86,11 @@ const CONE_RAYS := 14
 var radius := RADIUS
 ## Big, armoured bodies (Gaolers, shield guards, bosses): rotten planks give way under them.
 var heavy := false
+## What killing him pays (before style multipliers): his share of the wave's prize pool, set by
+## Main when the wave comes in. The default is a wave-1 guard's share.
+var pay := 40
+## How big a share of the pool he's worth, by how much trouble he is.
+var pay_weight := 1.0
 var close_sense := CLOSE_SENSE
 var close_sense_through_walls := false   # Hounds smell you behind cover.
 ## Can a disguise fool this enemy? (Hounds go by smell.)

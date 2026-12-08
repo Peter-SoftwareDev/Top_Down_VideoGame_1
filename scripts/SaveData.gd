@@ -6,10 +6,20 @@ extends RefCounted
 static var path := "user://pitfights.cfg"
 static var _cfg: ConfigFile
 
+## Scores from before the economy was rebalanced (version 2) were inflated by uncapped chains
+## and can't be compared: they're kept as "legacy_best" and the best score starts again.
+const ECONOMY := 2
+
 static func _data() -> ConfigFile:
 	if _cfg == null:
 		_cfg = ConfigFile.new()
 		_cfg.load(path)   # Missing on the very first run: that's fine, everything starts at 0.
+		if int(_cfg.get_value("run", "economy", 1)) < ECONOMY:
+			if int(_cfg.get_value("run", "best_score", 0)) > 0:
+				_cfg.set_value("run", "legacy_best", _cfg.get_value("run", "best_score"))
+				_cfg.set_value("run", "best_score", 0)
+				_cfg.set_value("run", "best_wave", 0)
+			_cfg.set_value("run", "economy", ECONOMY)
 	return _cfg
 
 static func value(key: String, default: Variant = null) -> Variant:
@@ -51,4 +61,5 @@ static func use_file(new_path: String) -> void:
 ## Wipe everything (the debug panel's "Reset save").
 static func wipe() -> void:
 	_cfg = ConfigFile.new()
+	_cfg.set_value("run", "economy", ECONOMY)
 	_cfg.save(path)

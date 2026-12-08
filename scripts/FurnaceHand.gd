@@ -17,6 +17,7 @@ var _gusting := false
 var _gust_fx := 0.0
 
 func _ready() -> void:
+	pay_weight = 1.6
 	radius = 14.0
 	walk_speed = 60.0
 	chase_speed = 100.0

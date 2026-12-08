@@ -54,7 +54,7 @@ func _ready() -> void:
 	shout_text = "DOWN YOU GO..."
 	conductive = true   # Soaked through.
 	fire_immune = true
-	bounty = 2500
+	bounty = 500
 	thresholds = [0.66, 0.33]
 	arena_spot = Vector2(980, 855)
 	cds = {"harpoon": 2.0, "dive": 4.0, "flood": 1.0}

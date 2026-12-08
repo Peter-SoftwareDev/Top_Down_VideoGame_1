@@ -7,6 +7,7 @@ var foe: Node2D
 var _retarget := 0.0
 
 func _ready() -> void:
+	pay_weight = 0.4
 	max_health = 2
 	radius = 12.0
 	walk_speed = 90.0

@@ -54,7 +54,7 @@ const TREES := [
 		{"id": "patron", "name": "Patron", "desc": "Everything on the racks 10% cheaper per rank.", "price": [200, 330], "ranks": 2, "tier": 1},
 		{"fork": [
 			{"id": "bloodsport", "name": "Bloodsport", "desc": "+50% points for pit, water and crush kills.", "price": 350, "tier": 2},
-			{"id": "interest", "name": "Purse interest", "desc": "Unspent points grow 10% each wave.", "price": 350, "tier": 2}]},
+			{"id": "interest", "name": "Purse interest", "desc": "Unspent points grow 10% each wave (at most +50).", "price": 350, "tier": 2}]},
 		{"id": "encore", "name": "Encore", "desc": "The crowd's demands pay double.", "price": 400, "tier": 3},
 		{"fork": [
 			{"id": "drop", "name": "Feed the Drop", "desc": "Every pit or water kill heals 1.", "price": 450, "tier": 3},
@@ -65,7 +65,7 @@ const TREES := [
 	]},
 	{"title": "ELEMENTS", "sub": "fire, steam, lightning", "nodes": [
 		{"id": "asbestos", "name": "Asbestos", "desc": "Burning hurts you 35% less often per rank.", "price": [150, 250], "ranks": 2, "tier": 1},
-		{"id": "pyromaniac", "name": "Pyromaniac", "desc": "Fire and steam kills score x3 instead of x2.", "price": 300, "tier": 2},
+		{"id": "pyromaniac", "name": "Pyromaniac", "desc": "Fire and steam kills pay like falls: x2.5 instead of x1.75.", "price": 300, "tier": 2},
 		{"fork": [
 			{"id": "kindling", "name": "Kindling", "desc": "Kick a burning guard and the fire bursts out around him.", "price": 400, "tier": 2},
 			{"id": "insulated", "name": "Insulated", "desc": "Rift lightning never shocks you.", "price": 400, "tier": 2}]},

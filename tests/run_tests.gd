@@ -811,13 +811,24 @@ func _run() -> void:
 	_check("weak start: rusty blade, 4 health, 1 kick", p.weapon == "rusty" and p.max_health == 4 and p.secondary_max_charges == 1, [p.weapon, p.max_health])
 	_check("only a few hunters attack at once", _count_tokens() <= 2 + scene.wave / 3, _count_tokens())
 
-	# C2. A pit kill scores triple.
+	# C2. The wave's prize pool is shared out; a pit kill pays x2.5, and chains pay more (capped).
+	var pool_paid := 0
+	for e in hunters:
+		pool_paid += e.pay
+	var pool: int = MainScript.POOL_BASE + MainScript.POOL_PER_WAVE * scene.wave
+	_check("the wave's prize pool is split between its fighters", absi(pool_paid - pool) <= hunters.size(), [pool_paid, pool])
 	var h0 = hunters[0]
 	var s0: int = scene.score
+	scene.chain_timer = 0.0
 	scene._on_enemy_died(h0, "pit")
-	_check("pit kill scores x3", scene.score - s0 == 300, scene.score - s0)
+	_check("a pit kill pays x2.5", scene.score - s0 == roundi(h0.pay * 2.5), [scene.score - s0, h0.pay])
+	var s1: int = scene.score
 	scene._on_enemy_died(hunters[1], "blade")
-	_check("quick second kill chains", scene.chain == 2, scene.chain)
+	_check("a quick second kill chains and pays 25% more", scene.chain == 2 and scene.score - s1 == roundi(hunters[1].pay * 1.25), [scene.chain, scene.score - s1])
+	scene.chain = 30
+	_check("a chain never more than doubles a kill, and style stacks to x4 at most",
+		is_equal_approx(scene.kill_multiplier("blade"), 2.0) and scene.kill_multiplier("pit") <= MainScript.MULT_MAX, [scene.kill_multiplier("blade"), scene.kill_multiplier("pit")])
+	scene.chain = 2
 
 	# C3. The third slash of the combo is a heavy finisher (the sword grows it at level II).
 	MainScript.mode_override = "sandbox"
@@ -1489,8 +1500,8 @@ func _elements() -> void:
 	_check("a Rift shard's lightning sets grease alight", gr.burning and field.burning.size() > 5, field.burning.size())
 	field.clear()
 
-	# S1. Fire and shock kills score double, and racks sell the new throwables.
-	_check("fire and shock kills score x2", MainScript.CAUSE_MULT.get("fire") == 2.0 and MainScript.CAUSE_MULT.get("shock") == 2.0)
+	# S1. Fire and shock kills pay x1.75, and racks sell the new throwables.
+	_check("fire and shock kills pay x1.75", MainScript.CAUSE_MULT.get("fire") == 1.75 and MainScript.CAUSE_MULT.get("shock") == 1.75)
 	var rack_items := []
 	for r in MainScript.RACKS:
 		rack_items.append(r[1])
@@ -1821,6 +1832,15 @@ func _quickwins() -> void:
 	SaveData.use_file(SaveData.path)   # Forget what's loaded: read it back from disk.
 	_check("the best score and wave are saved and read back", first and not worse and SaveData.best_score() == 1200 and SaveData.best_wave() == 5 and SaveData.value("runs", 0) == 2,
 		[SaveData.best_score(), SaveData.best_wave(), SaveData.value("runs", 0)])
+	# A save from before the rebalance: its inflated best is kept aside, and the best starts again.
+	var old_cfg := ConfigFile.new()
+	old_cfg.set_value("run", "best_score", 759080)
+	old_cfg.set_value("run", "best_wave", 20)
+	old_cfg.set_value("run", "runs", 3)
+	old_cfg.save(SaveData.path)
+	SaveData.use_file(SaveData.path)
+	_check("an old save's inflated best score is set aside, not compared", SaveData.best_score() == 0 and SaveData.value("legacy_best", 0) == 759080 and SaveData.value("runs", 0) == 3,
+		[SaveData.best_score(), SaveData.value("legacy_best", 0)])
 	SaveData.wipe()
 
 	# Q2. Every main action has a gamepad button or stick.
@@ -2059,7 +2079,7 @@ func _bosses() -> void:
 	await _step(3)
 	_check("the Warden's death scatters the prisoners and ends the wave", w.is_dying() and get_nodes_in_group("prisoner").filter(func(x): return not x.is_dying()).is_empty() and scene.wave_alive == 0,
 		[scene.wave_alive])
-	_check("a boss pays its bounty", scene.score - score0 >= w.bounty, scene.score - score0)
+	_check("a boss pays its flat bounty", w.bounty == 400 and scene.score - score0 >= w.bounty and scene.score - score0 < w.bounty * 2, scene.score - score0)
 	# The shop opens after the wave (once the slow-motion of his fall has played out): close it.
 	for i in 3000:
 		await physics_frame
@@ -2731,9 +2751,10 @@ func _upgrade_abilities() -> void:
 	g4.died.connect(scene._on_enemy_died)
 	scene.wave_alive = 1
 	var s0: int = scene.score
+	scene.chain_timer = 0.0
 	g4.take_damage(99, "fire", false)
 	await _step(2)
-	_check("Pyromaniac: fire kills score x3", scene.score - s0 == 300, scene.score - s0)
+	_check("Pyromaniac: fire kills pay like falls (x2.5)", scene.score - s0 == roundi(g4.pay * 2.5), [scene.score - s0, g4.pay])
 	scene.queue_free()
 	scene = null
 	await process_frame
