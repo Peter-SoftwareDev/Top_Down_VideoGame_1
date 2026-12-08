@@ -29,35 +29,44 @@ def _hex(h):
 
 # Ramps run dark -> light. Shadows lean cool and purple, highlights warm, like the floors.
 RAMPS = {
-    "skin":       ["2a1c24", "4e2f35", "7b4a43", "a8705a", "cf9c7a", "efcfa8"],
-    "skin_pale":  ["211e2a", "3b3442", "5d5560", "857b82", "ada39f", "d2c9bf"],
-    "skin_dark":  ["1c1319", "33211f", "52342a", "74503a", "98704f", "b99068"],
-    "drowned":    ["101a1e", "1f3132", "3a504c", "5f7a6e", "8fa594", "c3d2bd"],
-    "hair":       ["1b1318", "30201d", "4b3324", "6a4a2f", "8b6942", "aa8a5a"],
-    "hair_dark":  ["110e16", "1e1925", "2e2737", "403749", "554b5e", "6e6478"],
-    "hair_grey":  ["231f29", "3b3540", "5a535c", "7e767c", "a59ca0", "cdc5c4"],
-    "beard":      ["1d1416", "33231e", "4d3626", "6a4c32", "8a6943", "a98757"],
-    "rags":       ["29212a", "473b3b", "6c5b50", "938067", "b8a384", "d8c9a4"],
-    "rags_dark":  ["1d171d", "322829", "4b3d38", "675548", "86705a", "a38b6c"],
-    "grey_cloth": ["1b1822", "2c2835", "423e4c", "5a5566", "767184", "9893a2"],
-    "trousers":   ["16121a", "272027", "3a3137", "51464a", "6a5e5d", "857772"],
-    "leather":    ["1e130f", "382218", "573721", "7b5230", "9f7141", "c4975a"],
-    "dark_leather": ["140e11", "271a17", "3f2a20", "5a3d2a", "765237", "936b48"],
-    "iron":       ["14151b", "262932", "3d434f", "5b6371", "838c9a", "b9c1cb", "e8edf0"],
-    "dark_iron":  ["0f1015", "1c1e25", "2c2f38", "40444f", "5a5f6b", "7d8390"],
-    "red":        ["1f0b11", "3e1419", "661e22", "952d2b", "c0463a", "de7058"],
-    "bronze":     ["1f1209", "3a2310", "5f3d1b", "875a28", "ad7c39", "d3a557", "f0d493"],
-    "gold":       ["2e1a0a", "5a3612", "8c5a1c", "bd862c", "e6b444", "fbdd7c", "fff4c8"],
-    "teal":       ["0a1a1b", "112f2d", "1c4f47", "2a7265", "3e977f", "78c5ac"],
+    # Skin: muted, with cool shadows (no candy pinks).
+    "skin":       ["241a1f", "3e2a2b", "5d4038", "7f5a49", "a07a62", "bf9c80", "d6bca2"],
+    "skin_pale":  ["1f1c24", "34303a", "4e4850", "6b6468", "8b8384", "aaa19d", "c4bcb3"],
+    "skin_dark":  ["1a1317", "2c201f", "43312a", "5d4536", "785b45", "937356"],
+    "drowned":    ["10181b", "1d2a2c", "324340", "4e625a", "6f8476", "98a898", "bcc6b6"],
+    "hair":       ["17110f", "271b16", "3a2a1f", "4f3a29", "665036", "7d6747"],
+    "hair_dark":  ["0f0d12", "1a161c", "272128", "352d34", "453c42", "574d52"],
+    "hair_grey":  ["211f24", "37343a", "504c51", "6c676a", "8a8584", "a8a29e"],
+    "beard":      ["1a1311", "2b1f19", "3f2e22", "55402e", "6c553d", "84694c"],
+    # Cloth: undyed linen, wool, madder red, woad blue, all faded and dirty.
+    "rags":       ["231e21", "393131", "524840", "6e6252", "897c67", "a3967e", "b9ad94"],
+    "rags_dark":  ["1a1618", "2a2424", "3c3430", "50463d", "665a4c", "7c6f5d"],
+    "linen":      ["262325", "3d3836", "57504a", "726a60", "8e8577", "a9a08f", "c0b8a6"],
+    "grey_cloth": ["18171c", "26252b", "38363d", "4b4951", "605d66", "77747c"],
+    "woad":       ["13151d", "1e2230", "2b3244", "3b4459", "4f596e", "687287"],
+    "wool_green": ["141812", "1f261c", "2d3627", "3d4834", "505b43", "666f55"],
+    "trousers":   ["141216", "211d21", "302a2d", "403839", "524847", "665a56"],
+    "gambeson":   ["2a2622", "423c35", "5d554b", "797062", "958b7a", "aea491"],
+    "leather":    ["1b130f", "2e2018", "433022", "5a412d", "72553a", "8b6a4b", "a3815d"],
+    "dark_leather": ["130e0e", "211816", "32241e", "443127", "573f31", "6c4f3e"],
+    # Metal: grey iron (not blue), aged bronze, worn gold.
+    "iron":       ["131315", "222326", "35373b", "4c4f54", "676a6f", "8b8e92", "b8babc"],
+    "dark_iron":  ["0e0e10", "19191c", "262629", "35353a", "47474d", "5d5d63"],
+    "bronze":     ["1b120b", "2f2013", "47301b", "614425", "7c5a32", "987343", "b69460"],
+    "gold":       ["21170c", "3a2912", "573d18", "77551f", "96702d", "b38d45", "cfae6c"],
+    "red":        ["1a0d0f", "2d1416", "451d1d", "5f2824", "7a372d", "93493a", "a95f4c"],
+    "velvet":     ["150a0e", "240f15", "38151c", "4d1d24", "63272d", "793439", "8e4547"],
+    "teal":       ["0d1515", "162423", "213632", "2e4a43", "3d5f55", "53766a"],
     "rift":       ["0d2a28", "1c5a50", "34957f", "5fc6a8", "9ae8cf", "dafff2"],
-    "hood":       ["17141c", "26222c", "38333f", "4c4654", "625b6a", "7c7584"],
-    "fur":        ["1d140f", "35251a", "523a26", "725235", "936d48", "b38c60"],
-    "weed":       ["0b1714", "142a22", "1f4032", "2e5a44", "41745a", "5e9272"],
-    "molten":     ["4a1408", "8a2a0c", "c64a12", "ee7a22", "ffad44", "ffe08a", "fffbe0"],
-    "coat":       ["1f0a10", "3c1218", "621a20", "8d2629", "b53b34", "d76450"],
-    "black":      ["0b0a0f", "16141b", "221f28", "2f2b36", "3e3946", "534d5c"],
-    "white_cloth": ["4a4552", "6e6874", "938c94", "b8b1b5", "dad3d2", "f3eee8"],
-    "soot":       ["0e0c10", "1a1719", "282325", "373033", "4a4143", "605658"],
+    "hood":       ["141317", "201e23", "2e2b31", "3d3a40", "4f4b51", "636065"],
+    "fur":        ["181310", "2a211b", "3e3227", "554536", "6d5b48", "87735d"],
+    "fur_grey":   ["1a1919", "2b2a29", "403e3b", "57544f", "706c66", "8d8881"],
+    "weed":       ["0c1411", "15221c", "203229", "2d4537", "3c5845", "4f6c55"],
+    "molten":     ["3d1408", "6e240c", "a63c12", "d4611c", "f08c34", "fbbd6a", "fff0c4"],
+    "coat":       ["160b0d", "281215", "3d191c", "532226", "6b2d2f", "823c3b"],
+    "black":      ["0b0a0d", "141317", "1e1c21", "29272d", "35323a", "433f47"],
+    "white_cloth": ["3a3836", "55524e", "726e68", "8e8982", "aaa49b", "c3bdb2"],
+    "soot":       ["0d0c0e", "171516", "221f1f", "2e2a29", "3c3735", "4c4643"],
     "eye_white":  ["8c8486", "d8d0c8"],
 }
 # Metals get a sharp specular glint and higher contrast.
@@ -106,15 +115,16 @@ class Frame:
             b = np.full(nx.shape, 0.55 + shade, np.float32)
         else:
             d = nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]
-            b = 0.16 + 0.84 * np.clip(d * 0.82 + 0.18, 0, 1)
+            # Soft, wrapped light: forms turn gently into shadow instead of a hard terminator.
+            b = 0.2 + 0.72 * np.clip(d * 0.7 + 0.3, 0, 1) ** 1.15
             if mat in METALS:
-                # A tight glint where the surface faces the light, darker falloff elsewhere.
+                # Metal: darker body, a narrow bright glint where it faces the light.
                 r = 2 * d * nz - LIGHT[2]
-                spec = np.clip(r, 0, 1) ** 14
-                b = 0.1 + 0.8 * np.clip(d, 0, 1) ** 1.3 + 0.55 * spec
-            # A cool rim of reflected light along edges turned away from the lamp.
-            rim = np.clip((nx * 0.7 + ny * 0.2) * (1 - nz) - 0.25, 0, 1) * 0.5
-            b = b + rim * 0.35 + shade
+                spec = np.clip(r, 0, 1) ** 18
+                b = 0.14 + 0.66 * np.clip(d * 0.8 + 0.2, 0, 1) ** 1.4 + 0.45 * spec
+            # A faint bounce of reflected light along edges turned away from the lamp.
+            rim = np.clip((nx * 0.7 + ny * 0.2) * (1 - nz) - 0.3, 0, 1) * 0.5
+            b = b + rim * 0.12 + shade
         self.mat[Y0:Y1, X0:X1][win] = MAT_IDS[mat]
         self.b[Y0:Y1, X0:X1][win] = b[win]
         self.z[Y0:Y1, X0:X1][win] = zz[win]
@@ -142,7 +152,7 @@ class Frame:
         nz = np.sqrt(np.clip(1 - nx * nx - ny * ny, 0, 1))
         self._write(bb, inside, nx, ny, nz, mat, z, part, layer, zs=nz * 0.3, shade=shade)
 
-    def ellipse(self, c, rx, ry, mat, z, part, layer=0, shade=0.0, flat=False, angle=0.0, max_y=None, min_x=None, max_x=None):
+    def ellipse(self, c, rx, ry, mat, z, part, layer=0, shade=0.0, flat=False, angle=0.0, max_y=None, min_x=None, max_x=None, hole=None):
         """An ellipsoid seen from the front (head, hand, foot, belly)."""
         cx, cy = c
         r = max(rx, ry)
@@ -157,6 +167,10 @@ class Frame:
         nx = px / rx; ny = py / ry
         q = nx * nx + ny * ny
         inside = q <= 1
+        if hole is not None:
+            # An opening cut out of it: (centre, rx, ry) - a face in a mail coif.
+            (hcx, hcy), hrx, hry = hole
+            inside = inside & (((X - hcx) / hrx) ** 2 + ((Y - hcy) / hry) ** 2 > 1)
         if max_y is not None:
             inside = inside & (Y <= max_y)
         if min_x is not None:
@@ -185,7 +199,7 @@ class Frame:
         d = ndimage.distance_transform_edt(inside) / (round_px * SS)
         h = np.sqrt(np.clip(1 - (1 - np.clip(d, 0, 1)) ** 2, 0, 1))
         gy, gx = np.gradient(h)
-        nx = -gx * SS * round_px * 0.9; ny = -gy * SS * round_px * 0.9
+        nx = -gx * SS * round_px * 0.55; ny = -gy * SS * round_px * 0.55
         if curve:
             mid = (min(xs) + max(xs)) / 2; half = (max(xs) - min(xs)) / 2 + 1e-3
             nx = nx + np.clip((X - mid) / half, -1, 1) * curve

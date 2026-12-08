@@ -12,40 +12,42 @@ DIRS = ["down", "up", "right"]
 ANIMS = ["idle", "walk", "crouch", "strike", "kick", "slash", "thrust", "smash"]
 NFRAMES = {"idle": 4, "walk": 8, "crouch": 4, "strike": 3, "kick": 4, "slash": 4, "thrust": 4, "smash": 4}
 
-# Proportions in pixels. A human is about four and a half heads tall.
+# Proportions in pixels. A grown man is about five and a half heads tall: small head,
+# sloping shoulders, a chest that narrows to the waist, long legs.
 HUMAN = dict(FW=32, FH=44, cx=16.0, ground=42.0,
-             head_r=(4.9, 5.3), head_y=10.0, neck=(14.2, 17.2),
-             shoulder_y=17.6, shoulder_hw=5.6, chest_hw=6.0, waist_hw=4.7, hip_y=27.0, hip_hw=3.1,
-             side_chest=4.0, side_waist=3.4,
-             upper_arm=5.8, fore_arm=5.4, arm_r=(1.9, 1.5), hand_r=1.7,
-             thigh=7.2, shin=6.6, leg_r=(2.4, 1.7), foot=(2.0, 1.4, 3.4))
-# The Gaoler and other big men: heavier, a smaller head on wide shoulders.
+             head_r=(3.2, 3.7), head_y=7.8, neck=(11.0, 13.6),
+             shoulder_y=14.3, shoulder_hw=4.8, chest_hw=4.5, waist_hw=3.4, hip_y=24.0, hip_hw=2.6,
+             side_chest=3.3, side_waist=2.7,
+             upper_arm=6.4, fore_arm=6.0, arm_r=(1.45, 0.95), hand_r=1.15,
+             thigh=9.0, shin=8.5, leg_r=(2.0, 1.0), foot=(1.5, 1.0, 3.0))
+# The Gaoler and other big men: heavier, thick-necked, broad.
 BRUTE = dict(FW=40, FH=52, cx=20.0, ground=50.0,
-             head_r=(4.8, 5.0), head_y=13.5, neck=(17.5, 20.0),
-             shoulder_y=20.5, shoulder_hw=9.0, chest_hw=9.6, waist_hw=8.0, hip_y=33.0, hip_hw=4.6,
-             side_chest=6.4, side_waist=6.0,
-             upper_arm=7.4, fore_arm=7.0, arm_r=(3.1, 2.5), hand_r=2.6,
-             thigh=8.6, shin=7.8, leg_r=(3.3, 2.5), foot=(2.8, 1.8, 4.2))
-# Bosses: a head taller than a brute and broader still.
+             head_r=(3.9, 4.2), head_y=10.8, neck=(14.6, 17.6),
+             shoulder_y=18.0, shoulder_hw=7.4, chest_hw=7.2, waist_hw=6.4, hip_y=30.2, hip_hw=3.8,
+             side_chest=5.2, side_waist=5.0,
+             upper_arm=7.8, fore_arm=7.2, arm_r=(2.3, 1.55), hand_r=1.8,
+             thigh=10.4, shin=9.4, leg_r=(2.9, 1.6), foot=(2.1, 1.4, 3.6))
+# Bosses: a head taller than a brute.
 BOSS = dict(FW=52, FH=68, cx=26.0, ground=65.0,
-            head_r=(6.0, 6.4), head_y=15.0, neck=(20.5, 24.0),
-            shoulder_y=24.5, shoulder_hw=11.0, chest_hw=11.6, waist_hw=9.6, hip_y=41.0, hip_hw=5.6,
-            side_chest=7.6, side_waist=7.0,
-            upper_arm=9.6, fore_arm=9.0, arm_r=(3.6, 2.9), hand_r=3.1,
-            thigh=11.4, shin=10.4, leg_r=(4.0, 3.0), foot=(3.4, 2.2, 5.2))
-BLOAT = dict(BOSS, chest_hw=13.4, waist_hw=14.6, hip_hw=7.0, side_chest=10.0, side_waist=11.5,
-             head_r=(6.8, 6.6), arm_r=(4.2, 3.4), leg_r=(4.8, 3.6), hand_r=3.5)
+            head_r=(4.4, 5.0), head_y=12.0, neck=(16.8, 20.6),
+            shoulder_y=21.2, shoulder_hw=9.0, chest_hw=8.6, waist_hw=7.2, hip_y=38.6, hip_hw=4.8,
+            side_chest=6.2, side_waist=5.8,
+            upper_arm=10.0, fore_arm=9.3, arm_r=(2.8, 1.85), hand_r=2.2,
+            thigh=13.6, shin=12.6, leg_r=(3.4, 2.0), foot=(2.7, 1.8, 4.4))
+BLOAT = dict(BOSS, chest_hw=10.4, waist_hw=11.6, hip_hw=5.8, side_chest=8.0, side_waist=9.6,
+             head_r=(5.0, 5.0), arm_r=(3.4, 2.4), leg_r=(4.0, 2.6), hand_r=2.6)
 
 
 def pose(d, anim, f):
     """The pose parameters for one frame (independent of proportions)."""
     p = dict(bob=0.0, crouch=0.0, lean=0.0, twist=0.0,
-             legs={}, arms={}, step=0.0, mouth=0)
+             legs={}, arms={}, step=0.0, mouth=0, hipshift=0.0)
     tau = math.tau
     if anim == "idle":
-        p["bob"] = [0.0, 0.25, 0.55, 0.25][f]               # breathing
-        p["arms"] = {"a": ("hang", 0.15 * math.sin(f / 4 * tau)), "b": ("hang", -0.15 * math.sin(f / 4 * tau))}
-        p["legs"] = {"a": ("stand", 0.0), "b": ("stand", 0.0)}
+        p["bob"] = [0.0, 0.2, 0.45, 0.2][f]                 # breathing
+        p["arms"] = {"a": ("hang", 0.1 * math.sin(f / 4 * tau)), "b": ("hang", -0.1 * math.sin(f / 4 * tau))}
+        p["legs"] = {"a": ("stand", 0.0), "b": ("rest", 0.0)}    # weight on one leg, the other at ease
+        p["hipshift"] = 0.6
     elif anim == "walk" or anim == "crouch":
         n = 8 if anim == "walk" else 4
         ph = f / n * tau
@@ -104,7 +106,8 @@ def skeleton(R, d, anim, f):
     hip_y = R["hip_y"] + up
     sh_y = R["shoulder_y"] + up
     step = p["step"]
-    hip_x = cx + (step * 0.6 if side else 0.0)
+    hs = p["hipshift"] if not side else 0.0
+    hip_x = cx + (step * 0.6 if side else 0.0) - hs * (1 if d == "down" else -1)
     J["hip"] = (hip_x, hip_y)
     J["chest"] = (hip_x + lx * 0.8, sh_y)
     J["head"] = (hip_x + lx * 1.2, R["head_y"] + up)
@@ -120,10 +123,14 @@ def skeleton(R, d, anim, f):
         J["hip_far"] = (hip_x + 0.6, hip_y - 0.3)
     else:
         hw = R["shoulder_hw"]
-        J["sh_l"] = (J["chest"][0] - hw + tw * 0.7, sh_y + (0.4 * tw if d == "down" else 0))
-        J["sh_r"] = (J["chest"][0] + hw + tw * 0.7, sh_y - (0.4 * tw if d == "down" else 0))
-        J["hip_l"] = (hip_x - R["hip_hw"], hip_y)
-        J["hip_r"] = (hip_x + R["hip_hw"], hip_y)
+        tilt = hs * 0.5 * (1 if d == "down" else -1)
+        J["chest"] = (J["chest"][0] + hs * 0.7 * (1 if d == "down" else -1), J["chest"][1])
+        J["head"] = (J["head"][0] + hs * 0.9 * (1 if d == "down" else -1), J["head"][1])
+        J["neck"] = (J["neck"][0] + hs * 0.8 * (1 if d == "down" else -1), J["neck"][1])
+        J["sh_l"] = (J["chest"][0] - hw + tw * 0.7, sh_y + (0.4 * tw if d == "down" else 0) + tilt)
+        J["sh_r"] = (J["chest"][0] + hw + tw * 0.7, sh_y - (0.4 * tw if d == "down" else 0) - tilt)
+        J["hip_l"] = (hip_x - R["hip_hw"], hip_y - tilt)
+        J["hip_r"] = (hip_x + R["hip_hw"], hip_y + tilt)
 
     # Which skeleton limb plays which role. "w" is the weapon arm, "k" the kicking leg.
     if side:
@@ -144,9 +151,11 @@ def skeleton(R, d, anim, f):
         hip = J["hip_" + slot]
         if side:
             near = slot == "near"
-            if kind == "stand":
+            if kind in ("stand", "rest"):
                 spread = (-1.2 if near else 1.4) - step * (0.4 if near else -0.6)
-                foot = (hip[0] + spread, G - 0.3)
+                if kind == "rest":
+                    spread += 0.8
+                foot = (hip[0] + spread, G - 0.3 - (0.4 if kind == "rest" else 0))
                 knee_bend = 1
             elif kind == "walk":
                 ph = val
@@ -167,8 +176,11 @@ def skeleton(R, d, anim, f):
             left = slot == "l"
             out = -1 if left else 1
             if kind == "stand":
-                foot = (hip[0] + out * 0.8, G - 0.3)
+                foot = (hip[0] + out * 0.4, G - 0.3)
                 fwd = 0.0
+            elif kind == "rest":
+                foot = (hip[0] + out * 1.4, G - 0.8)   # the relaxed leg: knee soft, foot turned out
+                fwd = 0.3
             elif kind == "walk":
                 ph = val
                 stride = p.get("stride", 1.0)
@@ -210,16 +222,19 @@ def skeleton(R, d, anim, f):
             out = -1 if left else 1
             toward = 1 if d == "down" else -1         # +z is toward the viewer
             if kind == "hang":
-                hand = (sh[0] + out * (0.5 + val), sh[1] + a + b - 0.35)
+                # Hanging arms are nearly straight; the forearm angles a little away from the
+                # body at the elbow (the carrying angle), so the hand ends just outside the shoulder line.
+                hand = (sh[0] + out * (0.55 + val), sh[1] + a + b - 0.25)
                 z = 0.2
             elif kind == "swing":
                 # Swinging forward brings the hand up and toward the viewer (front view).
                 fw = val * toward
-                hand = (sh[0] + out * 0.4 - out * max(fw, 0) * 0.6, sh[1] + a + b - 0.5 - abs(val) * 1.5 + max(fw, 0) * 0.4)
+                hand = (sh[0] + out * 0.4 - out * max(fw, 0) * 0.5, sh[1] + a + b - 0.4 - abs(val) * 1.5 + max(fw, 0) * 0.4)
                 z = 0.2 + fw * 1.4
             else:
                 hand, z = _attack_hand_front(kind, val, sh, a, b, out, toward, J)
-            elbow, hand = ik(sh, hand, a, b, out)
+            # Elbows bow outward, away from the body, never in towards it.
+            elbow, hand = ik(sh, hand, a, b, -out)
         J["limbs"].append(dict(kind="arm", slot=slot, sh=sh, elbow=elbow, hand=hand, z=z,
                                weapon=(key == "w")))
     return J

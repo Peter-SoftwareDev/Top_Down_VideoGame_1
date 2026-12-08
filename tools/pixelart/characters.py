@@ -197,11 +197,12 @@ def furnace_details(img, P, J):
     hx, hy = J["head"]
     rx = J["R"]["head_r"][0]
     if d == "down":
-        for sx in (-1, 1):                                          # goggles glinting with the furnace
-            p(hx + sx * 2.0, hy - 0.2, col("molten", 4)); p(hx + sx * 2.0 + sx, hy - 0.2, col("dark_iron", 2))
-        p(hx, hy - 0.2, col("dark_iron", 1))
+        for sx in (-1, 1):                                          # smoked-glass goggles on a leather strap
+            p(hx + sx * 1.3, hy, col("dark_iron", 1))
+        p(hx - 1.3, hy - 0.4, col("dark_iron", 4))                  # a glint
+        p(hx - rx, hy, col("dark_leather", 2)); p(hx + rx, hy, col("dark_leather", 2))
     elif d == "right":
-        p(hx + rx - 2.0, hy - 0.2, col("molten", 4)); p(hx + rx - 1.0, hy - 0.2, col("dark_iron", 2))
+        p(hx + rx - 1.4, hy, col("dark_iron", 1)); p(hx + rx - 1.4, hy - 0.4, col("dark_iron", 4))
     if d != "up":
         hx2, hy2 = J["hip"]
         p(hx2 + 1, hy2 + 4, col("molten", 3))                       # a scorch mark still glowing
@@ -329,52 +330,64 @@ def hound_frame(d, a, f):
 
 # --- Bosses ---------------------------------------------------------------------------------------
 def warden_extras(F, J):
-    """The Gaolwarden: an iron mask, a long red cloak with a high collar, chains, keys."""
+    """The Gaolwarden: a flat-topped great helm, a madder-red surcoat over mail, a heavy black
+    cloak, chains and a great ring of keys."""
     d = J["dir"]
     R = J["R"]
     hx, hy = J["head"]
     rx, ry = R["head_r"]
-    from humans import _cloak_points
-    F.polygon(_cloak_points(J, 15.0, 1.6, False), "red", 1.6 if d == "up" else -1.6, "cloak", 1, round_px=2.6, curve=0.8)
-    if d != "up":
-        for sh in ([J["sh_l"], J["sh_r"]] if d != "right" else [J["sh_near"]]):
-            F.ellipse((sh[0], sh[1] - 0.8), 4.2, 2.6, "red", 1.7, "collar", 1)
-    F.ellipse((hx, hy), rx + 0.6, ry + 0.5, "iron", 0.9, "mask", 1)
+    from humans import _cloak_points, torso_points, arm
+    F.polygon(_cloak_points(J, 22.0, 1.4, False), "black", 1.6 if d == "up" else -1.6, "cloak", 1, round_px=1.8, curve=0.5)
+    # Mail on the arms, the surcoat over the body down to the knees.
+    for A in limbs(J, "arm"):
+        arm(F, J, A, "iron", "iron", "dark_leather", 1, zoff=0.1, grow=0.3)
+    F.polygon(torso_points(J, widen=0.5, hem=R["thigh"] * 0.85, flare=2.0), "red", 0.15 if d != "up" else 1.5, "surcoat", 1, round_px=1.4, curve=0.35)
+    # The great helm: a flat-topped iron drum.
+    k = rx / 3.2
+    if d == "right":
+        F.polygon([(hx - rx - 0.8, hy - ry - 0.6), (hx + rx + 0.9, hy - ry - 0.6), (hx + rx + 1.3, hy + 0.2), (hx + rx + 0.8, hy + ry + 1.2),
+                   (hx - rx - 0.8, hy + ry + 1.4)], "iron", 0.9, "helm", 1, round_px=1.0, curve=0.5)
+    else:
+        F.polygon([(hx - rx - 0.9, hy - ry - 0.6), (hx + rx + 0.9, hy - ry - 0.6), (hx + rx + 1.1, hy + ry + 1.4), (hx - rx - 1.1, hy + ry + 1.4)],
+                  "iron", 0.9, "helm", 1, round_px=1.0, curve=0.9)
     hipx, hipy = J["hip"]
     if d != "up":
-        kx = hipx + (R["waist_hw"] + 1.0 if d == "down" else R["side_waist"])
-        F.ellipse((kx, hipy + 2.0), 3.4, 3.4, "bronze", 0.6, "keyring", 1)
+        kx = hipx + (R["waist_hw"] + 1.2 if d == "down" else R["side_waist"] + 0.6)
+        F.ellipse((kx, hipy + 1.5), 2.8, 2.8, "bronze", 0.6, "keyring", 1, hole=((kx, hipy + 1.5), 1.6, 1.6))
 
 
 def warden_details(img, P, J):
     p = _dp(img, P)
     d = J["dir"]
     hx, hy = J["head"]
-    rx = J["R"]["head_r"][0]
+    R = J["R"]
+    rx, ry = R["head_r"]
     if d == "down":
-        for x in np.arange(hx - rx + 0.5, hx + rx, 1.0):
-            p(x, hy - 0.4, (14, 10, 16))                          # the eye slit...
-        p(hx - 2.4, hy - 0.4, col("red", 5)); p(hx + 2.4, hy - 0.4, col("red", 5))   # ...and the eyes in it
-        for x in np.arange(hx - 2, hx + 3, 2.0):
-            p(x, hy + 3.2, col("iron", 1))                        # breathing holes
-        for x in (hx - rx + 0.5, hx + rx - 0.5):
-            p(x, hy - 2.5, col("iron", 6))                        # rivets
+        for x in np.arange(hx - rx - 0.5, hx + rx + 1.0, 1.0):
+            p(x, hy - 0.6, (12, 10, 12))                          # the eye slit
+        p(hx - 1.6, hy - 0.6, col("red", 5)); p(hx + 1.6, hy - 0.6, col("red", 5))   # eyes catching the torchlight
+        for y in np.arange(hy - ry - 0.2, hy + ry + 1.2, 1.0):
+            p(hx, y, col("iron", 5) if y < hy - 1 or y > hy else (12, 10, 12))         # the reinforcing ridge
+        for (ox, oy) in ((-2, 2), (-2, 3.4), (2, 2), (2, 3.4), (-3.2, 2.7), (3.2, 2.7)):
+            p(hx + ox, hy + oy, (16, 14, 16))                      # breathing holes in a cross
     elif d == "right":
-        for x in np.arange(hx - 1, hx + rx + 0.6, 1.0):
-            p(x, hy - 0.4, (14, 10, 16))
-        p(hx + rx - 0.8, hy - 0.4, col("red", 5))
-    else:
-        for x in np.arange(hx - rx, hx + rx + 1, 1.0):
-            p(x, hy + 0.5, col("dark_leather", 2))                # the mask's strap
+        for x in np.arange(hx - 0.5, hx + rx + 1.5, 1.0):
+            p(x, hy - 0.6, (12, 10, 12))
+        p(hx + rx - 0.4, hy - 0.6, col("red", 5))
+        for (ox, oy) in ((rx - 0.5, 2.2), (rx - 1.5, 3.2), (rx - 0.5, 3.6)):
+            p(hx + ox, hy + oy, (16, 14, 16))
+    # A key embroidered on the surcoat.
+    if d == "down":
+        cx, cy = J["chest"]
+        for (ox, oy) in ((0, 1), (1, 1), (0, 2), (1, 2), (0, 3), (0, 4), (0, 5), (1, 5), (1, 4)):
+            p(cx - 0.5 + ox, cy + 1.5 + oy, col("gold", 3 if oy < 3 else 2))
     gaoler_details(img, P, J)
     if d != "up":
-        R = J["R"]
         hipx, hipy = J["hip"]
-        kx = hipx + (R["waist_hw"] + 1.0 if d == "down" else R["side_waist"])
-        put(img, kx, hipy + 2.0, (0, 0, 0), 0)
-        for k, (dx, ln) in enumerate(((-2, 6), (0, 7), (2, 5))):
+        kx = hipx + (R["waist_hw"] + 1.2 if d == "down" else R["side_waist"] + 0.6)
+        for k, (dx, ln) in enumerate(((-1.5, 6), (0, 8), (1.5, 5))):
             for j in range(ln):
-                put(img, kx + dx, hipy + 5.5 + j, col("bronze", 4 if j < ln - 2 else 6))
+                put(img, kx + dx, hipy + 4.5 + j, col("bronze", 3 if j < ln - 2 else 5))
 
 
 def sluice_extras(F, J):
@@ -437,7 +450,15 @@ def forge_extras(F, J):
         F.ellipse((J[s][0], J[s][1] - 0.6), 4.6, 3.2, "dark_iron", 1.5, "pauldron_" + s, 1)
     hx, hy = J["head"]
     rx, ry = R["head_r"]
-    F.ellipse((hx, hy - 0.2), rx + 1.2, ry + 0.8, "dark_iron", 0.9, "helm", 1)
+    # A bascinet: a tall pointed skull and a snouted visor, blackened by the forge.
+    if d == "right":
+        F.polygon([(hx - rx - 0.8, hy + ry + 0.8), (hx - rx - 1.0, hy - 1.0), (hx - 1.0, hy - ry - 2.6), (hx + rx * 0.4, hy - ry - 0.8),
+                   (hx + rx + 2.4, hy + 0.6), (hx + rx + 0.6, hy + ry + 0.9)], "dark_iron", 0.9, "helm", 1, round_px=1.0, curve=0.4)
+    else:
+        F.polygon([(hx - rx - 0.9, hy + ry + 1.0), (hx - rx - 1.0, hy - 0.6), (hx - rx * 0.4, hy - ry - 1.6), (hx, hy - ry - 2.8),
+                   (hx + rx * 0.4, hy - ry - 1.6), (hx + rx + 1.0, hy - 0.6), (hx + rx + 0.9, hy + ry + 1.0)], "dark_iron", 0.9, "helm", 1, round_px=1.2, curve=0.9)
+        if d == "down":
+            F.ellipse((hx, hy + 0.9), rx * 0.75, ry * 0.75, "dark_iron", 0.95, "visor", 1)
     for L in limbs(J, "leg"):
         F.capsule(L["knee"], L["foot"], R["leg_r"][0] * 0.9 + 0.8, R["leg_r"][1] + 0.8, "dark_iron", L["z"] + 0.3, "greave_" + L["slot"], 1)
         F.ellipse(L["knee"], R["leg_r"][0] + 0.8, R["leg_r"][0], "dark_iron", L["z"] + 0.35, "knee_" + L["slot"], 1)
@@ -461,63 +482,70 @@ def forge_details(img, P, J):
     hx, hy = J["head"]
     rx = J["R"]["head_r"][0]
     if d == "down":
-        for x in np.arange(hx - rx + 1, hx + rx, 1.0):
-            p(x, hy + 0.5, col("molten", 5)); p(x, hy + 1.5, col("molten", 3))   # the glowing visor
+        for x in np.arange(hx - rx * 0.6, hx + rx * 0.6 + 0.5, 1.0):
+            p(x, hy - 0.2, col("molten", 4))                        # the eye slit, lit from inside
+        for x in np.arange(hx - 1.5, hx + 2.0, 1.0):
+            p(x, hy + 2.0, col("molten", 1))                        # breaths
     elif d == "right":
-        for x in np.arange(hx, hx + rx + 1.2, 1.0):
-            p(x, hy + 0.5, col("molten", 5))
+        for x in np.arange(hx + 0.5, hx + rx + 1.6, 1.0):
+            p(x, hy - 0.2, col("molten", 4))
     cx, cy = J["chest"]
-    # The forge's heat shows through every seam of the plate: glowing lines, a white-hot heart.
-    sx_list = (-5, 0, 5) if d != "right" else (-2, 2)
-    for sx in sx_list:
-        for yy in range(int(cy + 1), int(cy + 15)):
-            p(cx + sx, yy, col("molten", 3 if yy % 3 else 4))
-    for xx in range(int(cx - 9), int(cx + 10)):
-        p(xx, cy + 8, col("molten", 2))
+    # The forge's heat shows through the seams of the plate: a dull glow, hottest at the heart.
     if d != "up":
-        p(cx, cy + 4, col("molten", 6)); p(cx - 1, cy + 5, col("molten", 6)); p(cx, cy + 5, col("molten", 5)); p(cx + 1, cy + 4, col("molten", 5))
+        for yy in range(int(cy + 1), int(cy + 13)):
+            p(cx, yy, col("molten", 2 if yy % 4 else 3))
+        for xx in range(int(cx - 6), int(cx + 7)):
+            p(xx, cy + 7, col("molten", 1))
+        p(cx, cy + 3, col("molten", 5)); p(cx, cy + 4, col("molten", 4))
     for L in limbs(J, "leg"):
-        k, f = L["knee"], L["foot"]
-        for t in (0.3, 0.6):
-            q = lerp(k, f, t)
-            p(q[0], q[1], col("molten", 4)); p(q[0] + 1, q[1], col("molten", 3))   # glowing greave rivets
+        q = lerp(L["knee"], L["foot"], 0.45)
+        p(q[0], q[1], col("molten", 3))
     for s in (["sh_l", "sh_r"] if d != "right" else ["sh_near"]):
         x0, y0 = J[s]
-        for xx in range(int(x0 - 3), int(x0 + 4)):
-            p(xx, y0 + 1.8, col("molten", 3))                                     # hot pauldron rims
+        for xx in range(int(x0 - 2), int(x0 + 3)):
+            p(xx, y0 + 2.0, col("molten", 2))
 
 
 def showman_extras(F, J):
-    """The Pit Master: top hat, long red coat with gold, white gloves, a cane."""
+    """The Pit Master, master of the games: a long wine-velvet robe belted in gold, a fur
+    collar, wide dagged sleeves, a broad hat with a plume, and a black staff of office."""
     d = J["dir"]
     R = J["R"]
-    from humans import torso_points
+    from humans import torso_points, arm
     chx, shy = J["chest"]
     hipx, hipy = J["hip"]
-    # The coat, tails flaring past the knees.
-    F.polygon(torso_points(J, widen=0.8, hem=12.0), "coat", 1.6 if d == "up" else 0.2, "coat", 1, round_px=2.4, curve=0.7)
-    if d == "down":
-        F.polygon([(chx - 3.2, shy - 0.5), (chx + 3.2, shy - 0.5), (chx + 2.4, hipy - 2.5), (chx - 2.4, hipy - 2.5)], "white_cloth", 0.3, "shirt", 1, round_px=1.0)
-        F.polygon([(chx - 1.4, shy), (chx + 1.4, shy), (chx, shy + 3.5)], "red", 0.35, "cravat", 1, round_px=0.4)
-    if d != "up":
-        for s in (["sh_l", "sh_r"] if d != "right" else ["sh_near"]):
-            F.ellipse((J[s][0], J[s][1] - 0.6), 3.6, 1.8, "gold", 1.7, "epaulette_" + s, 1)
+    # The robe falls to mid-calf and flares a little.
+    F.polygon(torso_points(J, widen=0.5, hem=R["thigh"] * 1.25, flare=3.0), "velvet", 1.6 if d == "up" else 0.15, "robe", 1, round_px=1.6, curve=0.35)
+    # A collar of grey fur over the shoulders.
+    if d == "right":
+        F.ellipse((J["neck"][0] - 0.8, shy - 0.4), R["side_chest"] + 0.6, 2.4, "fur_grey", 1.0 if d != "up" else 1.8, "collar", 1)
+    else:
+        F.ellipse((J["neck"][0], shy - 0.2), R["shoulder_hw"] + 0.8, 2.8, "fur_grey", 1.0 if d == "down" else 1.8, "collar", 1,
+                  hole=((J["neck"][0], shy - 1.6), 2.2, 1.6) if d == "down" else None)
+    # Sleeves: fitted at the shoulder, opening wide at the wrist.
     for A in limbs(J, "arm"):
-        F.ellipse(A["hand"], R["hand_r"] + 0.4, R["hand_r"] + 0.4, "white_cloth", A["z"] + 0.3, "glove_" + A["slot"], 1)
-        F.capsule(A["sh"], A["elbow"], R["arm_r"][0] + 0.6, R["arm_r"][0] + 0.4, "coat", A["z"] + 0.2, "sleeve_" + A["slot"], 1)
-        F.capsule(A["elbow"], lerp(A["elbow"], A["hand"], 0.8), R["arm_r"][0] + 0.4, R["arm_r"][1] + 0.4, "coat", A["z"] + 0.25, "sleeve2_" + A["slot"], 1)
+        e, h = A["elbow"], A["hand"]
+        arm(F, J, A, "velvet", "velvet", "skin", 1, zoff=0.15, grow=0.4, hand=False, fore=False)
+        F.capsule(e, lerp(e, h, 0.85), R["arm_r"][0] * 0.9 + 0.4, R["arm_r"][0] * 1.35 + 0.6, "velvet", A["z"] + 0.2, "sleeve_" + A["slot"], 1)
     hx, hy = J["head"]
     rx, ry = R["head_r"]
-    # The top hat: a brim and a tall crown.
-    F.ellipse((hx, hy - ry + 1.2), rx + 2.8, 1.5, "black", 1.0, "brim", 1)
-    F.polygon([(hx - rx + 0.4, hy - ry + 1.0), (hx + rx - 0.4, hy - ry + 1.0), (hx + rx - 0.1, hy - ry - 8.5), (hx - rx + 0.1, hy - ry - 8.5)], "black", 1.05, "crown", 1, round_px=1.2, curve=0.6)
+    # A broad hat: a low crown and a wide brim, a plume sweeping back.
+    F.ellipse((hx, hy - ry * 0.55), rx + 3.0, 1.3, "black", 1.0, "brim", 1)
+    F.ellipse((hx, hy - ry * 0.85), rx + 0.4, ry * 0.6, "black", 1.05, "hat", 1, max_y=hy - ry * 0.55)
+    back = -1 if d != "right" else -1
+    F.polygon([(hx + 1.0, hy - ry * 1.15), (hx - 2.0, hy - ry * 1.9), (hx - rx - 3.0, hy - ry * 1.6), (hx - rx - 4.2, hy - ry * 0.7),
+               (hx - rx - 2.4, hy - ry * 1.1), (hx - 1.0, hy - ry * 1.2)], "red", 1.1, "plume", 1, round_px=0.8)
     if d == "up":
         return
     near = _arm(J, "near")
     hx2, hy2 = near["hand"]
-    ux, uy = _held_dir(J, near)
-    F.capsule((hx2 - ux * 2, hy2 - uy * 2), (hx2 + ux * 16, hy2 + uy * 16), 0.8, 0.8, "black", near["z"] + 0.35, "cane", 1)
-    F.ellipse((hx2 - ux * 2.5, hy2 - uy * 2.5), 1.5, 1.5, "gold", near["z"] + 0.4, "knob", 1)
+    # The staff: planted at his side, a gilt knob at the top.
+    top = (hx2 + 0.6, hy2 - R["upper_arm"] * 1.2)
+    foot = (hx2 + 1.6, R["ground"] - 1.0)
+    F.capsule(top, foot, 0.8, 0.7, "black", near["z"] + 0.3, "staff", 1)
+    F.ellipse(top, 1.6, 1.6, "gold", near["z"] + 0.35, "finial", 1)
+    for A in limbs(J, "arm"):
+        F.ellipse(A["hand"], R["hand_r"] * 0.9, R["hand_r"] * 1.2, "skin", A["z"] + 0.4, "hand_" + A["slot"], 1)
 
 
 def showman_details(img, P, J):
@@ -526,19 +554,31 @@ def showman_details(img, P, J):
     hx, hy = J["head"]
     R = J["R"]
     rx, ry = R["head_r"]
-    for x in np.arange(hx - rx + 0.4, hx + rx, 1.0):
-        p(x, hy - ry - 1.5, col("red", 3))                                          # the hat band
-    if d == "down":
-        for x in np.arange(hx - 3, hx + 4, 1.0):
-            p(x, hy + 2.6 + (0.6 if abs(x - hx) > 2 else 0), col("hair_dark", 1))  # waxed moustache
-        cx, cy = J["chest"]
-        hipx, hipy = J["hip"]
-        for i in range(3):
-            p(cx - 4.0, cy + 4 + i * 4, col("gold", 5)); p(cx + 4.0, cy + 4 + i * 4, col("gold", 5))   # gold buttons
-        for i in range(-3, 4):
-            p(cx + i, hipy - 3.5 + (1 if -2 < i < 2 else 0), col("gold", 4))      # watch chain
-    elif d == "right":
-        p(hx + rx - 0.5, hy + 2.6, col("hair_dark", 1)); p(hx + rx + 0.5, hy + 3.2, col("hair_dark", 1))
+    chx, shy = J["chest"]
+    hipx, hipy = J["hip"]
+    if d != "up":
+        # A gold belt with a hanging end, and gilt clasps down the robe.
+        w = R["waist_hw"] + 0.8 if d == "down" else R["side_waist"] + 0.6
+        for x in np.arange(hipx - w, hipx + w + 0.5, 1.0):
+            p(x, hipy - 1.5, col("gold", 3 if int(x) % 3 else 5))
+        if d == "down":
+            for i in range(4):
+                p(hipx + 1.0, hipy - 0.5 + i, col("gold", 3 if i < 3 else 5))
+            for k in range(3):
+                p(chx, shy + 2 + k * 3, col("gold", 5))
+        # A trimmed dark beard and moustache.
+        if d == "down":
+            for x in np.arange(hx - 2, hx + 3, 1.0):
+                p(x, hy + 1.6, col("hair_dark", 1))
+            p(hx, hy + 2.6, col("hair_dark", 1)); p(hx, hy + 3.6, col("hair_dark", 2)); p(hx - 1, hy + 2.6, col("hair_dark", 2)); p(hx + 1, hy + 2.6, col("hair_dark", 2))
+        else:
+            p(hx + rx - 0.5, hy + 1.6, col("hair_dark", 1)); p(hx + rx - 1.0, hy + 2.6, col("hair_dark", 1))
+    # Hems of the robe trimmed with a thin gold band.
+    hem = hipy + R["thigh"] * 1.25
+    for x in np.arange(hipx - 12, hipx + 13, 1.0):
+        p(x, hem - 0.5, col("gold", 2))
+    for A in limbs(J, "arm"):
+        p(A["hand"][0], A["hand"][1], col("gold", 5))                            # rings
 
 
 # --- Build everything ---------------------------------------------------------------------------
@@ -575,14 +615,15 @@ def build(what):
         sheet(R, whole(R, "touched", {"back": 3, "hands": 1, "feet": 1}, touched_extras, touched_details), True).save(os.path.join(OUT, "rift_touched.png"))
     if "bosses" in what:
         sheet(BOSS, whole(BOSS, "brute", {"hands": 2, "feet": 3}, warden_extras, warden_details,
-                          {"tunic": "dark_leather", "sleeve": "dark_leather", "hair_style": "bald", "beard": False}), True).save(os.path.join(bosses, "gaolwarden.png"))
+                          {"tunic": "dark_leather", "sleeve": "dark_leather", "hair_style": "bald", "beard": False, "hem": 6.0}), True).save(os.path.join(bosses, "gaolwarden.png"))
         sheet(BLOAT, whole(BLOAT, "brute", {}, sluice_extras, sluice_details,
                            {"skin": "drowned", "tunic": "weed", "sleeve": "drowned", "pants": "weed", "feet": "drowned", "hair": "weed",
                             "hair_style": "shaggy", "beard": False, "eyes": "ember", "belt": None}), True).save(os.path.join(bosses, "sluice_mother.png"))
         sheet(BOSS, whole(BOSS, "smith", {"hands": 3, "feet": 2}, forge_extras, forge_details,
                           {"tunic": "soot", "sleeve": "dark_iron", "beard": False}), True).save(os.path.join(bosses, "forgemaster.png"))
         sheet(BOSS, whole(BOSS, "guard", {"feet": 2}, showman_extras, showman_details,
-                          {"skin": "skin", "tunic": "coat", "sleeve": "coat", "pants": "black", "hair_style": "cropped", "eyes": "dark", "beard": False, "belt": None}),
+                          {"skin": "skin", "tunic": "velvet", "sleeve": "velvet", "pants": "black", "hair": "hair_dark", "hair_style": "cropped",
+                           "eyes": "dark", "beard": False, "belt": None, "hem": 6.0}),
               True).save(os.path.join(bosses, "pit_master.png"))
     print("Wrote", ", ".join(what), "to", OUT)
 

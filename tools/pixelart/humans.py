@@ -7,22 +7,22 @@ import math
 import numpy as np
 from sprite_engine import Frame, put, col, lerp, add, RGB
 
-# What each body looks like.
+# What each body looks like: period clothing in undyed and plant-dyed cloth.
 LOOKS = {
-    "prisoner": dict(skin="skin", hair="hair", hair_style="shaggy", tunic="rags", sleeve="rags", pants="rags_dark",
-                     feet="skin", eyes="dark", beard=True, belt="rope", patches=True),
-    "guard": dict(skin="skin_pale", hair="hair_dark", hair_style="cropped", tunic="grey_cloth", sleeve="grey_cloth",
-                  pants="trousers", feet="dark_leather", eyes="red", beard=False, belt="leather", patches=False),
-    "brute": dict(skin="skin_pale", hair="hair_dark", hair_style="bald", tunic="dark_leather", sleeve="skin_pale",
-                  pants="dark_leather", feet="dark_leather", eyes="red", beard=True, belt="leather", patches=False),
+    "prisoner": dict(skin="skin", hair="hair", hair_style="shaggy", tunic="linen", sleeve="linen", pants="rags_dark",
+                     feet="skin", eyes="dark", beard=True, belt="rope", patches=True, hem=4.5),
+    "guard": dict(skin="skin", hair="hair_dark", hair_style="cropped", tunic="woad", sleeve="woad",
+                  pants="trousers", feet="dark_leather", eyes="dark", beard=False, belt="leather", patches=False, hem=4.0),
+    "brute": dict(skin="skin", hair="hair_dark", hair_style="bald", tunic="dark_leather", sleeve="skin",
+                  pants="dark_leather", feet="dark_leather", eyes="dark", beard=True, belt="leather", patches=False, hem=3.0),
     "smith": dict(skin="skin", hair="hair_dark", hair_style="cropped", tunic="soot", sleeve="skin", pants="dark_leather",
-                  feet="dark_leather", eyes="ember", beard=True, belt="leather", patches=False),
-    "touched": dict(skin="skin_pale", hair="hair_dark", hair_style="shaggy", tunic="grey_cloth", sleeve="grey_cloth",
-                    pants="trousers", feet="skin_pale", eyes="rift", beard=False, belt=None, patches=True),
+                  feet="dark_leather", eyes="dark", beard=True, belt="leather", patches=False, hem=2.0),
+    "touched": dict(skin="skin_pale", hair="hair_dark", hair_style="shaggy", tunic="rags_dark", sleeve="rags_dark",
+                    pants="trousers", feet="skin_pale", eyes="rift", beard=False, belt=None, patches=True, hem=4.0),
     "inmate": dict(skin="skin_dark", hair="hair_grey", hair_style="shaggy", tunic="rags_dark", sleeve="skin_dark",
-                   pants="rags_dark", feet="skin_dark", eyes="wild", beard=True, belt=None, patches=True),
+                   pants="rags_dark", feet="skin_dark", eyes="dark", beard=True, belt=None, patches=True, hem=4.0),
 }
-EYES = {"dark": (40, 28, 34), "red": (214, 72, 60), "ember": (255, 190, 90), "rift": (150, 240, 210), "wild": (240, 230, 210)}
+EYES = {"dark": (30, 22, 26), "red": (170, 60, 50), "ember": (240, 170, 80), "rift": (150, 240, 210), "wild": (220, 210, 190)}
 
 
 def limbs(J, kind):
@@ -30,48 +30,86 @@ def limbs(J, kind):
 
 
 # --- The body ---------------------------------------------------------------------------------
-def torso_points(J, widen=0.0, top=0.0, hem=0.0):
-    """Outline of the trunk (shoulders to hips). `widen` puffs it out (for armour and coats),
-    `hem` lengthens it below the hips (tunics, tabards)."""
+def torso_points(J, widen=0.0, top=0.0, hem=0.0, flare=1.0):
+    """Outline of a garment on the trunk, from the base of the neck down past the hips.
+    `widen` for padding and armour, `hem` how far below the hips it hangs, `flare` how much
+    the skirt of it spreads."""
     R = J["R"]
     d = J["dir"]
     chx, shy = J["chest"]
     hx, hy = J["hip"]
+    nk = J["neck"][0]
     if d == "right":
         c, w = R["side_chest"] + widen, R["side_waist"] + widen
-        return [(chx - c + 0.4, shy - 1.0 - top), (chx + c * 0.6, shy - 1.2 - top), (chx + c, shy + 2.5),
-                (hx + w * 0.95, hy - 2.0), (hx + w + 0.3, hy + 1.5 + hem), (hx - w - 0.2, hy + 1.5 + hem),
-                (hx - w - 0.4, hy - 2.5), (chx - c - 0.3, shy + 2.5)]
+        return [(chx - c * 0.55, shy - 1.4 - top), (chx + c * 0.45, shy - 1.5 - top), (chx + c, shy + 1.8),
+                (chx + c * 0.95, shy + 4.5), (hx + w, hy - 2.0), (hx + w + 0.5 * flare + hem * 0.12, hy + hem),
+                (hx - w - 0.3 * flare - hem * 0.1, hy + hem), (hx - w - 0.2, hy - 2.5), (chx - c - 0.2, shy + 3.0), (chx - c, shy + 0.5)]
     sl, sr = J["sh_l"], J["sh_r"]
-    c, w, hh = R["chest_hw"] + widen, R["waist_hw"] + widen, R["hip_hw"] + 1.8 + widen
-    # Sloping shoulders: up from the arm sockets to the base of the neck.
-    return [(sl[0] - 0.6 - widen * 0.6, sl[1] + 0.6 - top), (sl[0] + 1.6, sl[1] - 1.7 - top),
-            (sr[0] - 1.6, sr[1] - 1.7 - top), (sr[0] + 0.6 + widen * 0.6, sr[1] + 0.6 - top),
-            (chx + c, shy + 3.0), (hx + w, hy - 2.5), (hx + hh, hy + 1.6 + hem), (hx - hh, hy + 1.6 + hem),
-            (hx - w, hy - 2.5), (chx - c, shy + 3.0)]
+    c, w, hh = R["chest_hw"] + widen, R["waist_hw"] + widen, R["hip_hw"] + 1.6 + widen
+    # From the neck the shoulders slope down to the arm sockets; the chest narrows to the
+    # waist and the cloth spreads again over the hips.
+    return [(nk - 1.3, shy - 2.0 - top), (nk + 1.3, shy - 2.0 - top), (sr[0] - 0.2 + widen * 0.4, sr[1] - 0.6 - top),
+            (sr[0] + 0.3 + widen * 0.5, sr[1] + 0.8), (chx + c, shy + 3.2), (hx + w, hy - 2.2),
+            (hx + hh + flare * 0.4 + hem * 0.12, hy + hem), (hx - hh - flare * 0.4 - hem * 0.12, hy + hem),
+            (hx - w, hy - 2.2), (chx - c, shy + 3.2), (sl[0] - 0.3 - widen * 0.5, sl[1] + 0.8), (sl[0] + 0.2 - widen * 0.4, sl[1] - 0.6 - top)]
+
+
+def arm(F, J, A, mat_upper, mat_fore, mat_hand, layer, zoff=0.0, grow=0.0, part="", hand=True, upper=True, fore=True):
+    """An arm with a shoulder cap, a tapering upper arm, a forearm that swells below the
+    elbow and narrows to the wrist, and a hand turned along the forearm."""
+    R = J["R"]
+    ar = R["arm_r"]
+    z = A["z"] + zoff
+    sh, e, h = A["sh"], A["elbow"], A["hand"]
+    s = A["slot"] + part
+    if upper:
+        F.ellipse((sh[0], sh[1] + 0.4), ar[0] + 0.45 + grow, ar[0] + 0.25 + grow, mat_upper, z - 0.05, "delt_" + s, layer)
+        F.capsule(sh, e, ar[0] + grow, ar[0] * 0.78 + grow, mat_upper, z, "upper_" + s, layer)
+    if fore:
+        wrist = lerp(e, h, 0.88)
+        swell = lerp(e, h, 0.25)
+        F.capsule(e, swell, ar[0] * 0.8 + grow, ar[0] * 0.86 + grow, mat_fore, z + 0.04, "elbow_" + s, layer)
+        F.capsule(swell, wrist, ar[0] * 0.86 + grow, ar[1] * 0.85 + grow, mat_fore, z + 0.05, "fore_" + s, layer)
+    if hand:
+        ang = math.atan2(h[1] - e[1], h[0] - e[0]) - math.pi / 2
+        F.ellipse(h, R["hand_r"] * 0.85 + grow, R["hand_r"] * 1.25 + grow, mat_hand, z + 0.1, "hand_" + s, layer, angle=ang)
+
+
+def leg(F, J, L, mat_thigh, mat_shin, layer, zoff=0.0, grow=0.0, part="", thigh=True, shin=True, from_t=0.0):
+    """A leg: a thigh tapering to the knee, a calf that swells and narrows to the ankle."""
+    R = J["R"]
+    lr = R["leg_r"]
+    z = L["z"] + zoff
+    hp, k, f = L["hip"], L["knee"], L["foot"]
+    s = L["slot"] + part
+    if thigh:
+        F.capsule(hp, k, lr[0] + grow, lr[0] * 0.72 + grow, mat_thigh, z, "thigh_" + s, layer)
+    if shin:
+        calf = lerp(k, f, 0.32)
+        start = lerp(k, f, from_t) if from_t else k
+        if from_t < 0.32:
+            F.capsule(start, calf, lr[0] * 0.7 + grow, lr[0] * 0.8 + grow, mat_shin, z + 0.04, "knee_" + s, layer)
+            F.capsule(calf, f, lr[0] * 0.8 + grow, lr[1] + grow, mat_shin, z + 0.05, "shin_" + s, layer)
+        else:
+            F.capsule(start, f, lr[0] * 0.75 + grow, lr[1] + grow, mat_shin, z + 0.05, "shin_" + s, layer)
 
 
 def draw_body(F, J, look, layer=0):
     R = J["R"]
     d = J["dir"]
-    side = d == "right"
-    lr, ar = R["leg_r"], R["arm_r"]
     for L in limbs(J, "leg"):
-        z = L["z"]
-        F.capsule(L["hip"], L["knee"], lr[0], lr[0] * 0.86, look["pants"], z, "thigh_" + L["slot"], layer)
-        F.capsule(L["knee"], L["foot"], lr[0] * 0.86, lr[1], look["pants"], z + 0.05, "shin_" + L["slot"], layer)
-        draw_foot(F, J, L, look["feet"], layer, z + 0.1, "foot_" + L["slot"])
-    F.polygon(torso_points(J, hem=1.6 if look["tunic"] in ("rags", "rags_dark") else 0.6), look["tunic"], 0.0, "torso", layer,
-              round_px=2.2, curve=0.55)
-    # Neck and head.
+        leg(F, J, L, look["pants"], look["pants"], layer)
+        draw_foot(F, J, L, look["feet"], layer, L["z"] + 0.1, "foot_" + L["slot"])
+    F.polygon(torso_points(J, hem=look.get("hem", 3.0)), look["tunic"], 0.0, "torso", layer, round_px=1.4, curve=0.35)
     hx, hy = J["head"]
-    F.capsule((J["neck"][0], J["neck"][1] - 1.0), (J["chest"][0], J["chest"][1] - 0.5), 1.7, 2.0, look["skin"], 0.1, "neck", layer, shade=-0.08)
+    F.capsule((J["neck"][0], J["neck"][1] - 1.0), (J["neck"][0], J["neck"][1] + 2.2), R["head_r"][0] * 0.5, R["head_r"][0] * 0.62,
+              look["skin"], 0.1, "neck", layer, shade=-0.06)
     draw_head(F, J, look, layer)
     for A in limbs(J, "arm"):
-        z = A["z"]
-        F.capsule(A["sh"], A["elbow"], ar[0] + 0.3, ar[0], look["sleeve"], z, "upper_" + A["slot"], layer)
-        F.capsule(A["elbow"], A["hand"], ar[0] * 0.95, ar[1], look["skin"], z + 0.05, "fore_" + A["slot"], layer)
-        F.ellipse(A["hand"], R["hand_r"], R["hand_r"] * 1.05, look["skin"], z + 0.1, "hand_" + A["slot"], layer)
+        arm(F, J, A, look["sleeve"], look["skin"] if look["sleeve"] != look["tunic"] else look["sleeve"], look["skin"], layer)
+        if look["sleeve"] == look["tunic"]:
+            # Sleeves to the wrist, then the hand.
+            pass
 
 
 def draw_foot(F, J, L, mat, layer, z, part, grow=0.0):
@@ -79,12 +117,11 @@ def draw_foot(F, J, L, mat, layer, z, part, grow=0.0):
     fw, fh, fl = R["foot"]
     fx, fy = L["foot"]
     if J["dir"] == "right":
-        # In profile the foot points forward; a kicking foot points along the leg.
         k = L["knee"]
         ang = math.atan2(fy - k[1], fx - k[0]) - math.pi / 2 if fy < J["R"]["ground"] - 4 else 0.0
-        F.ellipse((fx + fl * 0.35 * math.cos(ang), fy + 0.7 + fl * 0.35 * math.sin(ang)), fl * 0.62 + grow, fh + grow, mat, z, part, layer, angle=ang)
+        F.ellipse((fx + fl * 0.38 * math.cos(ang), fy + 0.6 + fl * 0.38 * math.sin(ang)), fl * 0.62 + grow, fh + grow, mat, z, part, layer, angle=ang)
     else:
-        F.ellipse((fx, fy + 0.8), fw + grow, fh + 0.2 + grow, mat, z, part, layer)
+        F.ellipse((fx, fy + 0.7), fw + grow, fh + 0.3 + grow, mat, z, part, layer)
 
 
 def draw_head(F, J, look, layer):
@@ -94,44 +131,46 @@ def draw_head(F, J, look, layer):
     rx, ry = R["head_r"]
     skin, hair = look["skin"], look["hair"]
     style = look["hair_style"]
-    F.ellipse((hx, hy), rx, ry, skin, 0.5, "head", layer)
+    beard_mat = look.get("beard_mat", "beard" if hair != "hair_grey" else "hair_grey")
+    # The skull: slightly narrower at the jaw than the brow.
+    F.ellipse((hx, hy - 0.2), rx, ry * 0.92, skin, 0.5, "head", layer)
+    F.ellipse((hx, hy + ry * 0.45), rx * 0.78, ry * 0.5, skin, 0.52, "jaw", layer)
     if d == "down":
-        F.ellipse((hx - rx - 0.1, hy + 0.6), 1.1, 1.6, skin, 0.45, "ear_l", layer, shade=-0.05)
-        F.ellipse((hx + rx + 0.1, hy + 0.6), 1.1, 1.6, skin, 0.45, "ear_r", layer, shade=-0.05)
+        F.ellipse((hx - rx - 0.05, hy + 0.3), 0.7, 1.1, skin, 0.45, "ear_l", layer, shade=-0.05)
+        F.ellipse((hx + rx + 0.05, hy + 0.3), 0.7, 1.1, skin, 0.45, "ear_r", layer, shade=-0.05)
         if style == "shaggy":
-            F.polygon([(hx - rx - 0.8, hy + 1.5), (hx - rx - 0.6, hy - 3), (hx - 2, hy - ry - 1.1), (hx + 2.5, hy - ry - 1.0),
-                       (hx + rx + 0.8, hy - 2.5), (hx + rx + 0.9, hy + 1.8), (hx + rx - 1.2, hy - 1.3), (hx + 1.5, hy - 2.8),
-                       (hx - 1.0, hy - 1.6), (hx - rx + 1.0, hy - 1.0)], hair, 0.7, "hair", layer, round_px=1.4)
+            F.polygon([(hx - rx - 0.5, hy + 1.6), (hx - rx - 0.4, hy - 1.8), (hx - 1.4, hy - ry - 0.6), (hx + 1.6, hy - ry - 0.6),
+                       (hx + rx + 0.5, hy - 1.6), (hx + rx + 0.6, hy + 1.8), (hx + rx - 0.6, hy - 0.9), (hx + 1.0, hy - 1.9),
+                       (hx - 0.6, hy - 1.1), (hx - rx + 0.6, hy - 0.7)], hair, 0.7, "hair", layer, round_px=0.9)
         elif style == "cropped":
-            F.polygon([(hx - rx - 0.4, hy - 0.5), (hx - rx + 0.2, hy - 3.5), (hx, hy - ry - 0.8), (hx + rx - 0.2, hy - 3.5),
-                       (hx + rx + 0.4, hy - 0.5), (hx + rx - 0.8, hy - 2.2), (hx - rx + 0.8, hy - 2.2)], hair, 0.7, "hair", layer, round_px=1.2)
+            F.polygon([(hx - rx - 0.2, hy - 0.6), (hx - rx + 0.2, hy - 2.6), (hx, hy - ry - 0.5), (hx + rx - 0.2, hy - 2.6),
+                       (hx + rx + 0.2, hy - 0.6), (hx + rx - 0.6, hy - 1.7), (hx - rx + 0.6, hy - 1.7)], hair, 0.7, "hair", layer, round_px=0.8)
         if look["beard"]:
-            F.polygon([(hx - rx + 0.6, hy + 1.0), (hx + rx - 0.6, hy + 1.0), (hx + rx - 1.0, hy + 3.2), (hx + 1.4, hy + ry + 0.8),
-                       (hx - 1.4, hy + ry + 0.8), (hx - rx + 1.0, hy + 3.2)], look.get("beard_mat", "beard" if look["hair"] != "hair_grey" else "hair_grey"),
-                      0.65, "beard", layer, round_px=1.2)
+            F.polygon([(hx - rx + 0.3, hy + 0.6), (hx + rx - 0.3, hy + 0.6), (hx + rx - 0.6, hy + 2.4), (hx + 1.0, hy + ry + 0.9),
+                       (hx - 1.0, hy + ry + 0.9), (hx - rx + 0.6, hy + 2.4)], beard_mat, 0.65, "beard", layer, round_px=0.8)
     elif d == "up":
         if style != "bald":
-            F.ellipse((hx, hy - 0.2), rx + 0.4, ry + 0.2, hair, 0.7, "hair", layer)
+            F.ellipse((hx, hy - 0.3), rx + 0.3, ry * 0.95, hair, 0.7, "hair", layer)
             if style == "shaggy":
-                F.polygon([(hx - rx, hy + 1), (hx + rx, hy + 1), (hx + rx - 0.5, hy + ry + 0.8), (hx - rx + 0.5, hy + ry + 0.8)], hair, 0.72, "hair2", layer, round_px=1.0)
-        F.ellipse((hx - rx - 0.1, hy + 0.6), 1.0, 1.5, skin, 0.4, "ear_l", layer, shade=-0.08)
-        F.ellipse((hx + rx + 0.1, hy + 0.6), 1.0, 1.5, skin, 0.4, "ear_r", layer, shade=-0.08)
+                F.polygon([(hx - rx, hy + 0.6), (hx + rx, hy + 0.6), (hx + rx - 0.4, hy + ry + 0.6), (hx - rx + 0.4, hy + ry + 0.6)], hair, 0.72, "hair2", layer, round_px=0.7)
+        F.ellipse((hx - rx - 0.05, hy + 0.3), 0.6, 1.0, skin, 0.4, "ear_l", layer, shade=-0.08)
+        F.ellipse((hx + rx + 0.05, hy + 0.3), 0.6, 1.0, skin, 0.4, "ear_r", layer, shade=-0.08)
     else:
-        F.ellipse((hx + rx - 0.3, hy + 0.9), 1.1, 1.0, skin, 0.55, "nose", layer)
-        F.ellipse((hx - 0.8, hy + 0.6), 1.0, 1.5, skin, 0.6, "ear_n", layer, shade=-0.06)
+        F.ellipse((hx + rx - 0.1, hy + 0.5), 0.8, 0.8, skin, 0.55, "nose", layer)
+        F.ellipse((hx - 0.6, hy + 0.3), 0.7, 1.1, skin, 0.6, "ear_n", layer, shade=-0.06)
         if style == "shaggy":
-            F.polygon([(hx - rx - 0.9, hy + 2.5), (hx - rx - 0.6, hy - 2.5), (hx - 1, hy - ry - 1.1), (hx + rx - 0.4, hy - ry + 0.4),
-                       (hx + rx + 0.3, hy - 1.8), (hx + 1.5, hy - 2.3), (hx - 0.2, hy - 0.6), (hx - 1.6, hy + 1.8), (hx - 2.8, hy + 4.0)], hair, 0.7, "hair", layer, round_px=1.3)
+            F.polygon([(hx - rx - 0.6, hy + 2.0), (hx - rx - 0.4, hy - 1.8), (hx - 0.8, hy - ry - 0.6), (hx + rx - 0.3, hy - ry + 0.3),
+                       (hx + rx + 0.2, hy - 1.3), (hx + 1.0, hy - 1.7), (hx - 0.2, hy - 0.4), (hx - 1.2, hy + 1.3), (hx - 2.0, hy + 3.0)], hair, 0.7, "hair", layer, round_px=0.9)
         elif style == "cropped":
-            F.polygon([(hx - rx - 0.4, hy + 1.5), (hx - rx, hy - 3), (hx, hy - ry - 0.8), (hx + rx - 0.6, hy - 3.2), (hx + 1.0, hy - 2.4),
-                       (hx - 0.4, hy - 0.8), (hx - 1.8, hy + 2.0)], hair, 0.7, "hair", layer, round_px=1.1)
+            F.polygon([(hx - rx - 0.3, hy + 1.2), (hx - rx, hy - 2.2), (hx, hy - ry - 0.5), (hx + rx - 0.4, hy - 2.4), (hx + 0.7, hy - 1.8),
+                       (hx - 0.3, hy - 0.6), (hx - 1.3, hy + 1.5)], hair, 0.7, "hair", layer, round_px=0.8)
         if look["beard"]:
-            F.polygon([(hx - 0.6, hy + 1.8), (hx + rx - 0.4, hy + 2.0), (hx + rx - 1.2, hy + ry + 0.6), (hx - 0.2, hy + ry)],
-                      look.get("beard_mat", "beard" if look["hair"] != "hair_grey" else "hair_grey"), 0.62, "beard", layer, round_px=1.0)
+            F.polygon([(hx - 0.5, hy + 1.2), (hx + rx - 0.2, hy + 1.4), (hx + rx - 0.8, hy + ry + 0.6), (hx - 0.2, hy + ry + 0.2)],
+                      beard_mat, 0.62, "beard", layer, round_px=0.7)
 
 
 def body_details(img, P, J, look):
-    """Faces, belts, patches and the like, placed at the final resolution."""
+    """Faces, belts, patches and cloth folds, placed at the final resolution."""
     d = J["dir"]
     hx, hy = J["head"]
     R = J["R"]
@@ -143,59 +182,53 @@ def body_details(img, P, J, look):
         x, y = int(round(x)), int(round(y))
         if 0 <= y < img.shape[0] and 0 <= x < img.shape[1] and on[y, x]:
             put(img, x, y, c)
-    big = rx >= 5.5
+    big = rx >= 4.2
     if d == "down":
-        ey = hy + 0.2
+        ey = hy + 0.1
+        sep = 1.3 if not big else 1.8
         for sx in (-1, 1):
-            ex = hx + sx * (1.9 if not big else 2.4)
-            p(ex, ey - 1.2, col(look["hair"], 1) if look["hair_style"] != "bald" else col(skin, 1))  # brow
-            p(ex - sx * 0.0, ey, eye if look["eyes"] != "dark" else (236, 226, 214))
-            if look["eyes"] == "dark":
-                p(ex + sx * 0.0, ey, (40, 28, 34))
-                p(ex - sx * 1.0, ey, (220, 210, 200))
+            ex = hx + sx * sep
+            p(ex, ey - 1.0, col(look["hair"], 1) if look["hair_style"] != "bald" else col(skin, 2))   # brow ridge
+            p(ex, ey, eye)
             if big:
-                p(ex + sx * 1, ey, col(skin, 1))
-        p(hx, hy + 1.6, col(skin, 2))                     # under the nose
-        mouth = col(skin, 1)
-        p(hx - 0.6, hy + 3.0, mouth); p(hx + 0.6, hy + 3.0, mouth)
-        if look["beard"]:
-            p(hx - 0.6, hy + 3.0, col("beard", 0)); p(hx + 0.6, hy + 3.0, col("beard", 0))
+                p(ex - sx, ey, col(skin, 2))
+        p(hx, hy + 1.2, col(skin, 2))                     # shadow under the nose
+        if not look["beard"]:
+            p(hx, hy + 2.3, col(skin, 2))                 # the mouth
     elif d == "right":
-        ex = hx + rx - 2.0
-        p(ex, hy - 1.1, col(look["hair"], 1) if look["hair_style"] != "bald" else col(skin, 1))
-        p(ex, hy + 0.1, eye if look["eyes"] != "dark" else (40, 28, 34))
-        p(hx + rx - 0.4, hy + 3.0, col(skin, 1))           # mouth corner
+        ex = hx + rx - 1.4
+        p(ex, hy - 0.9, col(look["hair"], 1) if look["hair_style"] != "bald" else col(skin, 2))
+        p(ex, hy + 0.1, eye)
+        if not look["beard"]:
+            p(hx + rx - 0.4, hy + 2.2, col(skin, 2))
     # Belt.
     if look.get("belt") and d != "up":
         hxp, hyp = J["hip"]
         y = hyp - 2.0
-        hw = R["waist_hw"] + 0.5 if d == "down" else R["side_waist"] + 0.4
+        hw = R["waist_hw"] + 0.3 if d == "down" else R["side_waist"] + 0.2
         for x in np.arange(hxp - hw, hxp + hw + 0.5, 1.0):
             if look["belt"] == "rope":
-                p(x, y, col("rags", 2 if int(x) % 2 else 3))
+                p(x, y, col("linen", 3 if int(x) % 2 else 4))
             else:
-                p(x, y, col("dark_leather", 2)); p(x, y + 1, col("dark_leather", 1))
+                p(x, y, col("dark_leather", 2))
         if look["belt"] == "leather" and d == "down":
-            p(hxp, y, col("iron", 5)); p(hxp, y + 1, col("iron", 3))
+            p(hxp, y, col("bronze", 4))
         if look["belt"] == "rope" and d == "down":
-            p(hxp + 1.5, y + 1, col("rags", 2)); p(hxp + 2, y + 2, col("rags", 1))      # knot and loose end
-    # Folds in the cloth: a couple of dark creases from the waist, catching the light above.
+            p(hxp + 1, y + 1, col("linen", 3)); p(hxp + 1.4, y + 2, col("linen", 2))   # knot and loose end
+    # Folds in the cloth: creases running down from the belt, and the neck opening.
     if d != "up" and look["tunic"] not in ("soot",):
         cx, cy = J["chest"]
         hxp, hyp = J["hip"]
         tm = look["tunic"]
-        offs = (-2.0, 1.5) if d == "down" else (-0.8, 1.4)
-        for ox in offs:
-            for k in range(3):
-                p(hxp + ox + k * 0.3, hyp - 4.5 + k, col(tm, 1))
-            p(hxp + ox - 1, hyp - 5.0, col(tm, 4))
+        n = len(col.__defaults__ or ()) if False else 0
+        for ox in ((-1.6, 0.4, 2.0) if d == "down" else (-0.8, 1.2)):
+            for k in range(int(look.get("hem", 3))):
+                p(hxp + ox + k * 0.15 * (1 if ox > 0 else -1), hyp - 0.5 + k, col(tm, 1))
         if d == "down":
-            p(cx, cy + 0.5, col(tm, 1)); p(cx, cy + 1.5, col(tm, 1))       # the neck opening
+            p(cx, cy - 0.5, col(tm, 1)); p(cx, cy + 0.5, col(tm, 1))
     if look.get("patches") and d == "down":
         cx, cy = J["chest"]
-        for (ox, oy) in ((-2.5, 4.5), (-1.5, 4.5), (-2.5, 5.5)):
-            p(cx + ox, cy + oy, col("rags_dark", 1))
-        p(cx - 2.0, cy + 4.0, col("rags", 4))             # a stitch
+        p(cx - 2.0, cy + 2.5, col("rags_dark", 2)); p(cx - 1.0, cy + 2.5, col("rags_dark", 2)); p(cx - 2.0, cy + 3.5, col("rags_dark", 1))
 
 
 # --- Gear --------------------------------------------------------------------------------------
@@ -244,56 +277,57 @@ def draw_back(F, J, tier):
 
 
 def draw_head_gear(F, J, tier):
-    """1 hood, 2 Gaolwarden's iron helm, 3 imperial bronze helm with a horsehair crest."""
+    """1 a wool hood, 2 a kettle hat over a mail coif, 3 an old imperial bronze helm with a crest."""
     R = J["R"]
     d = J["dir"]
     hx, hy = J["head"]
     rx, ry = R["head_r"]
+    k = rx / 3.2                          # everything scales with the head
     if tier == 1:
-        if d == "down":
-            F.polygon([(hx - rx - 1.4, hy + 3.0), (hx - rx - 1.0, hy - 2.5), (hx - 2, hy - ry - 1.6), (hx + 2, hy - ry - 1.6),
-                       (hx + rx + 1.0, hy - 2.5), (hx + rx + 1.4, hy + 3.0), (hx + rx + 1.8, hy + ry + 1.4), (hx - rx - 1.8, hy + ry + 1.4),
-                       (hx - rx + 0.4, hy + 2.5), (hx - rx + 1.0, hy - 1.6), (hx + rx - 1.0, hy - 1.6), (hx + rx - 0.4, hy + 2.5),
-                       (hx + rx + 1.8, hy + ry + 1.4)], "hood", 0.9, "hood", 1, round_px=1.6)
-        elif d == "up":
-            F.polygon([(hx - rx - 1.4, hy + 3), (hx - rx - 1.0, hy - 2.5), (hx, hy - ry - 1.8), (hx + rx + 1.0, hy - 2.5),
-                       (hx + rx + 1.4, hy + 3), (hx + rx + 1.8, hy + ry + 1.6), (hx, hy + ry + 3.5), (hx - rx - 1.8, hy + ry + 1.6)],
-                      "hood", 0.9, "hood", 1, round_px=1.8)
-        else:
-            F.polygon([(hx - rx - 1.6, hy + 4.5), (hx - rx - 1.2, hy - 2.5), (hx - 0.5, hy - ry - 1.7), (hx + rx + 0.6, hy - 3.0),
-                       (hx + rx + 0.8, hy - 0.8), (hx + 1.0, hy - 1.2), (hx - 0.2, hy + 3.5), (hx + 0.5, hy + ry + 1.5), (hx - rx - 1.6, hy + ry + 1.5)],
-                      "hood", 0.9, "hood", 1, round_px=1.6)
-    elif tier in (2, 3):
-        # 2: a rounded iron kettle-helm with a brim, cheek guards and a nasal bar.
-        # 3: an imperial bronze helm with a horsehair crest and swept cheek plates.
-        metal = "iron" if tier == 2 else "bronze"
-        brow = hy - 0.9
+        # A hood with a shoulder cape: it frames the face and falls over the shoulders.
         if d == "up":
-            F.ellipse((hx, hy - 0.6), rx + 1.0, ry + 0.3, metal, 0.9, "helm", 1)
-            F.polygon([(hx - rx - 0.8, hy), (hx + rx + 0.8, hy), (hx + rx + 0.4, hy + 3.4), (hx - rx - 0.4, hy + 3.4)], metal, 0.92, "neckguard", 1, round_px=0.8)
+            F.ellipse((hx, hy - 0.2), rx + 0.7 * k, ry + 0.5 * k, "hood", 0.9, "hood", 1)
+            F.polygon([(hx - rx - 1.6 * k, hy + ry * 0.6), (hx + rx + 1.6 * k, hy + ry * 0.6), (hx + rx + 2.4 * k, hy + ry + 3.2 * k),
+                       (hx, hy + ry + 4.6 * k), (hx - rx - 2.4 * k, hy + ry + 3.2 * k)], "hood", 0.92, "hood_cape", 1, round_px=1.2)
         elif d == "down":
-            F.ellipse((hx, hy - 0.6), rx + 1.0, ry + 0.3, metal, 0.9, "helm", 1, max_y=brow)
-            for sx in (-1, 1):
-                F.polygon([(hx + sx * (rx + 0.9), brow - 0.6), (hx + sx * (rx - 1.6), brow - 0.2), (hx + sx * (rx - 1.5), hy + 3.2),
-                           (hx + sx * (rx - 0.4), hy + 4.0), (hx + sx * (rx + 0.7), hy + 2.6)], metal, 0.94, "cheek%d" % sx, 1, round_px=0.7)
-            if tier == 2:
-                F.polygon([(hx - rx - 1.8, brow - 0.7), (hx + rx + 1.8, brow - 0.7), (hx + rx + 1.4, brow + 0.6), (hx - rx - 1.4, brow + 0.6)],
-                          "dark_iron", 0.95, "brim", 1, round_px=0.6)
-                F.polygon([(hx - 0.55, brow - 0.2), (hx + 0.55, brow - 0.2), (hx + 0.45, hy + 2.0), (hx - 0.45, hy + 2.0)], "iron", 0.97, "nasal", 1, round_px=0.4)
+            F.ellipse((hx, hy + 0.1), rx + 0.7 * k, ry + 0.6 * k, "hood", 0.9, "hood", 1, hole=((hx, hy + 0.9 * k), rx - 0.4 * k, ry - 0.3 * k))
+            F.polygon([(hx - rx - 1.6 * k, hy + ry * 0.7), (hx + rx + 1.6 * k, hy + ry * 0.7), (hx + rx + 2.4 * k, hy + ry + 2.8 * k),
+                       (hx, hy + ry + 3.6 * k), (hx - rx - 2.4 * k, hy + ry + 2.8 * k)], "hood", 0.92, "hood_cape", 1, round_px=1.2)
         else:
-            F.ellipse((hx, hy - 0.6), rx + 1.0, ry + 0.3, metal, 0.9, "helm", 1, max_y=brow + 0.2)
-            F.ellipse((hx - 0.8, hy - 0.2), rx + 0.4, ry + 0.4, metal, 0.88, "helm_back", 1, max_x=hx + 0.4)
-            F.polygon([(hx - 0.4, brow - 0.4), (hx + 1.3, brow), (hx + 1.2, hy + 3.6), (hx - 0.2, hy + 4.0)], metal, 0.94, "cheek", 1, round_px=0.6)
-            if tier == 2:
-                F.polygon([(hx - rx - 1.6, brow - 0.6), (hx + rx + 1.8, brow - 0.6), (hx + rx + 1.6, brow + 0.6), (hx - rx - 1.4, brow + 0.6)],
-                          "dark_iron", 0.95, "brim", 1, round_px=0.6)
-        if tier == 3:
-            crest = "red"
-            if d == "right":
-                F.polygon([(hx - rx - 1.6, hy - 1.0), (hx - rx, hy - ry - 1.4), (hx + 1.0, hy - ry - 2.6), (hx + rx - 0.6, hy - ry - 1.0),
-                           (hx + rx - 1.8, hy - ry + 0.2), (hx - 0.5, hy - ry - 0.6), (hx - rx - 0.6, hy - 1.6)], crest, 1.0, "crest", 1, round_px=1.0)
-            else:
-                F.polygon([(hx - 1.1, hy - ry - 3.0), (hx + 1.1, hy - ry - 3.0), (hx + 1.3, hy - 1.5), (hx - 1.3, hy - 1.5)], crest, 1.0, "crest", 1, round_px=0.8)
+            F.ellipse((hx - 0.6 * k, hy - 0.1), rx + 0.6 * k, ry + 0.6 * k, "hood", 0.9, "hood", 1, max_x=hx + rx * 0.55)
+            F.polygon([(hx - rx - 1.8 * k, hy + ry * 0.5), (hx + 0.6 * k, hy + ry * 0.7), (hx + 1.6 * k, hy + ry + 2.6 * k),
+                       (hx - rx - 2.2 * k, hy + ry + 3.0 * k)], "hood", 0.92, "hood_cape", 1, round_px=1.2)
+    elif tier == 2:
+        # A mail coif round the face and neck, and a broad-brimmed iron kettle hat on top.
+        brow = hy - 1.0 * k
+        if d == "down":
+            F.ellipse((hx, hy + 0.6 * k), rx + 0.7 * k, ry + 1.2 * k, "iron", 0.86, "coif", 1, hole=((hx, hy + 0.7 * k), rx - 0.55 * k, ry - 0.2 * k))
+        elif d == "up":
+            F.ellipse((hx, hy + 0.6 * k), rx + 0.7 * k, ry + 1.2 * k, "iron", 0.86, "coif", 1)
+        else:
+            F.ellipse((hx - 0.5 * k, hy + 0.6 * k), rx + 0.6 * k, ry + 1.2 * k, "iron", 0.86, "coif", 1, max_x=hx + 0.6 * k)
+        F.ellipse((hx, brow), rx + 0.2 * k, ry * 0.85, "iron", 0.92, "dome", 1, max_y=brow + 0.2)
+        F.ellipse((hx, brow + 0.3 * k), rx + 2.0 * k, 0.85 * k, "dark_iron", 0.95, "brim", 1)
+    elif tier == 3:
+        # An old imperial helm: bronze bowl, swept cheek plates, a crest of red horsehair.
+        brow = hy - 0.7 * k
+        if d == "up":
+            F.ellipse((hx, hy - 0.3), rx + 0.6 * k, ry + 0.2 * k, "bronze", 0.9, "helm", 1)
+            F.polygon([(hx - rx - 0.4 * k, hy + 0.4), (hx + rx + 0.4 * k, hy + 0.4), (hx + rx + 0.2, hy + ry + 1.0 * k), (hx - rx - 0.2, hy + ry + 1.0 * k)], "bronze", 0.92, "neckguard", 1, round_px=0.6)
+        elif d == "down":
+            F.ellipse((hx, hy - 0.3), rx + 0.6 * k, ry + 0.2 * k, "bronze", 0.9, "helm", 1, max_y=brow)
+            for sx in (-1, 1):
+                F.polygon([(hx + sx * (rx + 0.6 * k), brow - 0.4), (hx + sx * (rx - 1.1 * k), brow - 0.1), (hx + sx * (rx - 1.0 * k), hy + ry * 0.75),
+                           (hx + sx * (rx + 0.3 * k), hy + ry * 0.6)], "bronze", 0.94, "cheek%d" % sx, 1, round_px=0.5)
+        else:
+            F.ellipse((hx, hy - 0.3), rx + 0.6 * k, ry + 0.2 * k, "bronze", 0.9, "helm", 1, max_y=brow + 0.2)
+            F.ellipse((hx - 0.6 * k, hy), rx + 0.2 * k, ry + 0.3 * k, "bronze", 0.88, "helm_back", 1, max_x=hx + 0.3)
+            F.polygon([(hx - 0.3, brow - 0.3), (hx + 1.0 * k, brow), (hx + 0.9 * k, hy + ry * 0.8), (hx - 0.2, hy + ry * 0.9)], "bronze", 0.94, "cheek", 1, round_px=0.5)
+        if d == "right":
+            F.polygon([(hx - rx - 1.2 * k, hy - 0.6 * k), (hx - rx * 0.8, hy - ry - 1.0 * k), (hx + 0.6 * k, hy - ry - 1.8 * k), (hx + rx * 0.7, hy - ry - 0.6 * k),
+                       (hx + rx * 0.4, hy - ry + 0.2), (hx - 0.4, hy - ry - 0.4 * k), (hx - rx - 0.5 * k, hy - 1.0 * k)], "red", 1.0, "crest", 1, round_px=0.8)
+        else:
+            F.polygon([(hx - 0.8 * k, hy - ry - 2.2 * k), (hx + 0.8 * k, hy - ry - 2.2 * k), (hx + 0.9 * k, hy - ry * 0.4), (hx - 0.9 * k, hy - ry * 0.4)], "red", 1.0, "crest", 1, round_px=0.6)
 
 
 def draw_torso_gear(F, J, tier):
@@ -313,7 +347,7 @@ def draw_torso_gear(F, J, tier):
             w = R["chest_hw"] - 2.2
             F.polygon([(chx - w, shy - 0.8), (chx + w, shy - 0.8), (hx + w - 0.2, hy + 5.5), (hx - w + 0.2, hy + 5.5)], "red", 0.2, "tabard", 1, round_px=1.2, curve=0.4)
         for s in (["sh_l", "sh_r"] if d != "right" else ["sh_near"]):
-            F.ellipse((J[s][0], J[s][1] + 0.2), 2.7, 2.3, "iron", 1.4 if d != "up" else 1.4, "mailsh_" + s, 1)
+            F.ellipse((J[s][0], J[s][1] + 0.3), R["arm_r"][0] + 0.7, R["arm_r"][0] + 0.5, "iron", 1.4, "mailsh_" + s, 1)
     elif tier == 3:
         F.polygon(torso_points(J, widen=0.6, hem=-0.8), "bronze", 0.1, "cuirass", 1, round_px=2.6, curve=0.9)
         R = J["R"]
@@ -328,7 +362,7 @@ def draw_torso_gear(F, J, tier):
             w = R["side_waist"] + 0.8
             F.polygon([(hx - w, hy), (hx + w, hy), (hx + w, hy + 4), (hx - w, hy + 4)], "leather", 0.05, "strips", 1, round_px=0.6)
         for s in (["sh_l", "sh_r"] if d != "right" else ["sh_near"]):
-            F.ellipse((J[s][0], J[s][1] - 0.4), 2.9, 1.9, "bronze", 1.5, "pauldron_" + s, 1)
+            F.ellipse((J[s][0], J[s][1] - 0.1), R["arm_r"][0] + 1.0, R["arm_r"][0] + 0.25, "bronze", 1.5, "pauldron_" + s, 1)
 
 
 def draw_hand_gear(F, J, tier):
@@ -416,8 +450,9 @@ def gear_details(img, P, J, slot, tier):
         # Rivets round the dome.
         hx_, hy_ = J["head"]
         rx, ry = R["head_r"]
-        for k in range(-3, 4):
-            p(hx_ + k * 1.6, hy_ - 2.4 + abs(k) * 0.35, col("iron", 6))
+        kk = rx / 3.2
+        for k in range(-2, 3):
+            p(hx_ + k * 1.4 * kk, hy_ - 1.0 * kk, col("iron", 5))
     if slot == "back" and tier == 2 and d == "up":
         p(chx, shy + 3, col("gold", 4)); p(chx, shy + 4, col("gold", 3)); p(chx - 1, shy + 3, col("gold", 3))
     if slot == "back" and tier == 3:
