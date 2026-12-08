@@ -30,9 +30,9 @@ const OUTLINE := Color(0.051, 0.043, 0.078)
 @export var body: String = "prisoner"
 ## A ready-made sheet for non-humans (the Gaoler, hounds). Leave empty for a layered human.
 @export_file("*.png") var sheet_path: String = ""
-@export var frame_size: Vector2i = Vector2i(24, 32)
+@export var frame_size: Vector2i = Vector2i(32, 44)
 ## How far above the node's origin the sprite's centre sits (feet near the origin).
-@export var lift: float = 10.0
+@export var lift: float = 16.0
 
 var gear := {}
 ## Built sheets, shared between characters that look the same.
@@ -111,7 +111,9 @@ func _compose() -> Image:
 	_outline(out, fw, fh)
 	return out
 
-## 1px dark outline around each frame's silhouette (never across frame edges).
+## A selective 1px outline round each frame's silhouette (never across frame edges): each
+## edge pixel is a very dark shade of the colour it borders, as in the baked sheets
+## (tools/pixelart/characters.py), rather than flat black everywhere.
 func _outline(img: Image, fw: int, fh: int) -> void:
 	var w := img.get_width()
 	var h := img.get_height()
@@ -120,6 +122,8 @@ func _outline(img: Image, fw: int, fh: int) -> void:
 		for x in w:
 			if src.get_pixel(x, y).a > 0.0:
 				continue
+			var acc := Color(0, 0, 0, 0)
+			var n := 0
 			for o in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 				var xx: int = x + o.x
 				var yy: int = y + o.y
@@ -127,9 +131,13 @@ func _outline(img: Image, fw: int, fh: int) -> void:
 					continue
 				if xx / fw != x / fw or yy / fh != y / fh:
 					continue
-				if src.get_pixel(xx, yy).a > 0.0:
-					img.set_pixel(x, y, OUTLINE)
-					break
+				var c: Color = src.get_pixel(xx, yy)
+				if c.a > 0.0:
+					acc += c
+					n += 1
+			if n > 0:
+				var avg := acc / float(n)
+				img.set_pixel(x, y, Color(avg.r * 0.26 + OUTLINE.r * 0.74, avg.g * 0.26 + OUTLINE.g * 0.74, avg.b * 0.26 + OUTLINE.b * 0.74, 1.0))
 
 ## A simple normal map: rounded at the silhouette edges, with a little relief from brightness.
 func _normal_map(img: Image) -> Image:

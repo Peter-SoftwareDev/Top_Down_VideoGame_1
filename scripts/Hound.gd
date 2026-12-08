@@ -37,12 +37,12 @@ func _ready() -> void:
 func _make_sprite() -> Node2D:
 	var s := CharacterSprite.new()
 	s.sheet_path = "res://assets/art/chars/hound.png"
-	s.frame_size = Vector2i(32, 24)
-	s.lift = 6.0
+	s.frame_size = Vector2i(40, 28)
+	s.lift = 8.0
 	return s
 
 func _sprite_height() -> float:
-	return 18.0
+	return 21.0
 
 func hear_noise(pos: Vector2, r: float) -> void:
 	if is_unaware() and global_position.distance_to(pos) <= r:

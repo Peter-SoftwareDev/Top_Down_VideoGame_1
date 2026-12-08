@@ -72,12 +72,12 @@ func _ready() -> void:
 func _make_sprite() -> Node2D:
 	var s := CharacterSprite.new()
 	s.sheet_path = sheet
-	s.frame_size = Vector2i(40, 52)
-	s.lift = 17.0
+	s.frame_size = Vector2i(52, 68)
+	s.lift = 25.0
 	return s
 
 func _sprite_height() -> float:
-	return 52.0
+	return 56.0
 
 func _body_weight() -> float:
 	return 0.3

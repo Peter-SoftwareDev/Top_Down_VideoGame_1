@@ -1,774 +1,547 @@
-"""Layered ("paper-doll") character sprites, with shading, detail and smooth animation.
+"""Character sprite sheets for Gloamhold, rendered with sprite_engine.
 
-Every human is the same rig, drawn as separate layers that line up frame for frame:
-  body_<variant>   skin, hair, face, tunic, trousers, bare feet   (prisoner, guard)
-  back_<tier>      cloak / mantle      (1 tattered, 2 Gaolwarden red, 3 Rift-teal mantle)
-  head_<tier>      hood / helm         (1 hood, 2 Gaolwarden iron helm, 3 imperial bronze helm)
-  torso_<tier>     armour              (1 leather jerkin, 2 mail + tabard, 3 bronze cuirass)
-  hands_<tier>     wrists and hands    (0 broken shackles, 1 cloth wraps, 2 leather gloves, 3 bronze gauntlets)
-  feet_<tier>      footwear            (1 rag wraps, 2 leather boots, 3 iron greaves)
-The game stacks the layers at runtime (scripts/CharacterSprite.gd), then outlines them and
-builds a normal map, so any combination of gear works.
+Humans are paper dolls: a body layer plus gear layers that the game stacks at runtime
+(scripts/CharacterSprite.gd), so any mix of gear works. Everyone else (the Gaoler, the
+furnace hands, the Rift-touched, the scent-hounds and the four bosses) gets one finished,
+outlined sheet.
 
-Every part is shaded with light from the upper left (a highlight edge, a base tone and a
-shadow edge), and has hand-placed details: faces, belts, patches, rivets, folds, laces.
+Sheet layout (every sheet): 8 columns x 24 rows. For each direction (down, up, right; left
+is right mirrored), eight animations, one per row: idle 4, walk 8, crouch 4, strike 3,
+kick 4, slash 4, thrust 4, smash 4 frames.
 
-Sheet layout (every layer, and the full Gaoler/hound sheets): 8 columns x 24 rows.
-  Rows: for each direction (down, up, right; left = right mirrored), eight animations:
-    idle (4 frames), walk (8), crouch (4), strike (3), kick (4),
-    slash (4: wind back, sweep, follow through, recover)    sword and blade
-    thrust (4: draw back, lunge, hold, retract)              pike
-    smash (4: raise, overhead, slam, recover)                maul
-  Human frames are 24x32, the Gaoler 32x40, the hound 32x24.
+Frame sizes: humans 32x44, the Gaoler 40x52, bosses 52x68, hounds 40x28.
 
-Outputs: assets/art/chars/human/*.png, gaoler.png, hound.png,
-         previews in assets/art/style_test/chars_* (lineup, poses, walking GIF).
-Run: python3 tools/pixelart/characters.py
+  python3 tools/pixelart/characters.py            # everything
+  python3 tools/pixelart/characters.py humans     # just the human layers (or: gaoler, hound,
+                                                  # furnace, touched, bosses)
+Outputs: assets/art/chars/human/*.png, gaoler.png, hound.png, furnace_hand.png,
+rift_touched.png, bosses/*.png; previews in assets/art/style_test/chars_*.
 """
 import os, sys, math
-from PIL import Image, ImageDraw
+import numpy as np
+from PIL import Image
 
-sys.path.insert(0, os.path.dirname(__file__))
+HERE = os.path.dirname(__file__)
+sys.path.insert(0, HERE)
 import style_test as st
+from sprite_engine import Frame, put, col, lerp, add, RGB
+import people
+from people import DIRS, ANIMS, NFRAMES, HUMAN, BRUTE, BOSS, BLOAT
+import humans
+from humans import LOOKS, GEAR, limbs
 
 ROOT = st.ROOT
 OUT = os.path.join(ROOT, "assets", "art", "chars")
 PREV = st.OUT
-DIRS = ["down", "up", "right"]
-ANIMS = ["idle", "walk", "crouch", "strike", "kick", "slash", "thrust", "smash"]
-NFRAMES = {"idle": 4, "walk": 8, "crouch": 4, "strike": 3, "kick": 4, "slash": 4, "thrust": 4, "smash": 4}
 COLS, ROWS = 8, len(DIRS) * len(ANIMS)
-ORDER = {"down": ["back", "body", "feet", "torso", "hands", "head"],
-         "right": ["back", "body", "feet", "torso", "hands", "head"],
-         "up": ["body", "feet", "torso", "hands", "back", "head"]}
+OUTLINE = np.array([13, 11, 20])
 
-HUMAN = dict(FW=24, FH=32, cx=12, head_w=8, head_h=8, head_y=3, torso_w=10, torso_y=11, torso_h=9,
-             arm_w=2, leg_w=3, leg_gap=2, leg_y=20, leg_h=8)
-BRUTE = dict(FW=32, FH=40, cx=16, head_w=6, head_h=6, head_y=9, torso_w=18, torso_y=12, torso_h=13,
-             arm_w=4, leg_w=4, leg_gap=2, leg_y=25, leg_h=11)
-# Bosses: a head taller than a brute and much broader. The Sluice Mother is bloated.
-BOSS = dict(FW=40, FH=52, cx=20, head_w=8, head_h=8, head_y=8, torso_w=22, torso_y=17, torso_h=16,
-            arm_w=5, leg_w=6, leg_gap=2, leg_y=33, leg_h=15)
-BLOAT = dict(BOSS, torso_w=28, head_w=10, head_h=9, head_y=7, arm_w=6, leg_w=7, leg_gap=4)
 
-# Shading ramps: (highlight, base, shadow).
-RAMP = {
-    "skin": ("rag2", "skin2", "skin1"), "skin_pale": ("stone7", "stone6", "stone5"),
-    "hair": ("wood2", "wood1", "wood0"), "hair_dark": ("stone3", "stone2", "stone1"),
-    "rags": ("rag2", "rag1", "rag0"), "grey_cloth": ("stone5", "stone4", "stone3"),
-    "trousers": ("stone4", "stone3", "stone2"), "dark_trousers": ("stone3", "stone2", "stone1"),
-    "leather": ("wood3", "wood2", "wood1"), "dark_leather": ("wood2", "wood1", "wood0"),
-    "iron": ("metal2", "metal1", "metal0"), "red": ("red2", "red1", "red0"),
-    "bronze": ("fire4", "wood3", "wood2"), "teal": ("rift2", "rift1", "rift0"),
-    "hood": ("stone5", "stone4", "stone3"), "fur": ("wood3", "wood2", "wood1"),
-    "drowned": ("stone7", "stone6", "rift0"), "weed": ("rift1", "rift0", "stone1"),
-    "molten": ("fire5", "fire3", "fire1"), "gold": ("fire5", "fire4", "wood3"),
-    "coat": ("red2", "red1", "red0"), "black": ("stone2", "stone1", "stone0"),
-}
-
-def C(name):
-    return st.rgb(name) + (255,)
-
-class Canvas:
-    def __init__(self, w, h):
-        self.img = Image.new("RGBA", (w, h), (0, 0, 0, 0)); self.w, self.h = w, h
-    def px(self, x, y, name):
-        x, y = int(x), int(y)
-        if 0 <= x < self.w and 0 <= y < self.h:
-            self.img.putpixel((x, y), C(name))
-    def clear(self, x, y):
-        x, y = int(x), int(y)
-        if 0 <= x < self.w and 0 <= y < self.h:
-            self.img.putpixel((x, y), (0, 0, 0, 0))
-    def rect(self, x, y, w, h, name):
-        for yy in range(int(y), int(y + h)):
-            for xx in range(int(x), int(x + w)):
-                self.px(xx, yy, name)
-    def shaded(self, x, y, w, h, ramp, light_top=True):
-        """A block lit from the upper left: highlight on the top/left edge, shadow bottom/right."""
-        hi, base, sh = RAMP[ramp]
-        x, y, w, h = int(x), int(y), int(w), int(h)
-        self.rect(x, y, w, h, base)
-        if w >= 2:
-            self.rect(x + w - 1, y, 1, h, sh)
-        if h >= 3:
-            self.rect(x, y + h - 1, w, 1, sh)
-        if light_top and h >= 2:
-            self.rect(x, y, max(1, w - 1), 1, hi)
-        if w >= 3 and h >= 3:
-            self.rect(x, y, 1, h - 1, hi)
-
-# --- Poses ---------------------------------------------------------------------------
-def pose(d, anim, f):
-    p = dict(bob=0, cr=0, ll=0, lr=0, al=0, ar=0, swing=0, arm_swing=0, kick=-1, strike=-1, lean=0,
-             slash=-1, thrust=-1, smash=-1)
-    if anim == "idle":
-        p["bob"] = [0, 0, 1, 1][f]
-    elif anim == "walk":
-        s = math.sin(f / 8 * math.tau)
-        p["bob"] = -1 if abs(s) < 0.4 else 0                 # passing pose rises
-        if d == "right":
-            p["swing"] = int(round(2.6 * s)); p["arm_swing"] = int(round(-1.6 * s))
-            p["ll"] = 1 if math.cos(f / 8 * math.tau) > 0.6 else 0   # lifting the front foot
-        else:
-            p["ll"] = 2 if s > 0.85 else (1 if s > 0.35 else 0)
-            p["lr"] = 2 if s < -0.85 else (1 if s < -0.35 else 0)
-            p["al"] = int(round(-1.4 * s)); p["ar"] = -p["al"]
-    elif anim == "crouch":
-        p["cr"] = 4
-        s = math.sin(f / 4 * math.tau)
-        if d == "right":
-            p["swing"] = int(round(1.5 * s))
-        else:
-            p["ll"] = 1 if s > 0.5 else 0; p["lr"] = 1 if s < -0.5 else 0
-    elif anim == "strike":
-        p["strike"] = f; p["lean"] = [-1, 1, 1][f]
-    elif anim == "kick":
-        p["kick"] = f; p["lean"] = [-1, -1, -2, 0][f]
-    elif anim == "slash":
-        p["slash"] = f; p["lean"] = [-1, 0, 1, 0][f]
-    elif anim == "thrust":
-        p["thrust"] = f; p["lean"] = [-1, 2, 2, 0][f]
-        if f in (1, 2):
-            p["swing"] = 3 if d == "right" else 0      # step into it
-    elif anim == "smash":
-        p["smash"] = f; p["lean"] = [-1, 0, 2, 1][f]
-        p["cr"] = [0, 0, 2, 1][f]
-    return p
-
-def geometry(R, d, p):
-    """Rectangles (x, y, w, h) for each body part, plus which limbs are held out straight."""
-    cx = R["cx"]; U = p["bob"] + p["cr"]
-    lean_x = p["lean"] if d == "right" else 0
-    lean_y = max(0, p["lean"]) if d == "down" else 0
-    g = {"dir": d, "horiz": set()}
-    hw, hh = R["head_w"], R["head_h"]
-    g["head"] = (cx - hw // 2 + lean_x, R["head_y"] + U + lean_y, hw, hh)
-    tw = R["torso_w"] if d != "right" else max(4, int(R["torso_w"] * 0.7))
-    th = R["torso_h"] - (1 if p["cr"] else 0)
-    g["torso"] = (cx - tw // 2 + lean_x, R["torso_y"] + U + lean_y, tw, th)
-    tx, ty = g["torso"][0], g["torso"][1]
-    aw = R["arm_w"]; ah = th - 1
-    st_ = p["strike"]
-    g["raised"] = set()
-    sl, tr, sm = p["slash"], p["thrust"], p["smash"]
-    if d == "right" and max(sl, tr, sm) >= 0:
-        far = (cx - aw // 2 - 1 + lean_x, ty + 1, aw, ah)
-        if sl == 0:
-            near = (cx - aw // 2 - 3 + lean_x, ty - 2, aw, ah)                    # blade drawn back
-        elif sl == 1:
-            near = (cx + lean_x, ty + 1, ah, aw); g["horiz"].add("arm_near")       # sweeping across, high
-        elif sl == 2:
-            near = (cx + lean_x, ty + 4, ah - 1, aw); g["horiz"].add("arm_near")   # follow-through, low
-        elif sl == 3:
-            near = (cx - aw // 2 + 2 + lean_x, ty + 1, aw, ah)
-        elif tr == 0:
-            near = (cx - aw // 2 - 4 + lean_x, ty + 2, aw, ah - 2)                # spear drawn back
-        elif tr in (1, 2):
-            near = (cx + lean_x, ty + 3, ah + 5, aw); g["horiz"].add("arm_near")   # full lunge
-            far = (cx - 2 + lean_x, ty + 4, ah, aw); g["horiz"].add("arm_far")
-        elif tr == 3:
-            near = (cx + lean_x, ty + 3, ah - 1, aw); g["horiz"].add("arm_near")
-        elif sm == 0:
-            near = (cx - aw // 2 - 2 + lean_x, ty - ah + 2, aw, ah); g["raised"].add("arm_near")   # maul up behind
-            far = (cx - aw // 2 - 3 + lean_x, ty - ah + 3, aw, ah); g["raised"].add("arm_far")
-        elif sm == 1:
-            near = (cx - aw // 2 + 1 + lean_x, ty - ah + 1, aw, ah); g["raised"].add("arm_near")   # overhead
-            far = (cx - aw // 2 + lean_x, ty - ah + 2, aw, ah); g["raised"].add("arm_far")
-        elif sm == 2:
-            near = (cx + lean_x, ty + 5, ah, aw); g["horiz"].add("arm_near")                        # SLAM
-            far = (cx - 1 + lean_x, ty + 6, ah - 1, aw); g["horiz"].add("arm_far")
-        else:
-            near = (cx + 1 + lean_x, ty + 2, aw, ah)
-        g["arm_far"], g["arm_near"] = far, near
-    elif d != "right" and max(sl, tr, sm) >= 0:
-        # (left arm y, right arm y, how far each comes in towards the middle)
-        if sl >= 0:
-            ly_, ry_, inl, inr = [(0, -3, 0, 0), (0, -1, 0, 2), (1, 1, 1, tw - 1), (0, 0, 0, 0)][sl]
-        elif tr >= 0:
-            ly_, ry_, inl, inr = [(-1, -1, 1, 1), (3, 3, 3, 3), (3, 3, 3, 3), (1, 1, 1, 1)][tr]
-        else:
-            ly_, ry_, inl, inr = [(-5, -5, 1, 1), (-6, -6, 2, 2), (3, 3, 2, 2), (1, 1, 1, 1)][sm]
-            if sm in (0, 1):
-                g["raised"].update({"arm_l", "arm_r"})
-        g["arm_l"] = (tx - aw + inl, ty + 1 + ly_, aw, ah)
-        g["arm_r"] = (tx + tw - inr, ty + 1 + ry_, aw, ah)
-    elif d == "right":
-        s = p["arm_swing"]
-        g["arm_far"] = (cx - aw // 2 - 1 - s + lean_x, ty + 1, aw, ah)
-        if st_ == 0:
-            g["arm_near"] = (cx - aw // 2 - 3 + lean_x, ty - 1, aw, ah)        # drawn back
-        elif st_ in (1, 2):
-            reach = ah + (2 if st_ == 1 else 0)
-            g["arm_near"] = (cx + lean_x, ty + 2 + (st_ - 1) * 2, reach, aw)   # thrust forward
-            g["horiz"].add("arm_near")
-        else:
-            g["arm_near"] = (cx - aw // 2 + 1 + s + lean_x, ty + 1, aw, ah)
-    else:
-        lift = {0: -2, 1: 1, 2: 0}.get(st_, 0)
-        inward = 1 if st_ == 1 else 0
-        g["arm_l"] = (tx - aw + inward, ty + 1 + p["al"] + lift, aw, ah)
-        g["arm_r"] = (tx + tw - inward, ty + 1 + p["ar"] + lift, aw, ah)
-    lw, ly = R["leg_w"], R["leg_y"] + p["cr"]
-    lh = R["leg_h"] - p["cr"]
-    k = p["kick"]
-    if d == "right":
-        s = p["swing"]
-        g["leg_back"] = (cx - lw // 2 - s, ly, lw, lh)
-        if k in (1, 2):
-            g["leg_front"] = (cx, ly + 1 - (k - 1), lh + 3, lw); g["horiz"].add("leg_front")   # full kick, then hold
-        elif k == 3:
-            g["leg_front"] = (cx + 1, ly + 2, lh, lw); g["horiz"].add("leg_front")       # pulling back
-        elif k == 0:
-            g["leg_front"] = (cx + 1, ly - 1, lw, lh - 3)                                # knee up
-        else:
-            g["leg_front"] = (cx - lw // 2 + s, ly, lw, lh - p["ll"])
-    else:
-        spread = 1 if p["cr"] else 0
-        kl = {0: 3, 1: 4, 2: 4, 3: 2}.get(k, 0)
-        g["leg_l"] = (cx - R["leg_gap"] // 2 - lw - spread, ly, lw, lh - p["ll"])
-        g["leg_r"] = (cx + R["leg_gap"] // 2 + spread, ly, lw, lh - p["lr"] - kl)
-    return g
-
-def arms(g):
-    return [("arm_far", True), ("arm_near", False)] if g["dir"] == "right" else [("arm_l", False), ("arm_r", True)]
-
-def legs(g):
-    return [("leg_back", True), ("leg_front", False)] if g["dir"] == "right" else [("leg_l", False), ("leg_r", True)]
-
-def limb_end(g, name, n):
-    """The last n pixels of a limb (the hand or the foot)."""
-    x, y, w, h = g[name]
-    if name in g.get("raised", ()):
-        return (x, y, w, n)          # arms raised overhead: the hands are at the top
-    if name in g["horiz"]:
-        return (x + w - n, y, n, h)
-    return (x, y + h - n, w, n)
-
-# --- Body ---------------------------------------------------------------------------
-BODIES = {
-    "prisoner": dict(skin="skin", hair="hair", tunic="rags", pants="trousers", eyes="stone0", patch=True, belt=True),
-    "guard": dict(skin="skin_pale", hair="hair_dark", tunic="grey_cloth", pants="dark_trousers", eyes="red2", patch=False, belt=False),
-    "brute": dict(skin="skin_pale", hair="hair_dark", tunic="dark_leather", pants="dark_leather", eyes="red2", patch=False, belt=False),
-    "smith": dict(skin="skin", hair="hair_dark", tunic="dark_leather", pants="dark_trousers", eyes="fire4", patch=False, belt=True),
-    "touched": dict(skin="skin_pale", hair="hair_dark", tunic="grey_cloth", pants="dark_trousers", eyes="rift3", patch=False, belt=False),
-    "warden": dict(skin="skin_pale", hair="hair_dark", tunic="dark_leather", pants="dark_trousers", eyes="red2", patch=False, belt=True),
-    "drowned": dict(skin="drowned", hair="weed", tunic="weed", pants="weed", eyes="fire5", patch=False, belt=False),
-    "forge": dict(skin="skin", hair="hair_dark", tunic="dark_leather", pants="dark_leather", eyes="fire5", patch=False, belt=True),
-    "showman": dict(skin="skin", hair="hair_dark", tunic="coat", pants="black", eyes="stone0", patch=False, belt=False),
-}
-
-def draw_body(c, g, v):
-    d = g["dir"]
-    sk = RAMP[v["skin"]]
-    # Far limbs first (darker), then the torso, then near limbs.
-    for name, far in legs(g):
-        x, y, w, h = g[name]
-        c.shaded(x, y, w, h, v["pants"])
-        if far:
-            c.rect(x, y, w, h, RAMP[v["pants"]][2])
-        fx, fy, fw, fh = limb_end(g, name, 2)
-        c.rect(fx, fy, fw + (1 if d == "right" and name not in g["horiz"] else 0), fh, sk[2])   # bare feet
-        if v["patch"] and not far and h >= 6 and name not in g["horiz"]:
-            c.px(x + 1, y + 2, "rag0"); c.px(x + 1, y + 3, "rag0")                              # knee patch
-    for name, far in arms(g):
-        if far:
-            x, y, w, h = g[name]; c.rect(x, y, w, h, sk[2])
-    x, y, w, h = g["torso"]
-    c.shaded(x, y, w, h, v["tunic"])
-    if d != "up":
-        c.px(x + w // 2, y, RAMP[v["tunic"]][2]); c.px(x + w // 2 - 1, y + 1, RAMP[v["tunic"]][2])  # neckline
-    for i in range(0, w, 2):
-        c.px(x + i, y + h, RAMP[v["tunic"]][2])                                                    # ragged hem
-    if v["patch"] and d == "down":
-        c.rect(x + 1, y + 4, 3, 3, "rag0"); c.px(x + 2, y + 4, "rag1"); c.px(x + 1, y + 6, "stone3")  # a stitched patch
-    if v["belt"]:
-        c.rect(x, y + h - 3, w, 1, "wood2")
-        if d == "down":
-            c.px(x + w // 2 + 1, y + h - 2, "wood2"); c.px(x + w // 2 + 2, y + h - 1, "wood1")       # knot and loose end
-    for name, far in arms(g):
-        if not far:
-            ax, ay, aw, ah = g[name]
-            c.shaded(ax, ay, aw, ah, v["skin"])
-    hx, hy, hw, hh = g["head"]
-    c.rect(g["torso"][0] + g["torso"][2] // 2 - 1, hy + hh, 2, 1, sk[2])                         # neck
-    hr = RAMP[v["hair"]]
-    if d == "down":
-        c.shaded(hx + 1, hy + 2, hw - 2, hh - 2, v["skin"])
-        c.rect(hx, hy, hw, 3, hr[1]); c.rect(hx + 1, hy, hw - 3, 1, hr[0])
-        c.rect(hx, hy + 3, 1, 3, hr[1]); c.rect(hx + hw - 1, hy + 3, 1, 4, hr[2])
-        c.px(hx + 2, hy + 3, hr[2])                                                                # a fringe strand
-        c.px(hx + 2, hy + 4, v["eyes"]); c.px(hx + hw - 3, hy + 4, v["eyes"])                     # eyes
-        c.px(hx + 2, hy + 3, sk[2]) if v["skin"] == "skin_pale" else None                         # sunken brow
-        c.px(hx + hw // 2 - 1, hy + 5, sk[0])                                                      # nose highlight
-        c.rect(hx + 3, hy + 6, 2, 1, sk[2])                                                        # mouth
-        if v["skin"] == "skin":
-            c.px(hx + 1, hy + 6, "skin1"); c.px(hx + hw - 2, hy + 6, "skin1")                      # stubble
-    elif d == "up":
-        c.rect(hx, hy, hw, hh, hr[1]); c.rect(hx + 1, hy, hw - 3, 2, hr[0]); c.rect(hx + hw - 1, hy, 1, hh, hr[2])
-        c.px(hx + 3, hy + 3, hr[2]); c.px(hx + 5, hy + 5, hr[2])                                   # strands
-        c.rect(hx + 1, hy + hh - 1, hw - 2, 1, sk[2])
-    else:
-        c.shaded(hx + hw // 2, hy + 2, hw - hw // 2, hh - 2, v["skin"])
-        c.rect(hx, hy, hw, 3, hr[1]); c.rect(hx + 1, hy, hw - 2, 1, hr[0])
-        c.rect(hx, hy + 3, hw // 2, hh - 4, hr[1]); c.rect(hx, hy + 3, 1, hh - 4, hr[2])
-        c.px(hx + hw - 2, hy + 4, v["eyes"])
-        c.px(hx + hw, hy + 5, sk[1]); c.px(hx + hw, hy + 4, sk[0])                                 # nose
-        c.px(hx + hw - 2, hy + 6, sk[2])
-        c.px(hx + hw // 2 + 1, hy + 4, sk[2])                                                      # ear
-
-# --- Gear layers -----------------------------------------------------------------------
-def draw_back(c, g, tier):
-    ramp = {1: "grey_cloth", 2: "red", 3: "teal"}[tier]
-    x, y, w, h = g["torso"]
-    d = g["dir"]
-    if d == "down":
-        rx, ry, rw, rh = x - 1, y + 1, w + 2, h + 4
-    elif d == "up":
-        rx, ry, rw, rh = x - 1, y, w + 2, h + 6
-    else:
-        rx, ry, rw, rh = x - 3, y + 1, 4, h + 5
-    c.shaded(rx, ry, rw, rh, ramp)
-    for i in range(2, rw - 1, 3):                     # folds
-        c.rect(rx + i, ry + 2, 1, rh - 3, RAMP[ramp][2])
-    if tier == 1:                                     # tattered hem
-        for i in range(0, rw, 2):
-            c.clear(rx + i, ry + rh - 1)
-            if i % 4 == 0:
-                c.clear(rx + i, ry + rh - 2)
-    if tier == 2 and d == "up":
-        c.rect(rx + rw // 2 - 1, ry + 3, 2, 2, "metal2")                     # key sigil
-    if tier == 3:
-        c.rect(rx, ry + rh - 1, rw, 1, "wood3")                              # bronze trim
-        c.px(rx + 1, ry + rh - 2, "fire4")
-        if d == "up":
-            c.rect(rx + rw // 2 - 1, ry, 2, 1, "fire4")
-
-def draw_head(c, g, tier):
-    hx, hy, hw, hh = g["head"]
-    d = g["dir"]
-    if tier == 1:   # hood: shadows the eyes
-        c.shaded(hx - 1, hy - 1, hw + 2, 4, "hood")
-        c.rect(hx - 1, hy + 3, 1, hh - 2, "stone4"); c.rect(hx + hw, hy + 3, 1, hh - 2, "stone3")
-        if d == "down":
-            c.rect(hx + 1, hy + 3, hw - 2, 1, "stone2")                     # shadow under the rim
-        elif d == "up":
-            c.shaded(hx - 1, hy - 1, hw + 2, hh + 2, "hood")
-            c.rect(hx + 2, hy + 2, 1, hh - 2, "stone3")                     # seam
-        else:
-            c.shaded(hx - 1, hy - 1, hw // 2 + 2, hh + 1, "hood")
-            c.px(hx + hw - 1, hy + 3, "stone2")
-    elif tier == 2:  # Gaolwarden iron helm: rivets, nasal guard, cheek guards
-        c.shaded(hx - 1, hy - 1, hw + 2, 4, "iron")
-        c.rect(hx - 1, hy + 3, 1, hh - 2, "metal1"); c.rect(hx + hw, hy + 3, 1, hh - 2, "metal0")
-        for i in range(0, hw + 2, 3):
-            c.px(hx - 1 + i, hy + 1, "metal2")                              # rivets
-        if d == "down":
-            c.rect(hx + hw // 2 - 1 + (hw % 2), hy + 3, 1, 3, "metal1")
-            c.rect(hx, hy + 5, 1, 2, "metal1"); c.rect(hx + hw - 1, hy + 5, 1, 2, "metal0")
-        elif d == "up":
-            c.shaded(hx - 1, hy - 1, hw + 2, hh, "iron")
-            c.rect(hx + hw // 2 - 1, hy - 1, 2, hh, "metal0")              # crest ridge
-        else:
-            c.shaded(hx - 1, hy - 1, hw // 2 + 2, hh, "iron"); c.px(hx + hw - 1, hy + 3, "metal1")
-    elif tier == 3:  # imperial bronze helm with a horsehair crest
-        c.shaded(hx - 1, hy - 1, hw + 2, 4, "bronze")
-        c.rect(hx - 1, hy + 3, 1, hh - 2, "wood3"); c.rect(hx + hw, hy + 3, 1, hh - 2, "wood2")
-        c.rect(hx, hy + 1, hw, 1, "wood2")                                  # engraved band
-        if d == "up":
-            c.shaded(hx - 1, hy - 1, hw + 2, hh, "bronze")
-        elif d == "right":
-            c.shaded(hx - 1, hy - 1, hw // 2 + 2, hh, "bronze")
-        if d == "right":
-            c.rect(hx - 2, hy - 3, hw, 2, "red1"); c.rect(hx - 3, hy - 2, 1, 4, "red0"); c.px(hx + 1, hy - 3, "red2")
-        else:
-            c.rect(hx + hw // 2 - 1, hy - 3, 2, 2, "red1"); c.px(hx + hw // 2 - 1, hy - 3, "red2")
-            c.px(hx + hw // 2, hy - 1, "red0")
-
-def draw_torso(c, g, tier):
-    x, y, w, h = g["torso"]
-    d = g["dir"]
-    if tier == 1:   # scavenged leather jerkin: stitching, a strap with a buckle
-        c.shaded(x, y, w, h - 1, "leather")
-        for yy in range(y + 2, y + h - 2, 2):
-            c.px(x + 1, yy, "wood1")                                        # stitching
-        if d != "up":
-            for i in range(min(w, h - 1)):
-                c.px(x + i, y + i, "wood0")
-            c.px(x + min(w, h - 1) // 2, y + min(w, h - 1) // 2, "metal2")  # buckle
-        c.rect(x, y + h - 2, w, 1, "wood0")
-    elif tier == 2:  # mail under a Gaolwarden tabard bearing a key
-        c.shaded(x, y, w, h, "iron")
-        for yy in range(y + 1, y + h, 2):
-            for xx in range(x + (yy % 2), x + w, 2):
-                c.px(xx, yy, "metal0")
-        if d != "up":
-            tx0 = x + 2 if d == "down" else x + 1
-            tw = w - 4 if d == "down" else w - 2
-            c.shaded(tx0, y + 1, tw, h + 3, "red")
-            c.rect(tx0, y + h + 3, tw, 1, "wood3")                          # trim
-            if d == "down":
-                kx, ky = x + w // 2 - 1, y + 3
-                c.px(kx, ky, "metal2"); c.px(kx + 1, ky, "metal2")          # the key sigil
-                c.px(kx, ky + 1, "metal2"); c.px(kx, ky + 2, "metal2"); c.px(kx + 1, ky + 2, "metal2")
-        else:
-            c.shaded(x + 2, y + 1, w - 4, h + 2, "red")
-    elif tier == 3:  # bronze cuirass: sheen, engraving, pauldrons, a glowing Rift-glass inset
-        c.shaded(x, y, w, h - 1, "bronze")
-        c.rect(x + 1, y + 1, 1, h - 4, "fire4")                             # sheen
-        c.rect(x + 1, y + h - 3, w - 2, 1, "wood2")                         # engraved line
-        if d != "right":
-            c.shaded(x - 2, y - 1, 3, 3, "bronze"); c.shaded(x + w - 1, y - 1, 3, 3, "bronze")
-        else:
-            c.shaded(x + 1, y - 1, 4, 3, "bronze")
-        if d == "down":
-            c.rect(x + w // 2 - 1, y + 2, 2, 3, "rift2"); c.px(x + w // 2 - 1, y + 3, "rift3")
-
-def draw_hands(c, g, tier):
-    for name, far in arms(g):
-        horiz = name in g["horiz"]
-        if tier == 0:   # broken iron cuffs, a stub of chain on one wrist
-            x, y, w, h = limb_end(g, name, 3)
-            if horiz:
-                c.rect(x, y, 1, h, "metal1")
-            else:
-                c.rect(x, y, w, 1, "metal1"); c.px(x, y, "metal2")
-            if not far and not horiz:
-                c.px(x + w // 2, y + 3, "metal2"); c.px(x + w // 2, y + 4, "metal1")
-        elif tier == 1:
-            x, y, w, h = limb_end(g, name, 4)
-            c.shaded(x, y, w, h, "rags")
-        elif tier == 2:
-            x, y, w, h = limb_end(g, name, 3)
-            c.shaded(x, y, w, h, "dark_leather")
-        elif tier == 3:
-            x, y, w, h = limb_end(g, name, 5)
-            c.shaded(x, y, w, h, "bronze")
-            if not horiz:
-                c.px(x, y + h - 2, "fire4")                                 # knuckle plate
-
-def draw_feet(c, g, tier):
-    for name, far in legs(g):
-        horiz = name in g["horiz"]
-        ext = 1 if g["dir"] == "right" and not horiz else 0
-        if tier == 1:
-            x, y, w, h = limb_end(g, name, 3)
-            c.shaded(x, y, w + ext, h, "rags")
-        elif tier == 2:
-            x, y, w, h = limb_end(g, name, 4)
-            c.shaded(x, y, w + ext, h, "dark_leather")
-            if not horiz:
-                c.rect(x, y + h - 1, w + ext, 1, "wood0")                  # sole
-                c.px(x + w // 2, y + 1, "wood2")                            # laces
-        elif tier == 3:
-            x, y, w, h = limb_end(g, name, 7)
-            c.shaded(x, y, w + ext, h, "iron")
-            if not horiz:
-                c.rect(x, y, w, 1, "metal2"); c.px(x, y + 2, "metal2")     # knee cop
-                c.rect(x, y + h - 1, w + ext, 1, "metal0")
-
-LAYERS = {"back": draw_back, "head": draw_head, "torso": draw_torso, "hands": draw_hands, "feet": draw_feet}
-
-# --- Gaoler extras: hanging chains and a ring of keys ---------------------------------------
-def draw_gaoler_extras(c, g):
-    x, y, w, h = g["torso"]
-    d = g["dir"]
-    if d == "down":
-        for i in range(5):                                  # chain across the chest
-            c.px(x + 2 + i * 3, y + 2 + (i % 2), "metal2"); c.px(x + 3 + i * 3, y + 3 - (i % 2), "metal1")
-        kx, ky = x + w - 4, y + h
-        c.px(kx, ky, "fire4"); c.px(kx + 1, ky + 1, "fire4"); c.px(kx - 1, ky + 1, "fire4")   # key ring
-        c.px(kx, ky + 2, "wood3"); c.px(kx + 1, ky + 3, "wood3")
-    elif d == "right":
-        kx, ky = x + w - 2, y + h
-        c.px(kx, ky, "fire4"); c.px(kx + 1, ky + 1, "fire4"); c.px(kx, ky + 2, "wood3")
-        for i in range(4):
-            c.px(x - 1, y + 3 + i * 2, "metal2")            # chain down the back
-    else:
-        for i in range(4):
-            c.px(x + 3 + i * 3, y + 4 + (i % 2), "metal2")
-
-# --- Furnace hand: a heavy leather apron, soot, singed forearms -----------------------------
-def draw_furnace_extras(c, g):
-    x, y, w, h = g["torso"]
-    d = g["dir"]
-    if d != "up":
-        ax = x + (1 if d == "down" else 0)
-        aw = w - (2 if d == "down" else 1)
-        c.shaded(ax, y + 2, aw, h + 5, "leather")                          # the apron, down past the knees
-        c.rect(ax, y + 2, aw, 1, "wood0")                                  # neck strap
-        for i in range(2, h + 4, 3):
-            c.px(ax + (i % aw), y + 2 + i, "stone2")                       # soot smudges
-            c.px(ax + ((i * 3) % aw), y + 3 + i, "stone1")
-        c.px(ax + aw // 2, y + h + 1, "fire3")                             # a scorch mark glowing
-    else:
-        c.rect(x + 1, y + 2, w - 2, 1, "wood0")                            # apron straps cross the back
-        c.px(x + 2, y + 4, "wood0"); c.px(x + w - 3, y + 4, "wood0")
-    for name, far in arms(g):
-        ex, ey, ew, eh = limb_end(g, name, 5)
-        c.px(ex, ey, "stone2")                                             # soot up the forearms
-    hx, hy, hw, hh = g["head"]
-    c.rect(hx - 1, hy - 1, hw + 2, 2, "stone3")                            # a sooty cloth cap
-    if d == "down":
-        c.rect(hx + 1, hy + 4, hw - 2, 1, "stone2")                        # goggles
-        c.px(hx + 2, hy + 4, "fire4"); c.px(hx + hw - 3, hy + 4, "fire4")
-
-# --- Rift-touched: shards of Rift-glass growing out of him, glowing cracks ---------------------
-def draw_touched_extras(c, g):
-    x, y, w, h = g["torso"]
-    d = g["dir"]
-    for sx in ((x - 1, x + w) if d != "right" else (x - 2,)):
-        c.px(sx, y - 1, "rift2"); c.px(sx, y - 2, "rift3"); c.px(sx, y, "rift1")      # shoulder shards
-    if d != "up":
-        c.px(x + 2, y + 3, "rift3"); c.px(x + 3, y + 4, "rift2"); c.px(x + 3, y + 5, "rift2")  # a glowing crack
-        c.px(x + w - 3, y + 6, "rift3"); c.px(x + w - 4, y + 7, "rift2")
-    hx, hy, hw, hh = g["head"]
-    c.px(hx + 1, hy - 1, "rift3"); c.px(hx + hw - 2, hy - 2, "rift2"); c.px(hx + hw - 2, hy - 1, "rift3")  # crown of shards
-    for name, far in arms(g):
-        ex, ey, ew, eh = limb_end(g, name, 2)
-        c.px(ex, ey, "rift2")                                              # glowing fingertips
-
-# --- Bosses ---------------------------------------------------------------------------------
-def _hands(g):
-    """Where each hand is: [(x, y)], near hand last."""
-    out = []
-    for name, far in arms(g):
-        x, y, w, h = limb_end(g, name, 2)
-        out.append((x, y))
-    return out
-
-# The Gaolwarden: an iron mask with a red eye-slit, a red cloak, a great ring of keys, chains.
-def draw_warden_extras(c, g):
-    x, y, w, h = g["torso"]
-    d = g["dir"]
-    hx, hy, hw, hh = g["head"]
-    if d == "up":
-        c.shaded(x - 2, y - 1, w + 4, h + 9, "red")                        # the cloak, down past the knees
-        for i in range(2, h + 7, 3):
-            c.px(x + (i * 5) % (w + 2), y + i, "red0")                     # folds
-        c.shaded(hx - 1, hy - 1, hw + 2, hh + 1, "iron")                   # back of the mask
-        c.rect(hx - 1, hy + 3, hw + 2, 1, "wood0")                         # its strap
-        return
-    side = (x - 3, x + w) if d == "down" else (x - 3,)
-    for sx in side:
-        c.shaded(sx, y - 1, 3, h + 8, "red")                               # cloak edges
-    c.shaded(x - 1, y - 2, w + 2, 3, "red")                                # the cloak's collar over the shoulders
-    c.shaded(hx - 1, hy - 1, hw + 2, hh + 2, "iron")                       # the iron mask
-    for i in range(hw):
-        c.px(hx + i, hy + hh // 2 - 1, "void")                             # eye slit...
-    if d == "down":
-        c.px(hx + 1, hy + hh // 2 - 1, "red2"); c.px(hx + hw - 2, hy + hh // 2 - 1, "red2")   # ...and the eyes in it
-        for i in range(0, hw, 2):
-            c.px(hx + i, hy + hh - 1, "metal0")                            # breathing holes
-    else:
-        c.px(hx + hw - 1, hy + hh // 2 - 1, "red2")
-    c.px(hx - 1, hy + 1, "metal2"); c.px(hx + hw, hy + 1, "metal0")        # rivets
-    # Chains across the chest and the great key ring at the hip.
-    if d == "down":
-        for i in range(6):
-            c.px(x + 2 + i * 3, y + 3 + (i % 2), "metal2"); c.px(x + 3 + i * 3, y + 4 - (i % 2), "metal1")
-    kx, ky = (x + w - 3, y + h - 1) if d == "down" else (x + w - 1, y + h - 1)
-    for a in range(0, 360, 45):
-        c.px(kx + round(2.5 * math.cos(math.radians(a))), ky + round(2.5 * math.sin(math.radians(a))), "fire4")
-    for i, (dx, ln) in enumerate(((-2, 4), (0, 5), (2, 3))):
-        for k in range(ln):
-            c.px(kx + dx, ky + 3 + k, "wood3" if k < ln - 1 else "fire3")  # the keys hanging off it
-
-# The Sluice Mother: bloated, drowned-grey, hung with weed, a lantern in one hand, a harpoon in the other.
-def draw_sluice_extras(c, g):
-    x, y, w, h = g["torso"]
-    d = g["dir"]
-    hx, hy, hw, hh = g["head"]
-    if d != "up":
-        c.rect(x + 3, y + h - 6, w - 6, 4, "stone6")                       # the swollen belly
-        c.rect(x + 4, y + h - 6, w - 9, 1, "stone7")
-        for i in range(5):
-            c.px(x + 2 + (i * 7) % (w - 3), y + 4 + (i * 5) % (h - 4), "stone7")   # barnacles
-    # Weed hanging off the shoulders, the head and the arms, in long strands.
-    strands = [(x - 1, 9), (x + 3, 6), (x + w - 4, 7), (x + w, 10), (hx + 1, 5), (hx + hw - 2, 6)]
-    for i, (sx, ln) in enumerate(strands):
-        top = y - 1 if sx not in (hx + 1, hx + hw - 2) else hy + 1
-        for k in range(ln):
-            c.px(sx + (1 if (k // 3) % 2 else 0), top + k, "rift1" if k % 3 else "rift2")
-    c.rect(hx, hy + hh - 2, hw, 2, "rift0") if d == "down" else None    # weed beard
-    hands = _hands(g)
-    if d == "up":
-        return
-    # Lantern in the far hand: an iron cage with a warm flame.
-    lx, ly = hands[0]
-    c.rect(lx - 1, ly + 1, 4, 5, "metal0"); c.px(lx, ly + 2, "fire5"); c.px(lx + 1, ly + 3, "fire4"); c.px(lx + 1, ly + 2, "fire6")
-    c.px(lx, ly, "metal1"); c.px(lx + 1, ly, "metal1")
-    # The harpoon in the near hand: a long shaft and a barbed iron head.
-    px_, py_ = hands[-1]
-    if d == "right":
-        for k in range(-8, 14):
-            c.px(px_ + k, py_ + 1, "wood2")
-        c.px(px_ + 14, py_ + 1, "metal2"); c.px(px_ + 15, py_ + 1, "metal2"); c.px(px_ + 13, py_, "metal1"); c.px(px_ + 13, py_ + 2, "metal1")
-    else:
-        for k in range(-16, 6):
-            c.px(px_ + 1, py_ + k, "wood2")
-        c.px(px_ + 1, py_ - 17, "metal2"); c.px(px_ + 1, py_ - 18, "metal2"); c.px(px_, py_ - 16, "metal1"); c.px(px_ + 2, py_ - 16, "metal1")
-
-# The Forgemaster: plate armour glowing from the forge, a visored helm, a hammer as big as a man.
-def draw_forge_extras(c, g):
-    x, y, w, h = g["torso"]
-    d = g["dir"]
-    hx, hy, hw, hh = g["head"]
-    c.shaded(x, y, w, h - 2, "molten")                                     # breastplate (or backplate)
-    for i in range(2, w - 1, 5):
-        c.rect(x + i, y + 1, 1, h - 4, "fire1")                            # dark seams between the plates
-    c.rect(x, y + h // 2, w, 1, "fire0")
-    if d != "up":
-        c.px(x + w // 2, y + 3, "fire6"); c.px(x + w // 2 - 1, y + 4, "fire6")   # white-hot heart
-    for sx in ((x - 3, x + w - 2) if d != "right" else (x - 2,)):
-        c.shaded(sx, y - 2, 5, 5, "molten")                                # pauldrons
-    c.shaded(hx - 1, hy - 1, hw + 2, hh + 1, "iron")                       # helm
-    if d == "down":
-        c.rect(hx, hy + 3, hw, 2, "fire5")                                 # the glowing visor
-        c.rect(hx + 1, hy + 4, hw - 2, 1, "fire6")
-    elif d == "right":
-        c.rect(hx + hw - 3, hy + 3, 4, 2, "fire5")
-    c.px(hx + hw // 2, hy - 2, "fire3")                                    # a crest of heat
-    for name, far in legs(g):
-        lx, ly, lw, lh = g[name]
-        c.rect(lx, ly + 2, lw, 3, "fire2" if not far else "fire1")         # glowing greaves
-    if d == "up":
-        return
-    hxn, hyn = _hands(g)[-1]
-    if d == "right":
-        for k in range(-6, 10):
-            c.px(hxn + k, hyn + 1, "wood1")                                # the hammer's haft...
-        c.shaded(hxn + 9, hyn - 4, 6, 10, "iron")                          # ...and its head
-        c.rect(hxn + 9, hyn - 4, 1, 10, "fire4")
-    else:
-        for k in range(-12, 4):
-            c.px(hxn + 1, hyn + k, "wood1")
-        c.shaded(hxn - 3, hyn - 18, 9, 6, "iron")
-        c.rect(hxn - 3, hyn - 13, 9, 1, "fire4")
-
-# The Pit Master: the showman. Top hat, long red coat with gold, white gloves, moustache, a cane.
-def draw_showman_extras(c, g):
-    x, y, w, h = g["torso"]
-    d = g["dir"]
-    hx, hy, hw, hh = g["head"]
-    if d == "up":
-        c.shaded(x - 1, y, w + 2, h + 10, "coat")                          # coat tails
-        c.rect(x + w // 2, y + h, 1, 10, "red0")                           # the split
-    else:
-        for sx in ((x - 2, x + w - 1) if d == "down" else (x - 2,)):
-            c.shaded(sx, y, 3, h + 10, "coat")                             # tails flaring past the knees
-        c.rect(x + w // 2 - 3, y, 6, h - 2, "stone7")                      # white shirt front
-        c.rect(x + w // 2 - 1, y + 1, 2, 2, "red0")                        # a cravat
-        for i in range(3):
-            c.px(x + 3, y + 4 + i * 4, "fire5"); c.px(x + w - 4, y + 4 + i * 4, "fire5")   # gold buttons
-        for i in range(w - 6):
-            c.px(x + 3 + i, y + h - 3 + (1 if 2 < i < w - 9 else 0), "fire4")             # watch chain
-        c.rect(x - 1, y - 1, w + 2, 2, "fire4")                            # gold epaulettes
-    # The top hat.
-    c.shaded(hx - 2, hy - 1, hw + 4, 2, "black")                           # brim
-    c.shaded(hx, hy - 8, hw, 7, "black")                                   # crown
-    c.rect(hx, hy - 3, hw, 1, "red1")                                      # band
-    if d == "down":
-        c.rect(hx + 1, hy + 5, hw - 2, 1, "hair_dark" if False else "stone1")   # moustache
-        c.px(hx, hy + 6, "stone1"); c.px(hx + hw - 1, hy + 6, "stone1")
-    for hxp, hyp in _hands(g):
-        c.rect(hxp, hyp, 2, 2, "stone7")                                   # white gloves
-    if d != "up":
-        cx_, cy_ = _hands(g)[-1]
-        for k in range(1, 14):
-            c.px(cx_ + (k if d == "right" else 0), cy_ + (0 if d == "right" else k), "wood1")   # the cane
-        c.px(cx_, cy_ - 1, "fire5"); c.px(cx_ + 1, cy_ - 1, "fire4")       # its gold knob
-
-# --- Sheets ---------------------------------------------------------------------------
 def frame_slots():
     for di, d in enumerate(DIRS):
         for ai, a in enumerate(ANIMS):
             for f in range(NFRAMES[a]):
                 yield di * len(ANIMS) + ai, f, d, a
 
-def sheet(R, painter):
-    FW, FH = R["FW"], R["FH"]
-    img = Image.new("RGBA", (COLS * FW, ROWS * FH), (0, 0, 0, 0))
-    for row, f, d, a in frame_slots():
-        c = Canvas(FW, FH)
-        painter(c, geometry(R, d, pose(d, a, f)))
-        img.alpha_composite(c.img, (f * FW, row * FH))
-    return img
 
-def outline(img, FW, FH):
-    """1px dark outline around the silhouette, frame by frame (never across frame edges)."""
-    px = img.load(); w, h = img.size
-    out = img.copy(); op = out.load()
-    for y in range(h):
-        for x in range(w):
-            if px[x, y][3] == 0:
-                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                    xx, yy = x + dx, y + dy
-                    if xx // FW != x // FW or yy // FH != y // FH:
-                        continue
-                    if 0 <= xx < w and 0 <= yy < h and px[xx, yy][3] > 0:
-                        op[x, y] = C("void"); break
+def outline(img):
+    """A selective outline: each edge pixel takes a very dark shade of the colour it borders,
+    so silhouettes read without a hard black line everywhere."""
+    a = img[..., 3] > 0
+    out = img.copy()
+    acc = np.zeros(img.shape[:2] + (3,), np.float32)
+    n = np.zeros(img.shape[:2], np.float32)
+    pa = np.pad(a, 1)
+    pc = np.pad(img[..., :3], ((1, 1), (1, 1), (0, 0))).astype(np.float32)
+    H, W = a.shape
+    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+        na = pa[1 - dy:1 - dy + H, 1 - dx:1 - dx + W]     # the neighbour, no wrapping round the edges
+        nc = pc[1 - dy:1 - dy + H, 1 - dx:1 - dx + W]
+        acc += nc * na[..., None]
+        n += na
+    edge = (~a) & (n > 0)
+    avg = acc / np.maximum(n, 1)[..., None]
+    out[edge, :3] = (avg[edge] * 0.26 + OUTLINE * 0.74).astype(np.uint8)
+    out[edge, 3] = 255
     return out
 
-def compose(R, body, gear, extras=None):
-    """Stack layers the way the game does (for previews and the Gaoler sheet)."""
+
+def sheet(R, render_one, outlined=False):
     FW, FH = R["FW"], R["FH"]
-    full = Image.new("RGBA", (COLS * FW, ROWS * FH), (0, 0, 0, 0))
+    img = np.zeros((ROWS * FH, COLS * FW, 4), np.uint8)
     for row, f, d, a in frame_slots():
-        g = geometry(R, d, pose(d, a, f))
-        c = Canvas(FW, FH)
-        for slot in ORDER[d]:
-            if slot == "body":
-                draw_body(c, g, BODIES[body])
-            elif slot in gear and gear[slot] is not None:
-                LAYERS[slot](c, g, gear[slot])
+        fr = render_one(d, a, f)
+        if outlined:
+            fr = outline(fr)
+        img[row * FH:(row + 1) * FH, f * FW:(f + 1) * FW] = fr
+    return Image.fromarray(img, "RGBA")
+
+
+# --- Human paper-doll layers --------------------------------------------------------------------
+def human_layer(look, slot, tier, R=HUMAN):
+    def one(d, a, f):
+        J = people.skeleton(R, d, a, f)
+        F = Frame(R["FW"], R["FH"])
+        humans.draw_body(F, J, LOOKS[look], 0)
+        if slot:
+            GEAR[slot](F, J, tier)
+        P = F.resolve()
+        img = P.image(keep_layer=1 if slot else 0)
+        if slot:
+            humans.gear_details(img, P, J, slot, tier)
+        else:
+            humans.body_details(img, P, J, LOOKS[look])
+        return img
+    return one
+
+
+# --- Whole characters ------------------------------------------------------------------------------
+def whole(R, look, gear, extras=None, extra_details=None, look_over=None):
+    """A finished character: body, gear and extras rendered together."""
+    lk = dict(LOOKS[look], **(look_over or {}))
+    def one(d, a, f):
+        J = people.skeleton(R, d, a, f)
+        F = Frame(R["FW"], R["FH"])
+        humans.draw_body(F, J, lk, 0)
+        for slot, tier in gear.items():
+            GEAR[slot](F, J, tier)
         if extras:
-            extras(c, g)
-        full.alpha_composite(c.img, (f * FW, row * FH))
-    return outline(full, FW, FH)
+            extras(F, J)
+        P = F.resolve()
+        img = P.image()
+        humans.body_details(img, P, J, lk)
+        for slot, tier in gear.items():
+            humans.gear_details(img, P, J, slot, tier)
+        if extra_details:
+            extra_details(img, P, J)
+        return img
+    return one
 
-# --- Hound: lean, mangy, a side view used for every direction -------------------------------
-def hound_sheet():
-    FW, FH = 32, 24
-    img = Image.new("RGBA", (COLS * FW, ROWS * FH), (0, 0, 0, 0))
-    for row, f, d, a in frame_slots():
-        c = Canvas(FW, FH)
-        n = NFRAMES[a]
-        ph = f / n * math.tau
-        gallop = a == "walk"
-        low = 3 if a == "crouch" else 0
-        attacking = a in ("strike", "kick", "slash", "thrust", "smash")
-        lunge = ([0, 4, 2] if n == 3 else [0, 4, 4, 2])[f] if attacking else 0
-        by = 9 + low + (int(round(math.sin(ph * 2) * 0.8)) if gallop else 0) + ([0, 0, 1, 1][f] if a == "idle" else 0)
-        bx = 7 + lunge
-        # Body: deep chest, tucked belly, a ridge of spine, ribs showing.
-        c.shaded(bx, by, 15, 5, "fur")
-        c.rect(bx + 9, by + 5, 6, 1, "wood1")                              # chest
-        c.rect(bx, by - 1, 12, 1, "wood0")                                   # raised hackles
+
+def _dp(img, P, layer=None):
+    on = P.mask(layer=layer)
+    def p(x, y, c):
+        x, y = int(round(x)), int(round(y))
+        if 0 <= y < img.shape[0] and 0 <= x < img.shape[1] and on[y, x]:
+            put(img, x, y, c)
+    return p
+
+
+def _arm(J, which):
+    """'near' = the weapon arm (the one in front, or on the screen's left facing you)."""
+    arms = limbs(J, "arm")
+    if J["dir"] == "right":
+        return [a for a in arms if a["slot"] == ("near" if which == "near" else "far")][0]
+    wa = "l" if J["dir"] == "down" else "r"
+    return [a for a in arms if (a["slot"] == wa) == (which == "near")][0]
+
+
+def _held_dir(J, A):
+    """Which way something held in hand A points: along the forearm."""
+    e, h = A["elbow"], A["hand"]
+    v = (h[0] - e[0], h[1] - e[1])
+    L = math.hypot(*v) or 1.0
+    return (v[0] / L, v[1] / L)
+
+
+# The Gaoler: a slab of a man with chains wrapped round him and a great ring of keys.
+def gaoler_extras(F, J):
+    d = J["dir"]
+    hx, hy = J["hip"]
+    R = J["R"]
+    if d != "up":
+        # A heavy leather apron over the mail.
+        w = R["waist_hw"] - 1.0 if d == "down" else R["side_waist"] - 0.5
+        F.polygon([(hx - w, hy - 6), (hx + w, hy - 6), (hx + w + 1.2, hy + 8), (hx - w - 1.2, hy + 8)], "dark_leather", 0.3, "apron", 1, round_px=1.4, curve=0.4)
+        kx = hx + (R["waist_hw"] + 0.5 if d == "down" else R["side_waist"] - 1.0)
+        F.ellipse((kx, hy + 1.5), 2.4, 2.4, "bronze", 0.6, "keyring", 1)
+
+
+def gaoler_details(img, P, J):
+    p = _dp(img, P)
+    d = J["dir"]
+    cx, cy = J["chest"]
+    R = J["R"]
+    if d != "up":
+        # A chain slung across the chest, link by link.
+        for i in range(9):
+            t = i / 8.0
+            x = cx - 7 + t * 14 if d == "down" else cx - 4 + t * 7
+            y = cy + 1 + t * 8
+            p(x, y, col("iron", 5 if i % 2 else 3)); p(x + 0.6, y + 0.6, col("iron", 2))
+        hx, hy = J["hip"]
+        kx = hx + (R["waist_hw"] + 0.5 if d == "down" else R["side_waist"] - 1.0)
+        p(kx, hy + 1.5, (0, 0, 0))
+        for k, (dx, ln) in enumerate(((-1.5, 4), (0, 5), (1.5, 3))):     # keys hanging off the ring
+            for j in range(ln):
+                put(img, kx + dx, hy + 4 + j, col("bronze", 4 if j < ln - 1 else 5))
+
+
+# Furnace hands: a sooty stoker in a leather apron, goggles and a cloth cap.
+def furnace_extras(F, J):
+    d = J["dir"]
+    R = J["R"]
+    chx, shy = J["chest"]
+    hx, hy = J["hip"]
+    if d != "up":
+        w = R["chest_hw"] - 1.6 if d == "down" else R["side_chest"] - 0.2
+        F.polygon([(chx - w, shy + 1.5), (chx + w, shy + 1.5), (hx + w + 0.8, hy + 9.5), (hx - w - 0.8, hy + 9.5)], "leather", 0.3, "apron", 1, round_px=1.6, curve=0.5)
+    hx2, hy2 = J["head"]
+    rx, ry = R["head_r"]
+    F.ellipse((hx2, hy2 - 1.8), rx + 0.6, ry - 1.4, "soot", 0.9, "cap", 1, max_y=hy2 - 1.0)
+
+
+def furnace_details(img, P, J):
+    p = _dp(img, P)
+    d = J["dir"]
+    hx, hy = J["head"]
+    rx = J["R"]["head_r"][0]
+    if d == "down":
+        for sx in (-1, 1):                                          # goggles glinting with the furnace
+            p(hx + sx * 2.0, hy - 0.2, col("molten", 4)); p(hx + sx * 2.0 + sx, hy - 0.2, col("dark_iron", 2))
+        p(hx, hy - 0.2, col("dark_iron", 1))
+    elif d == "right":
+        p(hx + rx - 2.0, hy - 0.2, col("molten", 4)); p(hx + rx - 1.0, hy - 0.2, col("dark_iron", 2))
+    if d != "up":
+        hx2, hy2 = J["hip"]
+        p(hx2 + 1, hy2 + 4, col("molten", 3))                       # a scorch mark still glowing
+        p(hx2 - 2, hy2 + 1, col("soot", 1)); p(hx2 + 2, hy2 - 3, col("soot", 1))
+
+
+# The Rift-touched: shards of Rift-glass growing out of him, glowing cracks in the skin.
+def touched_extras(F, J):
+    d = J["dir"]
+    R = J["R"]
+    hx, hy = J["head"]
+    rx, ry = R["head_r"]
+    shs = [J["sh_l"], J["sh_r"]] if d != "right" else [J["sh_near"], J["sh_far"]]
+    for i, sh in enumerate(shs):
+        z = 1.8 if (d != "right" or i == 0) else -1.5
+        F.polygon([(sh[0] - 1.2, sh[1] + 0.5), (sh[0] - 0.4 + (i * 2 - 1) * 1.5, sh[1] - 5.0), (sh[0] + 1.2, sh[1] + 0.2)], "rift", z, "shard%d" % i, 1, round_px=0.6)
+    for k, ox in enumerate((-2.6, 0.4, 2.8)):
+        if d == "right" and ox > 1:
+            continue
+        F.polygon([(hx + ox - 0.9, hy - ry + 1.0), (hx + ox + 0.4, hy - ry - 3.2 - (k == 1) * 1.2), (hx + ox + 1.0, hy - ry + 1.2)], "rift", 0.95, "crown%d" % k, 1, round_px=0.5)
+
+
+def touched_details(img, P, J):
+    p = _dp(img, P, layer=0)
+    d = J["dir"]
+    cx, cy = J["chest"]
+    if d != "up":
+        for (ox, oy) in ((-2, 2), (-1.5, 3), (-1, 4), (-1.5, 5), (2, 6), (2.5, 7)):
+            p(cx + ox, cy + oy, col("rift", 4))                       # glowing cracks
+    for A in limbs(J, "arm"):
+        p(A["hand"][0], A["hand"][1] + 1, col("rift", 5))          # crackling fingertips
+
+
+# --- The scent-hound: its own four-legged rig --------------------------------------------------------
+HOUND = dict(FW=40, FH=28, ground=26.0)
+
+
+def hound_frame(d, a, f):
+    R = HOUND
+    F = Frame(R["FW"], R["FH"])
+    n = NFRAMES[a]
+    ph = f / n * math.tau
+    run = a == "walk"
+    low = 2.5 if a == "crouch" else 0.0
+    attacking = a in ("strike", "kick", "slash", "thrust", "smash")
+    lunge = ([0, 4, 2] if n == 3 else [0, 4.5, 4.5, 2])[f] if attacking else 0.0
+    breathe = [0, 0.3, 0.6, 0.3][f] if a == "idle" else 0.0
+    bob = (math.sin(ph * 2) * 0.9 if run else 0.0) + low + breathe
+    G = R["ground"]
+    fur, dark = "fur", "dark_leather"
+    if d == "right":
+        bx = 17 + lunge
+        by = 13 + bob
+        # Hind legs (far, then near), body, front legs, neck and head, tail.
+        legs = [(bx - 6.5, -0.5, 0.0), (bx - 5.5, 0.5, 0.5), (bx + 5.5, -0.5, 0.25), (bx + 6.5, 0.5, 0.75)]
+        for i, (lx, zs, off) in enumerate(legs):
+            sw = math.sin(ph + off * math.tau) * 3.2 if run else (2.5 if attacking and i >= 2 and f >= 1 else 0.0)
+            hind = i < 2
+            hip = (lx, by + 1.5)
+            foot = (lx + sw, G - (max(0, math.cos(ph + off * math.tau)) * 2.2 if run else 0) - low * 0.2)
+            knee = ((hip[0] + foot[0]) / 2 + (-1.6 if hind else 1.0), (hip[1] + foot[1]) / 2)
+            m = fur if zs > 0 else dark
+            F.capsule(hip, knee, 2.4 if hind else 1.9, 1.5, m, zs, "leg%d" % i)
+            F.capsule(knee, foot, 1.4, 1.2, m, zs + 0.05, "shin%d" % i)
+            F.ellipse((foot[0] + 0.8, foot[1] + 0.3), 1.6, 1.0, m, zs + 0.1, "paw%d" % i)
+        F.ellipse((bx - 4.5, by + 0.5), 5.6, 4.4, fur, 0.0, "rump")
+        F.ellipse((bx + 3.5, by + 0.5), 6.0, 5.0, fur, 0.05, "chest")
+        F.polygon([(bx - 6, by - 2.5), (bx + 6, by - 3.6), (bx + 7.5, by + 3.5), (bx - 6, by + 3.4)], fur, 0.02, "barrel", round_px=2.4, curve=0.4)
+        hx, hy = bx + 10.5, by - 3.5 - (1.0 if attacking and f >= 1 else 0)
+        F.capsule((bx + 6, by - 1.5), (hx - 1, hy + 0.5), 3.0, 2.6, fur, 0.1, "neck")
+        F.ellipse((hx, hy), 3.6, 3.2, fur, 0.2, "head")
+        jaw = 1.4 if attacking and f >= 1 else 0.0
+        F.capsule((hx + 1.5, hy - 0.2), (hx + 5.0, hy + 0.4), 1.6, 1.3, fur, 0.25, "snout")
+        F.capsule((hx + 1.2, hy + 1.6), (hx + 4.4, hy + 1.8 + jaw), 1.1, 0.9, dark, 0.22, "jaw")
+        F.polygon([(hx - 2.0, hy - 1.5), (hx - 0.4, hy - 6.0), (hx + 0.6, hy - 1.8)], dark, 0.3, "ear")
+        wag = math.sin(ph) * 1.5 if run else math.sin(f / 4 * math.tau) * 0.8
+        F.capsule((bx - 9.5, by - 1.5), (bx - 14.5, by - 4.5 + wag), 1.3, 0.7, fur, -0.1, "tail")
+        P = F.resolve()
+        img = P.image()
+        put(img, hx + 1.2, hy - 0.6, col("red", 5)); put(img, hx + 1.8, hy - 0.6, col("molten", 4))   # the eye
+        put(img, hx + 5.4, hy + 0.0, (20, 16, 18))                                                    # the nose
+        if jaw:
+            put(img, hx + 3.6, hy + 2.3 + jaw * 0.5, col("white_cloth", 5)); put(img, hx + 2.6, hy + 2.0 + jaw * 0.5, col("red", 2))
         for i in range(3):
-            c.px(bx + 7 + i * 2, by + 2, "wood1")                            # ribs
-        c.px(bx + 3, by + 1, "stone3"); c.px(bx + 4, by + 2, "stone3")       # mange patch
-        # Head and snout, a glowing eye, jaws open when it strikes.
-        hx, hy = bx + 14, by - 3
-        c.shaded(hx, hy, 6, 5, "fur")
-        c.rect(hx + 5, hy + 2, 4, 2, "wood2"); c.px(hx + 8, hy + 2, "void")
-        c.px(hx + 3, hy + 1, "red2"); c.px(hx + 4, hy + 1, "fire4")
-        c.rect(hx + 1, hy - 2, 2, 2, "wood1")                                # ear
+            put(img, bx - 1 + i * 2, by + 2.0, col("fur", 1))                                         # ribs
+        put(img, bx - 5, by - 1.5, col("soot", 3)); put(img, bx - 4, by - 1.0, col("soot", 2))        # mange
+        return img
+    # Facing you or away: the chest and head (or rump and tail) in front, legs splayed.
+    toward = d == "down"
+    cx = 20.0
+    by = 12.5 + bob
+    for i, sx in enumerate((-1, 1)):
+        lift = max(0, math.sin(ph + i * math.pi)) * 2.2 if run else 0.0
+        for back in (True, False):
+            k = 0.65 if back else 1.0
+            x = cx + sx * (3.4 if back else 4.2)
+            top = (x, by + (1.5 if back else 3.0))
+            foot = (x + sx * 0.6, G - lift * k - (2.5 if back else 0))
+            m = dark if back == toward else fur
+            F.capsule(top, foot, 2.0 * k, 1.3 * k, m, (-0.5 if back == toward else 0.4), "leg%d%d" % (i, back))
+            F.ellipse((foot[0], foot[1] + 0.4), 1.6 * k, 1.0 * k, m, (-0.45 if back == toward else 0.45), "paw%d%d" % (i, back))
+    F.ellipse((cx, by + 1.0), 6.2, 5.6, fur, 0.0, "body")
+    if toward:
+        hy = by - 3.5 - (1.0 if attacking and f >= 1 else 0) + lunge * 0.5
+        F.ellipse((cx, hy), 4.2, 3.8, fur, 0.6, "head")
+        F.ellipse((cx, hy + 2.4), 2.2, 1.9, fur, 0.8, "snout")
+        for sx in (-1, 1):
+            F.polygon([(cx + sx * 2.0, hy - 2.4), (cx + sx * 4.4, hy - 6.4), (cx + sx * 4.4, hy - 1.6)], "dark_leather", 0.55, "ear%d" % sx)
+        P = F.resolve()
+        img = P.image()
+        for sx in (-1, 1):
+            put(img, cx + sx * 1.8, hy - 0.4, col("molten", 4))
+        put(img, cx, hy + 2.2, (20, 16, 18))
         if attacking and f >= 1:
-            c.rect(hx + 5, hy + 4, 4, 1, "red0"); c.px(hx + 6, hy + 4, "rag2"); c.px(hx + 8, hy + 4, "rag2")
-        # Tail.
-        tw = int(round(math.sin(ph) * 1)) if gallop else 0
-        c.rect(bx - 4, by - 2 + tw, 4, 1, "wood1"); c.px(bx - 5, by - 3 + tw, "wood1")
-        # Legs: a gallop cycle (front and back pairs out of phase).
-        for lx, off in ((bx + 2, 0.0), (bx + 4, 0.5), (bx + 11, 0.25), (bx + 13, 0.75)):
-            sw = int(round(math.sin(ph + off * math.tau) * 2)) if gallop else 0
-            lh = 6 - low
-            c.rect(lx + sw, by + 5, 2, lh, "wood1")
-            c.px(lx + sw, by + 4 + lh, "wood0"); c.px(lx + sw + 1, by + 4 + lh, "wood0")
-        img.alpha_composite(c.img, (f * FW, row * FH))
-    return outline(img, FW, FH)
+            put(img, cx - 1, hy + 3.6, col("red", 2)); put(img, cx, hy + 3.6, col("white_cloth", 5)); put(img, cx + 1, hy + 3.6, col("red", 2))
+        return img
+    F.ellipse((cx, by - 1.5), 4.0, 3.2, fur, -0.4, "head")
+    for sx in (-1, 1):
+        F.polygon([(cx + sx * 1.8, by - 3.8), (cx + sx * 4.0, by - 7.6), (cx + sx * 4.0, by - 3.0)], "dark_leather", -0.35, "ear%d" % sx)
+    wag = math.sin(ph) * 2.0 if run else 0.0
+    F.capsule((cx, by + 3.0), (cx + wag, by - 3.5), 1.4, 0.8, fur, 0.7, "tail")
+    P = F.resolve()
+    return P.image()
 
-# --- Build everything -------------------------------------------------------------------------
+
+# --- Bosses ---------------------------------------------------------------------------------------
+def warden_extras(F, J):
+    """The Gaolwarden: an iron mask, a long red cloak with a high collar, chains, keys."""
+    d = J["dir"]
+    R = J["R"]
+    hx, hy = J["head"]
+    rx, ry = R["head_r"]
+    from humans import _cloak_points
+    F.polygon(_cloak_points(J, 15.0, 1.6, False), "red", 1.6 if d == "up" else -1.6, "cloak", 1, round_px=2.6, curve=0.8)
+    if d != "up":
+        for sh in ([J["sh_l"], J["sh_r"]] if d != "right" else [J["sh_near"]]):
+            F.ellipse((sh[0], sh[1] - 0.8), 4.2, 2.6, "red", 1.7, "collar", 1)
+    F.ellipse((hx, hy), rx + 0.6, ry + 0.5, "iron", 0.9, "mask", 1)
+    hipx, hipy = J["hip"]
+    if d != "up":
+        kx = hipx + (R["waist_hw"] + 1.0 if d == "down" else R["side_waist"])
+        F.ellipse((kx, hipy + 2.0), 3.4, 3.4, "bronze", 0.6, "keyring", 1)
+
+
+def warden_details(img, P, J):
+    p = _dp(img, P)
+    d = J["dir"]
+    hx, hy = J["head"]
+    rx = J["R"]["head_r"][0]
+    if d == "down":
+        for x in np.arange(hx - rx + 0.5, hx + rx, 1.0):
+            p(x, hy - 0.4, (14, 10, 16))                          # the eye slit...
+        p(hx - 2.4, hy - 0.4, col("red", 5)); p(hx + 2.4, hy - 0.4, col("red", 5))   # ...and the eyes in it
+        for x in np.arange(hx - 2, hx + 3, 2.0):
+            p(x, hy + 3.2, col("iron", 1))                        # breathing holes
+        for x in (hx - rx + 0.5, hx + rx - 0.5):
+            p(x, hy - 2.5, col("iron", 6))                        # rivets
+    elif d == "right":
+        for x in np.arange(hx - 1, hx + rx + 0.6, 1.0):
+            p(x, hy - 0.4, (14, 10, 16))
+        p(hx + rx - 0.8, hy - 0.4, col("red", 5))
+    else:
+        for x in np.arange(hx - rx, hx + rx + 1, 1.0):
+            p(x, hy + 0.5, col("dark_leather", 2))                # the mask's strap
+    gaoler_details(img, P, J)
+    if d != "up":
+        R = J["R"]
+        hipx, hipy = J["hip"]
+        kx = hipx + (R["waist_hw"] + 1.0 if d == "down" else R["side_waist"])
+        put(img, kx, hipy + 2.0, (0, 0, 0), 0)
+        for k, (dx, ln) in enumerate(((-2, 6), (0, 7), (2, 5))):
+            for j in range(ln):
+                put(img, kx + dx, hipy + 5.5 + j, col("bronze", 4 if j < ln - 2 else 6))
+
+
+def sluice_extras(F, J):
+    """The Sluice Mother: bloated and drowned-grey, hung with weed, a lantern and a harpoon."""
+    d = J["dir"]
+    R = J["R"]
+    hipx, hipy = J["hip"]
+    chx, shy = J["chest"]
+    if d != "up":
+        F.ellipse((hipx + (1.0 if d == "right" else 0.0), hipy - 4.5), R["waist_hw"] * (0.85 if d != "right" else 0.75), 7.5, "drowned", 0.35, "belly", 0)
+    # Long strands of weed hanging off her shoulders and head.
+    hx, hy = J["head"]
+    for i, ox in enumerate((-9, -5, 4, 8) if d != "right" else (-6, -2, 3)):
+        top = (chx + ox, shy - 1 if abs(ox) > 6 else hy - 2)
+        L = 14 + (i % 3) * 4
+        F.capsule(top, (top[0] + (1.5 if i % 2 else -1.5), top[1] + L), 1.3, 0.7, "weed", 1.8 if d == "up" else 1.2, "weed%d" % i, 1)
+    if d == "up":
+        return
+    near, far = _arm(J, "near"), _arm(J, "far")
+    # The lantern hangs from the far hand: an iron cage round a warm flame.
+    lx, ly = far["hand"]
+    F.capsule((lx, ly), (lx, ly + 3.5), 0.6, 0.6, "dark_iron", far["z"] + 0.2, "lantern_ring", 1)
+    F.polygon([(lx - 2.4, ly + 3.5), (lx + 2.4, ly + 3.5), (lx + 2.0, ly + 9.5), (lx - 2.0, ly + 9.5)], "molten", far["z"] + 0.25, "lantern", 1, round_px=1.0)
+    # The harpoon in the near hand, along the forearm.
+    hx2, hy2 = near["hand"]
+    ux, uy = _held_dir(J, near)
+    tail = (hx2 - ux * 10, hy2 - uy * 10)
+    tip = (hx2 + ux * 14, hy2 + uy * 14)
+    F.capsule(tail, tip, 0.9, 0.9, "leather", near["z"] + 0.3, "shaft", 1)
+    F.polygon([(tip[0] - uy * 2.2, tip[1] + ux * 2.2), (tip[0] + ux * 5.0, tip[1] + uy * 5.0), (tip[0] + uy * 2.2, tip[1] - ux * 2.2)], "iron", near["z"] + 0.35, "barb", 1, round_px=0.5)
+
+
+def sluice_details(img, P, J):
+    p = _dp(img, P)
+    d = J["dir"]
+    hx, hy = J["head"]
+    if d == "down":
+        p(hx - 2.4, hy, col("molten", 5)); p(hx + 2.4, hy, col("molten", 5))      # eyes like lamps under water
+        for x in np.arange(hx - 3, hx + 4, 1.0):
+            p(x, hy + 3.6, col("weed", 1))                                         # a weed beard
+    elif d == "right":
+        p(hx + J["R"]["head_r"][0] - 2.2, hy, col("molten", 5))
+    cx, cy = J["chest"]
+    for (ox, oy) in ((-6, 4), (5, 8), (-3, 12), (7, 2), (0, 15)):
+        p(cx + ox, cy + oy, col("white_cloth", 3))                                  # barnacles
+        p(cx + ox + 1, cy + oy, col("white_cloth", 1))
+    if d != "up":
+        far = _arm(J, "far")
+        lx, ly = far["hand"]
+        p(lx, ly + 6, col("molten", 6)); p(lx, ly + 7, col("molten", 5))
+
+
+def forge_extras(F, J):
+    """The Forgemaster: plate glowing from the forge, a visored helm, a hammer as big as a man."""
+    d = J["dir"]
+    R = J["R"]
+    from humans import torso_points
+    F.polygon(torso_points(J, widen=1.2, hem=-1.0), "dark_iron", 0.2, "plate", 1, round_px=3.0, curve=0.9)
+    for s in (["sh_l", "sh_r"] if d != "right" else ["sh_near"]):
+        F.ellipse((J[s][0], J[s][1] - 0.6), 4.6, 3.2, "dark_iron", 1.5, "pauldron_" + s, 1)
+    hx, hy = J["head"]
+    rx, ry = R["head_r"]
+    F.ellipse((hx, hy - 0.2), rx + 1.2, ry + 0.8, "dark_iron", 0.9, "helm", 1)
+    for L in limbs(J, "leg"):
+        F.capsule(L["knee"], L["foot"], R["leg_r"][0] * 0.9 + 0.8, R["leg_r"][1] + 0.8, "dark_iron", L["z"] + 0.3, "greave_" + L["slot"], 1)
+        F.ellipse(L["knee"], R["leg_r"][0] + 0.8, R["leg_r"][0], "dark_iron", L["z"] + 0.35, "knee_" + L["slot"], 1)
+    if d == "up":
+        return
+    near = _arm(J, "near")
+    hx2, hy2 = near["hand"]
+    ux, uy = _held_dir(J, near)
+    tail = (hx2 - ux * 5, hy2 - uy * 5)
+    head = (hx2 + ux * 13, hy2 + uy * 13)
+    F.capsule(tail, head, 1.2, 1.2, "leather", near["z"] + 0.3, "haft", 1)
+    px_, py_ = -uy, ux
+    F.polygon([(head[0] - px_ * 5 - ux * 2.5, head[1] - py_ * 5 - uy * 2.5), (head[0] + px_ * 5 - ux * 2.5, head[1] + py_ * 5 - uy * 2.5),
+               (head[0] + px_ * 5 + ux * 3.5, head[1] + py_ * 5 + uy * 3.5), (head[0] - px_ * 5 + ux * 3.5, head[1] - py_ * 5 + uy * 3.5)],
+              "dark_iron", near["z"] + 0.4, "hammerhead", 1, round_px=1.2)
+
+
+def forge_details(img, P, J):
+    p = _dp(img, P)
+    d = J["dir"]
+    hx, hy = J["head"]
+    rx = J["R"]["head_r"][0]
+    if d == "down":
+        for x in np.arange(hx - rx + 1, hx + rx, 1.0):
+            p(x, hy + 0.5, col("molten", 5)); p(x, hy + 1.5, col("molten", 3))   # the glowing visor
+    elif d == "right":
+        for x in np.arange(hx, hx + rx + 1.2, 1.0):
+            p(x, hy + 0.5, col("molten", 5))
+    cx, cy = J["chest"]
+    # The forge's heat shows through every seam of the plate: glowing lines, a white-hot heart.
+    sx_list = (-5, 0, 5) if d != "right" else (-2, 2)
+    for sx in sx_list:
+        for yy in range(int(cy + 1), int(cy + 15)):
+            p(cx + sx, yy, col("molten", 3 if yy % 3 else 4))
+    for xx in range(int(cx - 9), int(cx + 10)):
+        p(xx, cy + 8, col("molten", 2))
+    if d != "up":
+        p(cx, cy + 4, col("molten", 6)); p(cx - 1, cy + 5, col("molten", 6)); p(cx, cy + 5, col("molten", 5)); p(cx + 1, cy + 4, col("molten", 5))
+    for L in limbs(J, "leg"):
+        k, f = L["knee"], L["foot"]
+        for t in (0.3, 0.6):
+            q = lerp(k, f, t)
+            p(q[0], q[1], col("molten", 4)); p(q[0] + 1, q[1], col("molten", 3))   # glowing greave rivets
+    for s in (["sh_l", "sh_r"] if d != "right" else ["sh_near"]):
+        x0, y0 = J[s]
+        for xx in range(int(x0 - 3), int(x0 + 4)):
+            p(xx, y0 + 1.8, col("molten", 3))                                     # hot pauldron rims
+
+
+def showman_extras(F, J):
+    """The Pit Master: top hat, long red coat with gold, white gloves, a cane."""
+    d = J["dir"]
+    R = J["R"]
+    from humans import torso_points
+    chx, shy = J["chest"]
+    hipx, hipy = J["hip"]
+    # The coat, tails flaring past the knees.
+    F.polygon(torso_points(J, widen=0.8, hem=12.0), "coat", 1.6 if d == "up" else 0.2, "coat", 1, round_px=2.4, curve=0.7)
+    if d == "down":
+        F.polygon([(chx - 3.2, shy - 0.5), (chx + 3.2, shy - 0.5), (chx + 2.4, hipy - 2.5), (chx - 2.4, hipy - 2.5)], "white_cloth", 0.3, "shirt", 1, round_px=1.0)
+        F.polygon([(chx - 1.4, shy), (chx + 1.4, shy), (chx, shy + 3.5)], "red", 0.35, "cravat", 1, round_px=0.4)
+    if d != "up":
+        for s in (["sh_l", "sh_r"] if d != "right" else ["sh_near"]):
+            F.ellipse((J[s][0], J[s][1] - 0.6), 3.6, 1.8, "gold", 1.7, "epaulette_" + s, 1)
+    for A in limbs(J, "arm"):
+        F.ellipse(A["hand"], R["hand_r"] + 0.4, R["hand_r"] + 0.4, "white_cloth", A["z"] + 0.3, "glove_" + A["slot"], 1)
+        F.capsule(A["sh"], A["elbow"], R["arm_r"][0] + 0.6, R["arm_r"][0] + 0.4, "coat", A["z"] + 0.2, "sleeve_" + A["slot"], 1)
+        F.capsule(A["elbow"], lerp(A["elbow"], A["hand"], 0.8), R["arm_r"][0] + 0.4, R["arm_r"][1] + 0.4, "coat", A["z"] + 0.25, "sleeve2_" + A["slot"], 1)
+    hx, hy = J["head"]
+    rx, ry = R["head_r"]
+    # The top hat: a brim and a tall crown.
+    F.ellipse((hx, hy - ry + 1.2), rx + 2.8, 1.5, "black", 1.0, "brim", 1)
+    F.polygon([(hx - rx + 0.4, hy - ry + 1.0), (hx + rx - 0.4, hy - ry + 1.0), (hx + rx - 0.1, hy - ry - 8.5), (hx - rx + 0.1, hy - ry - 8.5)], "black", 1.05, "crown", 1, round_px=1.2, curve=0.6)
+    if d == "up":
+        return
+    near = _arm(J, "near")
+    hx2, hy2 = near["hand"]
+    ux, uy = _held_dir(J, near)
+    F.capsule((hx2 - ux * 2, hy2 - uy * 2), (hx2 + ux * 16, hy2 + uy * 16), 0.8, 0.8, "black", near["z"] + 0.35, "cane", 1)
+    F.ellipse((hx2 - ux * 2.5, hy2 - uy * 2.5), 1.5, 1.5, "gold", near["z"] + 0.4, "knob", 1)
+
+
+def showman_details(img, P, J):
+    p = _dp(img, P)
+    d = J["dir"]
+    hx, hy = J["head"]
+    R = J["R"]
+    rx, ry = R["head_r"]
+    for x in np.arange(hx - rx + 0.4, hx + rx, 1.0):
+        p(x, hy - ry - 1.5, col("red", 3))                                          # the hat band
+    if d == "down":
+        for x in np.arange(hx - 3, hx + 4, 1.0):
+            p(x, hy + 2.6 + (0.6 if abs(x - hx) > 2 else 0), col("hair_dark", 1))  # waxed moustache
+        cx, cy = J["chest"]
+        hipx, hipy = J["hip"]
+        for i in range(3):
+            p(cx - 4.0, cy + 4 + i * 4, col("gold", 5)); p(cx + 4.0, cy + 4 + i * 4, col("gold", 5))   # gold buttons
+        for i in range(-3, 4):
+            p(cx + i, hipy - 3.5 + (1 if -2 < i < 2 else 0), col("gold", 4))      # watch chain
+    elif d == "right":
+        p(hx + rx - 0.5, hy + 2.6, col("hair_dark", 1)); p(hx + rx + 0.5, hy + 3.2, col("hair_dark", 1))
+
+
+# --- Build everything ---------------------------------------------------------------------------
 PRESETS = {
     "Prisoner":     {"hands": 0},
     "Scavenger":    {"back": 1, "head": 1, "torso": 1, "hands": 1, "feet": 1},
@@ -778,78 +551,84 @@ PRESETS = {
 GUARD_GEAR = {"back": 2, "head": 2, "torso": 2, "hands": 2, "feet": 3}
 GAOLER_GEAR = {"head": 2, "torso": 2, "hands": 3, "feet": 3}
 
-def row_of(d, a):
-    return DIRS.index(d) * len(ANIMS) + ANIMS.index(a)
 
-def frame(img, R, row, col):
-    return img.crop((col * R["FW"], row * R["FH"], (col + 1) * R["FW"], (row + 1) * R["FH"]))
-
-def previews():
+def build(what):
+    hum = os.path.join(OUT, "human")
+    os.makedirs(hum, exist_ok=True)
+    bosses = os.path.join(OUT, "bosses")
+    os.makedirs(bosses, exist_ok=True)
     R = HUMAN
+    if "humans" in what:
+        for v in ("prisoner", "guard"):
+            sheet(R, human_layer(v, None, 0)).save(os.path.join(hum, f"body_{v}.png"))
+        for slot in GEAR:
+            for t in ([0, 1, 2, 3] if slot == "hands" else [1, 2, 3]):
+                sheet(R, human_layer("prisoner", slot, t)).save(os.path.join(hum, f"{slot}_{t}.png"))
+                print("  human", slot, t)
+    if "gaoler" in what:
+        sheet(BRUTE, whole(BRUTE, "brute", GAOLER_GEAR, gaoler_extras, gaoler_details), True).save(os.path.join(OUT, "gaoler.png"))
+    if "hound" in what:
+        sheet(HOUND, hound_frame, True).save(os.path.join(OUT, "hound.png"))
+    if "furnace" in what:
+        sheet(R, whole(R, "smith", {"hands": 2, "feet": 2}, furnace_extras, furnace_details), True).save(os.path.join(OUT, "furnace_hand.png"))
+    if "touched" in what:
+        sheet(R, whole(R, "touched", {"back": 3, "hands": 1, "feet": 1}, touched_extras, touched_details), True).save(os.path.join(OUT, "rift_touched.png"))
+    if "bosses" in what:
+        sheet(BOSS, whole(BOSS, "brute", {"hands": 2, "feet": 3}, warden_extras, warden_details,
+                          {"tunic": "dark_leather", "sleeve": "dark_leather", "hair_style": "bald", "beard": False}), True).save(os.path.join(bosses, "gaolwarden.png"))
+        sheet(BLOAT, whole(BLOAT, "brute", {}, sluice_extras, sluice_details,
+                           {"skin": "drowned", "tunic": "weed", "sleeve": "drowned", "pants": "weed", "feet": "drowned", "hair": "weed",
+                            "hair_style": "shaggy", "beard": False, "eyes": "ember", "belt": None}), True).save(os.path.join(bosses, "sluice_mother.png"))
+        sheet(BOSS, whole(BOSS, "smith", {"hands": 3, "feet": 2}, forge_extras, forge_details,
+                          {"tunic": "soot", "sleeve": "dark_iron", "beard": False}), True).save(os.path.join(bosses, "forgemaster.png"))
+        sheet(BOSS, whole(BOSS, "guard", {"feet": 2}, showman_extras, showman_details,
+                          {"skin": "skin", "tunic": "coat", "sleeve": "coat", "pants": "black", "hair_style": "cropped", "eyes": "dark", "beard": False, "belt": None}),
+              True).save(os.path.join(bosses, "pit_master.png"))
+    print("Wrote", ", ".join(what), "to", OUT)
+
+
+def lineup(path):
+    """A preview: each character facing you, walking right, and from behind, at 4x."""
     s = 4
-    sheets = [(name, compose(R, "prisoner", gear)) for name, gear in PRESETS.items()]
-    sheets.append(("Guard", compose(R, "guard", GUARD_GEAR)))
-    cellw, cellh = 3 * R["FW"] * s + 40, R["FH"] * s + 60
-    line = Image.new("RGB", (cellw * 3, cellh * 2 + 20), st.rgb("stone1"))
-    dr = ImageDraw.Draw(line)
-    for i, (name, sh) in enumerate(sheets):
-        x0 = (i % 3) * cellw + 20; y0 = (i // 3) * cellh + 20
-        for j, (row, col) in enumerate([(row_of("down", "idle"), 0), (row_of("right", "walk"), 2), (row_of("up", "idle"), 0)]):
-            fr = frame(sh, R, row, col).resize((R["FW"] * s, R["FH"] * s), Image.NEAREST)
-            line.paste(fr, (x0 + j * R["FW"] * s, y0), fr)
-        dr.text((x0, y0 + R["FH"] * s + 8), name, fill=st.rgb("rag2"))
-    gsh = compose(BRUTE, "brute", GAOLER_GEAR, draw_gaoler_extras)
-    x0 = 2 * cellw + 20; y0 = cellh + 20
-    for j, (row, col) in enumerate([(row_of("down", "idle"), 0), (row_of("right", "walk"), 2)]):
-        fr = frame(gsh, BRUTE, row, col).resize((BRUTE["FW"] * 3, BRUTE["FH"] * 3), Image.NEAREST)
-        line.paste(fr, (x0 + j * BRUTE["FW"] * 3, y0), fr)
-    hsh = hound_sheet()
-    fr = frame(hsh, {"FW": 32, "FH": 24}, row_of("right", "walk"), 1).resize((32 * 3, 24 * 3), Image.NEAREST)
-    line.paste(fr, (x0 + 2 * BRUTE["FW"] * 3 - 20, y0 + 40), fr)
-    dr.text((x0, y0 + BRUTE["FH"] * 3 + 8), "Gaoler and scent-hound", fill=st.rgb("rag2"))
-    line.save(os.path.join(PREV, "chars_lineup_x4.png"))
-    # Walking GIF: the four presets walking right, then down; 8 frames each.
-    frames = []
-    for d in ("right", "down"):
-        for col in range(8):
-            fimg = Image.new("RGB", (5 * R["FW"] * s, R["FH"] * s), st.rgb("stone1"))
-            for i, (name, sh) in enumerate(sheets[:4]):
-                fr = frame(sh, R, row_of(d, "walk"), col).resize((R["FW"] * s, R["FH"] * s), Image.NEAREST)
-                fimg.paste(fr, (i * R["FW"] * s, 0), fr)
-            hfr = frame(hsh, {"FW": 32, "FH": 24}, row_of("right", "walk"), col).resize((32 * 3, 24 * 3), Image.NEAREST)
-            fimg.paste(hfr, (4 * R["FW"] * s, R["FH"] * s - 24 * 3), hfr)
-            frames.append(fimg)
-    frames[0].save(os.path.join(PREV, "chars_walk.gif"), save_all=True, append_images=frames[1:] * 2, duration=85, loop=0)
-    # The prisoner facing right through every animation, one strip per animation.
-    sh = sheets[0][1]
-    strip = Image.new("RGB", (8 * R["FW"] * s, len(ANIMS) * R["FH"] * s), st.rgb("stone1"))
-    sh = compose(R, "prisoner", PRESETS["Turncoat"])
-    for ai, a in enumerate(ANIMS):
-        for col in range(NFRAMES[a]):
-            fr = frame(sh, R, row_of("right", a), col).resize((R["FW"] * s, R["FH"] * s), Image.NEAREST)
-            strip.paste(fr, (col * R["FW"] * s, ai * R["FH"] * s), fr)
-    strip.save(os.path.join(PREV, "chars_poses_x4.png"))
+    rows = []
+    def frames_of(img, R, picks):
+        out = []
+        for row, colx in picks:
+            out.append(img.crop((colx * R["FW"], row * R["FH"], (colx + 1) * R["FW"], (row + 1) * R["FH"])))
+        return out
+    picks = [(0, 0), (16 + 1, 2), (8, 0), (16 + 5, 2)]
+    entries = []
+    def stacked(gear, body="prisoner"):
+        R = HUMAN
+        out = Image.new("RGBA", (COLS * R["FW"], ROWS * R["FH"]))
+        order = ["back", "body", "feet", "torso", "hands", "head"]
+        for slot in order:
+            name = f"body_{body}" if slot == "body" else (f"{slot}_{gear[slot]}" if slot in gear else None)
+            if name:
+                out.alpha_composite(Image.open(os.path.join(OUT, "human", name + ".png")))
+        arr = np.array(out)
+        return Image.fromarray(outline(arr))
+    for name, gear in PRESETS.items():
+        entries.append((stacked(gear), HUMAN))
+    entries.append((stacked(GUARD_GEAR, "guard"), HUMAN))
+    for f, R in (("gaoler.png", BRUTE), ("furnace_hand.png", HUMAN), ("rift_touched.png", HUMAN), ("hound.png", HOUND),
+                 ("bosses/gaolwarden.png", BOSS), ("bosses/sluice_mother.png", BLOAT), ("bosses/forgemaster.png", BOSS), ("bosses/pit_master.png", BOSS)):
+        entries.append((Image.open(os.path.join(OUT, f)), R))
+    W = sum(R["FW"] * s * 2 + 12 for _, R in entries)
+    H = 68 * s * 2 + 20
+    canvas = Image.new("RGBA", (W, H), (46, 40, 57, 255))
+    x = 6
+    for img, R in entries:
+        fr = frames_of(img, R, picks)
+        for k, im in enumerate(fr):
+            im = im.resize((R["FW"] * s, R["FH"] * s), Image.NEAREST)
+            canvas.alpha_composite(im, (x + (k % 2) * R["FW"] * s, (k // 2) * (68 * s + 10) + 68 * s - R["FH"] * s))
+        x += R["FW"] * s * 2 + 12
+    canvas.save(path)
 
-def main():
-    hum = os.path.join(OUT, "human"); os.makedirs(hum, exist_ok=True)
-    R = HUMAN
-    for v in ("prisoner", "guard"):
-        sheet(R, lambda c, g, v=v: draw_body(c, g, BODIES[v])).save(os.path.join(hum, f"body_{v}.png"))
-    for slot, fn in LAYERS.items():
-        tiers = [0, 1, 2, 3] if slot == "hands" else [1, 2, 3]
-        for t in tiers:
-            sheet(R, lambda c, g, fn=fn, t=t: fn(c, g, t)).save(os.path.join(hum, f"{slot}_{t}.png"))
-    compose(BRUTE, "brute", GAOLER_GEAR, draw_gaoler_extras).save(os.path.join(OUT, "gaoler.png"))
-    hound_sheet().save(os.path.join(OUT, "hound.png"))
-    compose(R, "smith", {"hands": 2, "feet": 2}, draw_furnace_extras).save(os.path.join(OUT, "furnace_hand.png"))
-    compose(R, "touched", {"back": 3, "hands": 1, "feet": 1, "torso": 1}, draw_touched_extras).save(os.path.join(OUT, "rift_touched.png"))
-    bosses = os.path.join(OUT, "bosses"); os.makedirs(bosses, exist_ok=True)
-    compose(BOSS, "warden", {"hands": 2, "feet": 3}, draw_warden_extras).save(os.path.join(bosses, "gaolwarden.png"))
-    compose(BLOAT, "drowned", {}, draw_sluice_extras).save(os.path.join(bosses, "sluice_mother.png"))
-    compose(BOSS, "forge", {"hands": 3, "feet": 3}, draw_forge_extras).save(os.path.join(bosses, "forgemaster.png"))
-    compose(BOSS, "showman", {"feet": 2}, draw_showman_extras).save(os.path.join(bosses, "pit_master.png"))
-    previews()
-    print("Wrote character layers to", OUT)
 
 if __name__ == "__main__":
-    main()
+    what = set(sys.argv[1:]) or {"humans", "gaoler", "hound", "furnace", "touched", "bosses"}
+    build(what)
+    os.makedirs(PREV, exist_ok=True)
+    lineup(os.path.join(PREV, "chars_lineup_x4.png"))

@@ -1226,7 +1226,7 @@ func _draw_overlay_extra(_o: Node2D) -> void:
 
 ## How tall the sprite is above the feet (for placing icons above the head).
 func _sprite_height() -> float:
-	return 30.0 if sprite != null else radius + 4.0
+	return 37.0 if sprite != null else radius + 4.0
 
 func _base_color() -> Color:
 	return Color(0.72, 0.24, 0.2)
