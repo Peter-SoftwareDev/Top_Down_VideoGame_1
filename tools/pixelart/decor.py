@@ -9,6 +9,7 @@ game how to place it:
           bottom edge at the node: tapestries, shelves)
   solid   [w, h] of a low collision box at the foot (blocks walking, not sight), or none
   light   radius of a small warm light (candles, lanterns), or none
+  fuel    true if fire you start spreads into it (bedding, straw, rugs, sacks)
 
   python3 tools/pixelart/decor.py
 Outputs: assets/art/decor/<kind>.png, <kind>_n.png, decor.json, and a preview sheet
@@ -26,6 +27,10 @@ from characters import outline
 
 OUT = os.path.join(st.ROOT, "assets", "art", "decor")
 KINDS = {}
+
+
+# Things fire you've started will spread into (as it does over straw on the floor).
+FUEL = {"straw_bed", "straw_patch", "rug_red", "rug_blue", "rug_round", "carpet_runner", "sacks", "dummy"}
 
 
 def kind(name, w, h, anchor="stand", solid=None, light=None):
@@ -659,7 +664,7 @@ def build():
             img = outline(pad)
         Image.fromarray(img, "RGBA").save(os.path.join(OUT, name + ".png"))
         Image.fromarray(normal_map(img), "RGBA").save(os.path.join(OUT, name + "_n.png"))
-        meta[name] = dict(anchor=k["anchor"], solid=k["solid"], light=k["light"], size=[img.shape[1], img.shape[0]])
+        meta[name] = dict(anchor=k["anchor"], solid=k["solid"], light=k["light"], size=[img.shape[1], img.shape[0]], fuel=name in FUEL)
         images[name] = img
     with open(os.path.join(OUT, "decor.json"), "w") as f:
         json.dump(meta, f, indent=1, sort_keys=True)

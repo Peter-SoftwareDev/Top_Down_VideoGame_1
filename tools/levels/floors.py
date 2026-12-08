@@ -415,7 +415,7 @@ def cistern():
     L.deco("clay_pots", 600, 1960)
     L.deco("barrel", 1950, 1780)
 
-    L.boss_spot = (1100, 1560)
+    L.boss_spot = (1100, 1490)                # clear of the south pillar
     L.floods = [(380, 280, 1440, 320), (380, 1400, 1440, 320), (0, 300, 700, 1400)]
 
     L.rack("weapon", "skillet", 200, 180)
@@ -577,8 +577,8 @@ def foundry():
     L.rack("heal", "", 60, 1460)
     L.rack("heal", "", 2140, 1960)
     L.rack("armour", "hands", 1100, 780, 3)    # in the furnace's heat
-    L.rack("armour", "feet", 1880, 760, 3)
-    L.rack("armour", "torso", 300, 1960, 3)
+    L.rack("armour", "feet", 1880, 792, 3)
+    L.rack("armour", "torso", 500, 1960, 3)
 
     L.spawns = [(60, 1000), (60, 440), (1100, 60), (2140, 60), (60, 60), (560, 1460), (1660, 1460), (1660, 440),
                 (2140, 1480), (60, 1960), (1100, 1580), (2140, 1960), (540, 440), (2140, 560), (300, 1460)]
@@ -677,7 +677,7 @@ def arena():
     L.rack("armour", "torso", 2140, 1960, 3)
 
     L.spawns = [(1100, 60), (1100, 1940), (60, 1000), (2140, 1000), (320, 320), (1880, 320), (320, 1680), (1880, 1680),
-                (60, 60), (60, 1960), (2140, 60), (2140, 1960), (700, 320), (1500, 1680)]
+                (60, 60), (60, 1640), (1880, 50), (2140, 1960), (700, 320), (1500, 1680)]   # not in the kennels
 
     L.zone(ALL, "rock_cut", "stone", seed=501)
     L.zone(R(260, 260, 1940, 1740), "dressed_slabs", "stone", seed=502)
@@ -871,11 +871,29 @@ def check_decor(L):
     return bad
 
 
+def check_points(L):
+    """Spawns, racks, the boss's ground and the cage mustn't be inside a wall or a hazard."""
+    bad = []
+    pts = [("spawn", x, y) for x, y in L.spawns] + [("boss spot",) + tuple(L.boss_spot), ("cage",) + tuple(L.start)]
+    pts += [("rack %s" % kw.get("item", ""), kw["x"], kw["y"]) for k, kw in L.props if k == "rack"]
+    for what, x, y in pts:
+        for r, low, style, door in L.walls:
+            if r[0] - 8 < x < r[2] + 8 and r[1] - 8 < y < r[3] + 8 and not (door == "kennel_door"):
+                bad.append("%s at (%g, %g) is in a wall %s" % (what, x, y, r))
+        for r, kind, *_ in L.hazards:
+            if r[0] < x < r[2] and r[1] < y < r[3]:
+                bad.append("%s at (%g, %g) is in a %s" % (what, x, y, kind))
+    for x, y in L.spawns:
+        if L.id == "arena" and ((x > 1960 and y < 270) or (x < 240 and y > 1730)):
+            bad.append("spawn (%g, %g) is in a kennel" % (x, y))
+    return bad
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     for make in FLOORS:
         L = make()
-        bad = check_decor(L)
+        bad = check_decor(L) + check_points(L)
         if bad:
             raise SystemExit("%s:\n  " % L.id + "\n  ".join(bad))
         path = os.path.join(OUT, L.id + ".tscn")

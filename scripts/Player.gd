@@ -442,7 +442,29 @@ func _update_knocked() -> void:
 			knocked = false
 			collision_mask = L.PLAYER_MASK
 	elif dodge_time <= 0.0:
+		# The ground can go from under you: a crumbling rim bites into the floor you stand on.
+		# (A direct query: the feet's overlap list lags a frame behind a respawn.)
+		var under := Fx.hazard_at(self, global_position)
+		if under != "":
+			_fall(under)
+			return
 		last_safe = global_position
+
+## Where to put you back after a fall: the last firm ground, or near it if that has since
+## crumbled away too.
+func _safe_ground() -> Vector2:
+	if Fx.hazard_at(self, last_safe) == "":
+		return last_safe
+	var space := get_world_2d().direct_space_state
+	var q := PhysicsPointQueryParameters2D.new()
+	q.collision_mask = L.WORLD | L.LOW_COVER | L.HAZARD_EDGE
+	for r in range(24, 400, 16):
+		for i in 16:
+			var cand := last_safe + Vector2.RIGHT.rotated(TAU * i / 16.0) * float(r)
+			q.position = cand
+			if Fx.hazard_at(self, cand) == "" and space.intersect_point(q, 1).is_empty():
+				return cand
+	return last_safe
 
 func _footsteps(delta: float) -> void:
 	var floor_node := Fx.floor_at(self, global_position)
@@ -1437,6 +1459,7 @@ func _fall(cause: String) -> void:
 	Fx.hitstop(self, 0.4, 0.3)
 	health = maxi(health - dmg, 0)
 	health_changed.emit(health, max_health)
+	last_safe = _safe_ground()
 	global_position = last_safe
 	if camera != null:
 		camera.reset_smoothing()

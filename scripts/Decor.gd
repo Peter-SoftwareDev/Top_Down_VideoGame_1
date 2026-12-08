@@ -52,9 +52,22 @@ func info() -> Dictionary:
 	var m: Dictionary = meta()
 	return m.get(kind, {})
 
+## The floor area it covers (fire spreads into it if it's fuel).
+func footprint() -> Rect2:
+	var s := _size()
+	if info().get("anchor", "stand") == "floor":
+		return Rect2(global_position - s * 0.5, s)
+	return Rect2(global_position - Vector2(s.x * 0.5, minf(s.y, 30.0)), Vector2(s.x, minf(s.y, 30.0)))
+
+## Scorch it once the fire has been through.
+func scorch() -> void:
+	modulate = Color(0.45, 0.4, 0.38)
+
 func _ready() -> void:
 	add_to_group("decor")
 	var d := info()
+	if d.get("fuel", false):
+		add_to_group("decor_fuel")
 	# Drawn in tree order with the floor and props (rugs sit in a node just after the floor),
 	# under the people.
 	z_index = 0

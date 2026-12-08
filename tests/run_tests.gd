@@ -2291,6 +2291,34 @@ func _floors() -> void:
 	q.position = bed.global_position + Vector2(0, -8)
 	q.collision_mask = 64
 	_check("a straw bed is low cover you walk round", not lv.get_world_2d().direct_space_state.intersect_point(q).is_empty())
+	var field = get_first_node_in_group("fire_field")
+	var bed_spot: Vector2 = bed.global_position + Vector2(0, -12)
+	_check("straw bedding is fuel for a fire you start", field.kind_at(field.cell_of(bed_spot)) == "straw", field.kind_at(field.cell_of(bed_spot)))
+	# The ground going from under you: a crumbling rim bites into the floor you're standing on.
+	var chasm: Node2D = null
+	for h in get_nodes_in_group("hazard"):
+		if h.crumbles and h.global_position.distance_to(lv.world(Vector2(1620, 1780))) < 40.0:
+			chasm = h
+	p.god = false
+	p.health = p.max_health
+	p.invuln = 0.0
+	var edge: Vector2 = lv.world(Vector2(1500, 1780))
+	while Fx.hazard_at(p, edge) != "":
+		edge.y -= 2.0
+	p.global_position = edge + Vector2(0, -14)
+	await _step(4)
+	var before_hp: int = p.health
+	var fell := false
+	for k in 6:
+		chasm.try_crumble(p.global_position, 12.0)
+		await _step(4)
+		if p.health < before_hp:
+			fell = true
+			break
+	await _step(2)
+	_check("when the rim crumbles under you, you fall and come back on firm ground",
+		fell and Fx.hazard_at(p, p.global_position) == "", [fell, p.health, lv.to_local(p.global_position)])
+	p.god = true
 	var map := []
 	for n in [1, 5, 6, 10, 11, 15, 16, 20, 25]:
 		map.append(MainScript.floor_for_wave(n))

@@ -85,6 +85,12 @@ func kind_at(c: Vector2i) -> String:
 				straw += 1
 		if k == "bare" and straw >= 2:
 			k = "straw"
+	if k == "bare":
+		# Bedding, straw, rugs and sacks laid about the room burn like straw on the floor.
+		for d in get_tree().get_nodes_in_group("decor_fuel"):
+			if d.footprint().has_point(p):
+				k = "straw"
+				break
 	_kind[c] = k
 	return k
 
@@ -308,6 +314,10 @@ func _physics_process(delta: float) -> void:
 			_set_nav(c, false)
 			if kind_at(c) == "straw":
 				scorched[c] = true
+				var at := center_of(c)
+				for d in get_tree().get_nodes_in_group("decor_fuel"):
+					if d.footprint().has_point(at):
+						d.scorch()
 	for n in to_light:
 		ignite_cell(n, 0.0, false)
 	_expose_t -= delta

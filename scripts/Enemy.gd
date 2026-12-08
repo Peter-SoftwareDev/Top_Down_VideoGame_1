@@ -413,7 +413,10 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		_track_stuck(wanted, delta)
 		_check_hazards()
-	_update_cone()
+	# A hunter's cone is only a facing cue (he already knows where you are): recast it every
+	# fourth frame, staggered across the pack, instead of 15 rays a frame each.
+	if not hunting or (Engine.get_physics_frames() + get_instance_id()) % 4 == 0:
+		_update_cone()
 	_update_sprite(delta)
 	queue_redraw()
 	overlay.queue_redraw()

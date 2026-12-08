@@ -772,14 +772,14 @@ tier = 3
 
 [node name="Rack37" type="Node2D" parent="Props"]
 script = ExtResource("7_rack")
-position = Vector2(1880, 760)
+position = Vector2(1880, 792)
 kind = "armour"
 slot = "feet"
 tier = 3
 
 [node name="Rack38" type="Node2D" parent="Props"]
 script = ExtResource("7_rack")
-position = Vector2(300, 1960)
+position = Vector2(500, 1960)
 kind = "armour"
 slot = "torso"
 tier = 3
