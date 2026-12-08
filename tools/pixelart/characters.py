@@ -158,7 +158,7 @@ def gaoler_extras(F, J):
     if d != "up":
         # A heavy leather apron over the mail.
         w = R["waist_hw"] - 1.0 if d == "down" else R["side_waist"] - 0.5
-        F.polygon([(hx - w, hy - 6), (hx + w, hy - 6), (hx + w + 1.2, hy + 8), (hx - w - 1.2, hy + 8)], "dark_leather", 0.3, "apron", 1, round_px=1.4, curve=0.4)
+        F.polygon([(hx - w, hy - 6), (hx + w, hy - 6), (hx + w + 1.2, hy + 8), (hx - w - 1.2, hy + 8)], "dark_leather", 0.8, "apron", 1, round_px=1.4, curve=0.4)
         kx = hx + (R["waist_hw"] + 0.5 if d == "down" else R["side_waist"] - 1.0)
         F.ellipse((kx, hy + 1.5), 2.4, 2.4, "bronze", 0.6, "keyring", 1)
 
@@ -191,7 +191,7 @@ def furnace_extras(F, J):
     hx, hy = J["hip"]
     if d != "up":
         w = R["chest_hw"] - 1.6 if d == "down" else R["side_chest"] - 0.2
-        F.polygon([(chx - w, shy + 1.5), (chx + w, shy + 1.5), (hx + w + 0.8, hy + 9.5), (hx - w - 0.8, hy + 9.5)], "leather", 0.3, "apron", 1, round_px=1.6, curve=0.5)
+        F.polygon([(chx - w, shy + 1.5), (chx + w, shy + 1.5), (hx + w + 0.8, hy + 9.5), (hx - w - 0.8, hy + 9.5)], "leather", 0.8, "apron", 1, round_px=1.6, curve=0.5)
     hx2, hy2 = J["head"]
     rx, ry = R["head_r"]
     F.ellipse((hx2, hy2 - 1.8), rx + 0.6, ry - 1.4, "soot", 0.9, "cap", 1, max_y=hy2 - 1.0)
@@ -347,7 +347,7 @@ def warden_extras(F, J):
     # Mail on the arms, the surcoat over the body down to the knees.
     for A in limbs(J, "arm"):
         arm(F, J, A, "iron", "iron", "dark_leather", 1, zoff=0.1, grow=0.3)
-    F.polygon(torso_points(J, widen=0.5, hem=R["thigh"] * 0.85, flare=2.0), "red", 0.15 if d != "up" else 1.5, "surcoat", 1, round_px=1.4, curve=0.35)
+    F.polygon(torso_points(J, widen=0.5, hem=R["thigh"] * 0.85, flare=2.0), "red", 0.65 if d != "up" else 1.5, "surcoat", 1, round_px=1.4, curve=0.35)
     # The great helm: a flat-topped iron drum.
     k = rx / 3.2
     if d == "right":
@@ -403,7 +403,7 @@ def sluice_extras(F, J):
     hipx, hipy = J["hip"]
     chx, shy = J["chest"]
     if d != "up":
-        F.ellipse((hipx + (1.0 if d == "right" else 0.0), hipy - 4.5), R["waist_hw"] * (0.85 if d != "right" else 0.75), 7.5, "drowned", 0.35, "belly", 0)
+        F.ellipse((hipx + (1.0 if d == "right" else 0.0), hipy - 4.5), R["waist_hw"] * (0.85 if d != "right" else 0.75), 7.5, "drowned", 0.85, "belly", 0)
     # Long strands of weed hanging off her shoulders and head.
     hx, hy = J["head"]
     for i, ox in enumerate((-9, -5, 4, 8) if d != "right" else (-6, -2, 3)):
@@ -451,7 +451,7 @@ def forge_extras(F, J):
     d = J["dir"]
     R = J["R"]
     from humans import torso_points
-    F.polygon(torso_points(J, widen=1.2, hem=-1.0), "dark_iron", 0.2, "plate", 1, round_px=3.0, curve=0.9)
+    F.polygon(torso_points(J, widen=1.2, hem=-1.0), "dark_iron", 0.7, "plate", 1, round_px=3.0, curve=0.9)
     for s in (["sh_l", "sh_r"] if d != "right" else ["sh_near"]):
         F.ellipse((J[s][0], J[s][1] - 0.6), 4.6, 3.2, "dark_iron", 1.5, "pauldron_" + s, 1)
     hx, hy = J["head"]
@@ -522,7 +522,7 @@ def showman_extras(F, J):
     chx, shy = J["chest"]
     hipx, hipy = J["hip"]
     # The robe falls to mid-calf and flares a little.
-    F.polygon(torso_points(J, widen=0.5, hem=R["thigh"] * 1.25, flare=3.0), "velvet", 1.6 if d == "up" else 0.15, "robe", 1, round_px=1.6, curve=0.35)
+    F.polygon(torso_points(J, widen=0.5, hem=R["thigh"] * 1.25, flare=3.0), "velvet", 1.6 if d == "up" else 0.65, "robe", 1, round_px=1.6, curve=0.35)
     # A collar of grey fur over the shoulders.
     if d == "right":
         F.ellipse((J["neck"][0] - 0.8, shy - 0.4), R["side_chest"] + 0.6, 2.4, "fur_grey", 1.0 if d != "up" else 1.8, "collar", 1)

@@ -22,7 +22,7 @@ LOOKS = {
     "inmate": dict(skin="skin_dark", hair="hair_grey", hair_style="shaggy", tunic="rags_dark", sleeve="skin_dark",
                    pants="rags_dark", feet="skin_dark", eyes="dark", beard=True, belt=None, patches=True, hem=4.0),
 }
-EYES = {"dark": (30, 22, 26), "red": (170, 60, 50), "ember": (240, 170, 80), "rift": (150, 240, 210), "wild": (220, 210, 190)}
+EYES = {"dark": (58, 40, 40), "red": (170, 60, 50), "ember": (240, 170, 80), "rift": (150, 240, 210), "wild": (220, 210, 190)}
 
 
 def limbs(J, kind):
@@ -76,44 +76,108 @@ def swayed(J, pts, top_y, bottom_y, amount=1.0):
     return out
 
 
+def trunk(F, J, mat, layer, z=0.0, grow=0.0, part="torso"):
+    """The trunk built from its real volumes, all one part so they merge seamlessly: a rib
+    cage, the narrower belly, the pelvis, and the trapezius sloping from the neck to the
+    shoulders. In profile the rib cage rides forward and the pelvis back (the S of the spine)."""
+    R = J["R"]
+    d = J["dir"]
+    chx, shy = J["chest"]
+    hx, hy = J["hip"]
+    nk = J["neck"][0]
+    span = max(hy - shy, 4.0)
+    if d == "right":
+        F.ellipse((chx + 0.3, shy + span * 0.32), R["side_chest"] + grow, span * 0.42 + grow, mat, z, part, layer)
+        F.ellipse(lerp((chx, shy), (hx, hy), 0.7), R["side_waist"] + grow, span * 0.22 + grow, mat, z, part, layer)
+        F.ellipse((hx - 0.4, hy - 0.4), R["side_waist"] + 0.5 + grow, span * 0.24 + grow, mat, z, part, layer)
+        F.polygon([(nk - 1.4, shy - 2.2), (nk + 0.8, shy - 2.0), (chx + R["side_chest"] * 0.7, shy + 0.6), (chx - R["side_chest"] - 0.2, shy + 1.0)],
+                  mat, z, part, layer, round_px=0.8)
+        return
+    sl, sr = J["sh_l"], J["sh_r"]
+    F.ellipse((chx, shy + span * 0.32), R["chest_hw"] + grow, span * 0.42 + grow, mat, z, part, layer)
+    F.ellipse(lerp((chx, shy), (hx, hy), 0.72), R["waist_hw"] + grow, span * 0.22 + grow, mat, z, part, layer)
+    F.ellipse((hx, hy - 0.3), R["hip_hw"] + 1.5 + grow, span * 0.24 + grow, mat, z, part, layer)
+    F.polygon([(nk - 1.5, shy - 2.9), (nk + 1.5, shy - 2.9), (sr[0] - 0.3, sr[1] - 0.9), (sr[0] + 0.4, sr[1] + 1.2),
+               (sl[0] - 0.4, sl[1] + 1.2), (sl[0] + 0.3, sl[1] - 0.9)], mat, z, part, layer, round_px=0.9)
+
+
+def skirt(F, J, mat, layer, hem, z=0.0, flare=1.0, grow=0.0, part="torso"):
+    """Cloth hanging from the waist to `hem` below the hips (a tunic, a robe, a surcoat)."""
+    R = J["R"]
+    d = J["dir"]
+    hx, hy = J["hip"]
+    if hem <= 0:
+        return
+    if d == "right":
+        w = R["side_waist"] + 0.4 + grow
+        pts = [(hx - w - 0.2, hy - 2.4), (hx + w, hy - 2.4), (hx + w + 0.4 * flare + hem * 0.1, hy + hem),
+               (hx - w - 0.4 * flare - hem * 0.12, hy + hem)]
+    else:
+        w = R["waist_hw"] + 0.3 + grow
+        hh = R["hip_hw"] + 1.7 + grow
+        pts = [(hx - w, hy - 2.4), (hx + w, hy - 2.4), (hx + hh + 0.4 * flare + hem * 0.12, hy + hem),
+               (hx - hh - 0.4 * flare - hem * 0.12, hy + hem)]
+    F.polygon(swayed(J, pts, hy, hy + hem, amount=min(hem / 12.0, 1.0)) if hem > 3 else pts, mat, z, part, layer, round_px=1.0, curve=0.3)
+
+
 def arm(F, J, A, mat_upper, mat_fore, mat_hand, layer, zoff=0.0, grow=0.0, part="", hand=True, upper=True, fore=True):
-    """An arm with a shoulder cap, a tapering upper arm, a forearm that swells below the
-    elbow and narrows to the wrist, and a hand turned along the forearm."""
+    """An arm: a rounded shoulder (deltoid) that sits over the edge of the trunk, an upper arm
+    narrowing to the elbow, a forearm that swells below the elbow and narrows to the wrist,
+    and a hand with its thumb, turned along the forearm."""
     R = J["R"]
     ar = R["arm_r"]
     z = A["z"] + zoff
     sh, e, h = A["sh"], A["elbow"], A["hand"]
     s = A["slot"] + part
     if upper:
-        F.ellipse((sh[0], sh[1] + 0.4), ar[0] + 0.45 + grow, ar[0] + 0.25 + grow, mat_upper, z - 0.05, "delt_" + s, layer)
-        F.capsule(sh, e, ar[0] + grow, ar[0] * 0.78 + grow, mat_upper, z, "upper_" + s, layer)
+        down = lerp(sh, e, 0.18)
+        F.ellipse((down[0], down[1] + 0.2), ar[0] + 0.55 + grow, ar[0] + 0.45 + grow, mat_upper, z - 0.05, "delt_" + s, layer)
+        F.capsule(sh, e, ar[0] + grow, ar[0] * 0.76 + grow, mat_upper, z, "upper_" + s, layer)
     if fore:
-        wrist = lerp(e, h, 0.88)
-        swell = lerp(e, h, 0.25)
-        F.capsule(e, swell, ar[0] * 0.8 + grow, ar[0] * 0.86 + grow, mat_fore, z + 0.04, "elbow_" + s, layer)
-        F.capsule(swell, wrist, ar[0] * 0.86 + grow, ar[1] * 0.85 + grow, mat_fore, z + 0.05, "fore_" + s, layer)
+        wrist = lerp(e, h, 0.86)
+        swell = lerp(e, h, 0.28)
+        F.capsule(e, swell, ar[0] * 0.78 + grow, ar[0] * 0.88 + grow, mat_fore, z + 0.04, "elbow_" + s, layer)
+        F.capsule(swell, wrist, ar[0] * 0.88 + grow, ar[1] * 0.82 + grow, mat_fore, z + 0.05, "fore_" + s, layer)
     if hand:
-        ang = math.atan2(h[1] - e[1], h[0] - e[0]) - math.pi / 2
-        F.ellipse(h, R["hand_r"] * 0.85 + grow, R["hand_r"] * 1.25 + grow, mat_hand, z + 0.1, "hand_" + s, layer, angle=ang)
+        ang = math.atan2(h[1] - e[1], h[0] - e[0])
+        hr = R["hand_r"] + grow
+        F.ellipse(h, hr * 0.85, hr * 1.25, mat_hand, z + 0.1, "hand_" + s, layer, angle=ang - math.pi / 2)
+        # The thumb sits on the side of the hand facing forward (towards the body's front).
+        side = 1.0 if (J["dir"] != "right" and A["sh"][0] < J["chest"][0]) else -1.0
+        if J["dir"] == "right":
+            side = 1.0
+        tx = h[0] - math.sin(ang) * hr * 0.7 * side * (-1 if J["dir"] == "right" else 1)
+        ty = h[1] - hr * 0.35
+        F.ellipse((tx + (0.35 * side if J["dir"] != "right" else 0.5), ty), hr * 0.38, hr * 0.55, mat_hand, z + 0.12, "thumb_" + s, layer)
 
 
 def leg(F, J, L, mat_thigh, mat_shin, layer, zoff=0.0, grow=0.0, part="", thigh=True, shin=True, from_t=0.0):
-    """A leg: a thigh tapering to the knee, a calf that swells and narrows to the ankle."""
+    """A leg: a full thigh tapering to the knee (a knee cap over the joint), a calf that swells
+    behind the shin and narrows to a slim ankle."""
     R = J["R"]
     lr = R["leg_r"]
     z = L["z"] + zoff
     hp, k, f = L["hip"], L["knee"], L["foot"]
     s = L["slot"] + part
+    side = J["dir"] == "right"
     if thigh:
         F.capsule(hp, k, lr[0] + grow, lr[0] * 0.72 + grow, mat_thigh, z, "thigh_" + s, layer)
+        F.ellipse(k, lr[0] * 0.72 + grow, lr[0] * 0.62 + grow, mat_thigh, z + 0.03, "knee_" + s, layer)
     if shin:
-        calf = lerp(k, f, 0.32)
+        ankle = lerp(k, f, 0.95)
         start = lerp(k, f, from_t) if from_t else k
-        if from_t < 0.32:
-            F.capsule(start, calf, lr[0] * 0.7 + grow, lr[0] * 0.8 + grow, mat_shin, z + 0.04, "knee_" + s, layer)
-            F.capsule(calf, f, lr[0] * 0.8 + grow, lr[1] + grow, mat_shin, z + 0.05, "shin_" + s, layer)
-        else:
-            F.capsule(start, f, lr[0] * 0.75 + grow, lr[1] + grow, mat_shin, z + 0.05, "shin_" + s, layer)
+        F.capsule(start, ankle, lr[0] * 0.68 + grow, lr[1] + grow, mat_shin, z + 0.05, "shin_" + s, layer)
+        if from_t < 0.3:
+            # The calf: the muscle at the back of the lower leg, widest a third of the way down.
+            c = lerp(k, f, 0.32)
+            ang = math.atan2(f[1] - k[1], f[0] - k[0])
+            if side:
+                c = (c[0] - math.sin(ang) * -0.55, c[1])            # behind the shin line
+                c = (c[0] - 0.55, c[1])
+            else:
+                c = (c[0] + (0.25 if L["slot"] == "r" else -0.25), c[1])   # bulging a little outward
+            ln = math.hypot(f[0] - k[0], f[1] - k[1])
+            F.ellipse(c, lr[0] * 0.78 + grow, ln * 0.26 + grow, mat_shin, z + 0.04, "calf_" + s, layer, angle=ang - math.pi / 2)
 
 
 def draw_body(F, J, look, layer=0):
@@ -122,28 +186,38 @@ def draw_body(F, J, look, layer=0):
     for L in limbs(J, "leg"):
         leg(F, J, L, look["pants"], look["pants"], layer)
         draw_foot(F, J, L, look["feet"], layer, L["z"] + 0.1, "foot_" + L["slot"])
-    F.polygon(torso_points(J, hem=look.get("hem", 3.0)), look["tunic"], 0.0, "torso", layer, round_px=1.4, curve=0.35)
+    trunk(F, J, look["tunic"], layer, grow=0.25)
+    skirt(F, J, look["tunic"], layer, look.get("hem", 3.0), grow=0.25)
     hx, hy = J["head"]
-    F.capsule((J["neck"][0], J["neck"][1] - 1.0), (J["neck"][0], J["neck"][1] + 2.2), R["head_r"][0] * 0.5, R["head_r"][0] * 0.62,
+    nr = R["head_r"][0]
+    F.capsule((J["neck"][0], hy + R["head_r"][1] * 0.5), (J["neck"][0], J["neck"][1] + 2.4), nr * 0.42, nr * 0.55,
               look["skin"], 0.1, "neck", layer, shade=-0.06)
     draw_head(F, J, look, layer)
     for A in limbs(J, "arm"):
         arm(F, J, A, look["sleeve"], look["skin"] if look["sleeve"] != look["tunic"] else look["sleeve"], look["skin"], layer)
-        if look["sleeve"] == look["tunic"]:
-            # Sleeves to the wrist, then the hand.
-            pass
 
 
 def draw_foot(F, J, L, mat, layer, z, part, grow=0.0):
+    """Feet with a heel and a toe. In profile a wedge from heel to toe (pointing along the leg
+    when kicking); from the front a rounded foot pointing at you; from behind, the heel."""
     R = J["R"]
     fw, fh, fl = R["foot"]
     fx, fy = L["foot"]
     if J["dir"] == "right":
         k = L["knee"]
-        ang = math.atan2(fy - k[1], fx - k[0]) - math.pi / 2 if fy < J["R"]["ground"] - 4 else 0.0
-        F.ellipse((fx + fl * 0.38 * math.cos(ang), fy + 0.6 + fl * 0.38 * math.sin(ang)), fl * 0.62 + grow, fh + grow, mat, z, part, layer, angle=ang)
+        kicking = fy < J["R"]["ground"] - 4
+        if kicking:
+            ang = math.atan2(fy - k[1], fx - k[0]) - math.pi / 2
+            F.ellipse((fx + fl * 0.38 * math.cos(ang), fy + 0.6 + fl * 0.38 * math.sin(ang)), fl * 0.62 + grow, fh + grow, mat, z, part, layer, angle=ang)
+        else:
+            g = grow
+            F.polygon([(fx - fl * 0.3 - g, fy - fh * 0.6), (fx + fl * 0.35, fy - fh * 0.5 - g), (fx + fl * 0.95 + g, fy + fh * 0.6),
+                       (fx + fl * 0.85 + g, fy + fh + 0.2 + g), (fx - fl * 0.35 - g, fy + fh + 0.2 + g)], mat, z, part, layer, round_px=0.6)
+    elif J["dir"] == "down":
+        F.ellipse((fx, fy + 0.6), fw * 0.95 + grow, fh * 0.9 + grow, mat, z, part, layer)
+        F.ellipse((fx, fy + 1.3), fw * 0.85 + grow, fh * 0.75 + grow, mat, z + 0.02, part + "_toe", layer)
     else:
-        F.ellipse((fx, fy + 0.7), fw + grow, fh + 0.3 + grow, mat, z, part, layer)
+        F.ellipse((fx, fy + 0.6), fw * 0.85 + grow, fh + 0.2 + grow, mat, z, part, layer)
 
 
 def draw_head(F, J, look, layer):
@@ -210,8 +284,9 @@ def body_details(img, P, J, look):
         sep = 1.3 if not big else 1.8
         for sx in (-1, 1):
             ex = hx + sx * sep
-            p(ex, ey - 1.0, col(look["hair"], 1) if look["hair_style"] != "bald" else col(skin, 2))   # brow ridge
-            p(ex, ey, col(skin, 2) if J.get("blink") else eye)        # a blink now and then
+            if big:
+                p(ex, ey - 1.0, col(skin, 2))                            # brow shadow (big heads only)
+            p(ex, ey, col(skin, 3) if J.get("blink") else eye)        # a blink now and then
             if big:
                 p(ex - sx, ey, col(skin, 2))
         p(hx, hy + 1.2, col(skin, 2))                     # shadow under the nose
@@ -219,8 +294,7 @@ def body_details(img, P, J, look):
             p(hx, hy + 2.3, col(skin, 2))                 # the mouth
     elif d == "right":
         ex = hx + rx - 1.4
-        p(ex, hy - 0.9, col(look["hair"], 1) if look["hair_style"] != "bald" else col(skin, 2))
-        p(ex, hy + 0.1, col(skin, 2) if J.get("blink") else eye)
+        p(ex, hy + 0.1, col(skin, 3) if J.get("blink") else eye)
         if not look["beard"]:
             p(hx + rx - 0.4, hy + 2.2, col(skin, 2))
     # Belt.
@@ -356,22 +430,22 @@ def draw_torso_gear(F, J, tier):
     """1 leather jerkin, 2 mail under a Gaolwarden tabard, 3 bronze cuirass with pauldrons."""
     d = J["dir"]
     if tier == 1:
-        F.polygon(torso_points(J, widen=0.5, hem=0.2), "leather", 0.1, "jerkin", 1, round_px=2.0, curve=0.6)
+        F.polygon(torso_points(J, widen=0.5, hem=0.2), "leather", 0.6, "jerkin", 1, round_px=2.0, curve=0.6)
     elif tier == 2:
-        F.polygon(torso_points(J, widen=0.4, hem=1.0), "iron", 0.1, "mail", 1, round_px=1.6, curve=0.6)
+        F.polygon(torso_points(J, widen=0.4, hem=1.0), "iron", 0.6, "mail", 1, round_px=1.6, curve=0.6)
         R = J["R"]
         chx, shy = J["chest"]
         hx, hy = J["hip"]
         if d == "right":
             w = R["side_chest"] - 0.8
-            F.polygon([(chx - w, shy - 0.5), (chx + w, shy - 0.5), (hx + w + 0.6, hy + 5.0), (hx - w - 0.2, hy + 5.0)], "red", 0.2, "tabard", 1, round_px=1.2, curve=0.4)
+            F.polygon([(chx - w, shy - 0.5), (chx + w, shy - 0.5), (hx + w + 0.6, hy + 5.0), (hx - w - 0.2, hy + 5.0)], "red", 0.7, "tabard", 1, round_px=1.2, curve=0.4)
         else:
             w = R["chest_hw"] - 2.2
-            F.polygon([(chx - w, shy - 0.8), (chx + w, shy - 0.8), (hx + w - 0.2, hy + 5.5), (hx - w + 0.2, hy + 5.5)], "red", 0.2, "tabard", 1, round_px=1.2, curve=0.4)
+            F.polygon([(chx - w, shy - 0.8), (chx + w, shy - 0.8), (hx + w - 0.2, hy + 5.5), (hx - w + 0.2, hy + 5.5)], "red", 0.7, "tabard", 1, round_px=1.2, curve=0.4)
         for s in (["sh_l", "sh_r"] if d != "right" else ["sh_near"]):
             F.ellipse((J[s][0], J[s][1] + 0.3), R["arm_r"][0] + 0.7, R["arm_r"][0] + 0.5, "iron", 1.4, "mailsh_" + s, 1)
     elif tier == 3:
-        F.polygon(torso_points(J, widen=0.6, hem=-0.8), "bronze", 0.1, "cuirass", 1, round_px=2.6, curve=0.9)
+        F.polygon(torso_points(J, widen=0.6, hem=-0.8), "bronze", 0.6, "cuirass", 1, round_px=2.6, curve=0.9)
         R = J["R"]
         hx, hy = J["hip"]
         # A short skirt of leather strips (pteruges) under the cuirass.
@@ -379,10 +453,10 @@ def draw_torso_gear(F, J, tier):
             w = R["hip_hw"] + 2.0
             for i in range(5):
                 x0 = hx - w + i * (2 * w / 5)
-                F.polygon([(x0 + 0.2, hy), (x0 + 2 * w / 5 - 0.2, hy), (x0 + 2 * w / 5 - 0.4, hy + 4.2), (x0 + 0.4, hy + 4.2)], "leather", 0.05, "strip%d" % i, 1, round_px=0.6)
+                F.polygon([(x0 + 0.2, hy), (x0 + 2 * w / 5 - 0.2, hy), (x0 + 2 * w / 5 - 0.4, hy + 4.2), (x0 + 0.4, hy + 4.2)], "leather", 0.55, "strip%d" % i, 1, round_px=0.6)
         else:
             w = R["side_waist"] + 0.8
-            F.polygon([(hx - w, hy), (hx + w, hy), (hx + w, hy + 4), (hx - w, hy + 4)], "leather", 0.05, "strips", 1, round_px=0.6)
+            F.polygon([(hx - w, hy), (hx + w, hy), (hx + w, hy + 4), (hx - w, hy + 4)], "leather", 0.55, "strips", 1, round_px=0.6)
         for s in (["sh_l", "sh_r"] if d != "right" else ["sh_near"]):
             F.ellipse((J[s][0], J[s][1] - 0.1), R["arm_r"][0] + 1.0, R["arm_r"][0] + 0.25, "bronze", 1.5, "pauldron_" + s, 1)
 

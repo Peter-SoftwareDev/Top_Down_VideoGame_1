@@ -16,21 +16,21 @@ NFRAMES = {"idle": 4, "walk": 8, "crouch": 4, "strike": 3, "kick": 4, "slash": 4
 # sloping shoulders, a chest that narrows to the waist, long legs.
 HUMAN = dict(FW=32, FH=44, cx=16.0, ground=42.0,
              head_r=(3.2, 3.7), head_y=7.8, neck=(11.0, 13.6),
-             shoulder_y=14.3, shoulder_hw=4.8, chest_hw=4.5, waist_hw=3.4, hip_y=24.0, hip_hw=2.6,
+             shoulder_y=14.3, shoulder_hw=4.25, chest_hw=4.4, waist_hw=3.4, hip_y=24.0, hip_hw=2.6,
              side_chest=3.3, side_waist=2.7,
              upper_arm=6.4, fore_arm=6.0, arm_r=(1.45, 0.95), hand_r=1.15,
              thigh=9.0, shin=8.5, leg_r=(2.0, 1.0), foot=(1.5, 1.0, 3.0))
 # The Gaoler and other big men: heavier, thick-necked, broad.
 BRUTE = dict(FW=40, FH=52, cx=20.0, ground=50.0,
              head_r=(3.9, 4.2), head_y=10.8, neck=(14.6, 17.6),
-             shoulder_y=18.0, shoulder_hw=7.4, chest_hw=7.2, waist_hw=6.4, hip_y=30.2, hip_hw=3.8,
+             shoulder_y=18.0, shoulder_hw=6.6, chest_hw=7.0, waist_hw=6.4, hip_y=30.2, hip_hw=3.8,
              side_chest=5.2, side_waist=5.0,
              upper_arm=7.8, fore_arm=7.2, arm_r=(2.3, 1.55), hand_r=1.8,
              thigh=10.4, shin=9.4, leg_r=(2.9, 1.6), foot=(2.1, 1.4, 3.6))
 # Bosses: a head taller than a brute.
 BOSS = dict(FW=52, FH=68, cx=26.0, ground=65.0,
             head_r=(4.4, 5.0), head_y=12.0, neck=(16.8, 20.6),
-            shoulder_y=21.2, shoulder_hw=9.0, chest_hw=8.6, waist_hw=7.2, hip_y=38.6, hip_hw=4.8,
+            shoulder_y=21.2, shoulder_hw=8.0, chest_hw=8.4, waist_hw=7.2, hip_y=38.6, hip_hw=4.8,
             side_chest=6.2, side_waist=5.8,
             upper_arm=10.0, fore_arm=9.3, arm_r=(2.8, 1.85), hand_r=2.2,
             thigh=13.6, shin=12.6, leg_r=(3.4, 2.0), foot=(2.7, 1.8, 4.4))
@@ -122,9 +122,13 @@ def skeleton(R, d, anim, f):
     hs = p["hipshift"] if not side else 0.0
     hip_x = cx + (step * 0.6 if side else 0.0) - hs * (1 if d == "down" else -1)
     J["hip"] = (hip_x, hip_y)
-    J["chest"] = (hip_x + lx * 0.8, sh_y)
-    J["head"] = (hip_x + lx * 1.2, R["head_y"] + up)
-    J["neck"] = (hip_x + lx * 1.0, R["neck"][0] + up)
+    # In profile the spine is an S: chest carried a little forward of the hips, the head
+    # forward of the shoulders on its neck.
+    sc = R["head_r"][0] / 3.2
+    curve = (0.5 * sc, 0.7 * sc) if side else (0.0, 0.0)
+    J["chest"] = (hip_x + lx * 0.8 + curve[0], sh_y)
+    J["head"] = (hip_x + lx * 1.2 + curve[1], R["head_y"] + up)
+    J["neck"] = (hip_x + lx * 1.0 + curve[0], R["neck"][0] + up)
 
     # --- shoulders and hips per side --------------------------------------------------------
     tw = p["twist"]
@@ -206,9 +210,13 @@ def skeleton(R, d, anim, f):
                 foot = (hip[0] + out * 0.3, G - lift + (fwd if d == "down" else -fwd * 0.6))
             if crouch:
                 foot = (foot[0] + out * crouch * 0.6, foot[1])
-            knee, foot = ik(hip, foot, ua, sa, 1 if left else -1)
-            if crouch:
-                knee = (knee[0] - out * crouch * 0.6, knee[1] + crouch * 0.8)
+            # Seen from the front a bending leg doesn't bow sideways: the knee comes towards
+            # (or away from) you, so the thigh looks shorter and the knee sits a touch lower.
+            dist = math.hypot(foot[0] - hip[0], foot[1] - hip[1])
+            slack = max(0.0, ua + sa - dist)
+            knee = lerp(hip, foot, ua / (ua + sa))
+            knee = (knee[0] + out * (0.25 + crouch * 0.9), knee[1] + slack * 0.25 - crouch * 0.6)
+            fwd += slack * 0.15
             z = 0.3 + (fwd * 0.4 if d == "down" else -fwd * 0.4)
         J["limbs"].append(dict(kind="leg", slot=slot, hip=hip, knee=knee, foot=foot, z=z))
 
