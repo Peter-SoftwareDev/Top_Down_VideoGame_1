@@ -37,6 +37,7 @@ class Layout:
         self.torches = []    # (x, y, brazier, lit, light_radius)
         self.props = []      # (type, dict)
         self.zones = []      # (mask(XX, YY) -> bool array, generator name, material, kwargs)
+        self.decor = []      # (kind, x, y, flip)   set dressing: see tools/pixelart/decor.py
         self.spawns = []
         self.start = (1100, 1000)
         self.boss_spot = (1100, 1000)
@@ -80,6 +81,10 @@ class Layout:
 
     def rack(self, kind, item, x, y, tier=0):
         self.prop("rack", kind=kind, item=item, tier=tier, x=x, y=y)
+
+    def deco(self, kind, x, y, flip=False):
+        """Set dressing. "wall" kinds go at the bottom of a wall's face (its south edge + 4)."""
+        self.decor.append((kind, x, y, flip))
 
     def zone(self, mask, gen, material, **kw):
         self.zones.append((mask, gen, material, kw))
@@ -201,6 +206,69 @@ def prison():
     L.torch(1500, 1986)
     L.prop("crate", x=1150, y=1600)
 
+    # --- Set dressing ----------------------------------------------------------------------------
+    # The cells: a straw pallet, a slop bucket, a chain on the back wall, straw on the floor.
+    for i, (a, b) in enumerate(zip(xs[:-1], xs[1:])):
+        cx = (a + b) / 2
+        L.deco("straw_bed", cx - 34, 158, flip=i % 2 == 1)
+        L.deco("bucket", cx + 36, 160)
+        L.deco("chains_wall", cx + 22, 4)
+        L.deco("straw_patch", cx + 8, 120 + 10 * (i % 3))
+        L.deco("straw_bed", cx + 34, 892, flip=i % 2 == 0)
+        L.deco("straw_patch", cx - 20, 840)
+    for a, b in zip(ys[:-1], ys[1:]):
+        L.deco("straw_bed", 2172, b - 14)
+        L.deco("straw_patch", 2090, (a + b) / 2 + 20)
+    L.deco("bones", 2100, 600)
+    # The Judgement Hall: a red runner up to the seal, hangings either side of the Drop,
+    # candles and the judges' cups on the bench.
+    L.deco("carpet_runner", 1100, 728)
+    for x, k in ((790, "tapestry_red"), (1410, "tapestry_red"), (900, "banner_red"), (1300, "banner_red")):
+        L.deco(k, x, 4)
+    L.deco("candelabra", 940, 812)
+    L.deco("candelabra", 1260, 812)
+    L.deco("table_set", 1060, 822)
+    L.deco("table_set", 1150, 822, flip=True)
+    L.deco("bloodstain", 1100, 260)
+    # The guardroom: their table, stools, a shelf, the armour they keep, beer.
+    L.deco("table_set", 1700, 254)
+    L.deco("stool", 1660, 292)
+    L.deco("stool", 1745, 292)
+    L.deco("candles", 1800, 600)
+    L.deco("shelf", 1850, 4)
+    L.deco("tool_rack", 1640, 4)
+    L.deco("armour_stand", 1900, 150)
+    L.deco("weapon_rack", 1880, 400)
+    L.deco("barrels", 1950, 660)
+    L.deco("rug_red", 1690, 400)
+    # The oubliettes: what's left of those who went down.
+    L.deco("bones", 330, 1290)
+    L.deco("bones", 640, 1760)
+    L.deco("bloodstain", 520, 1460)
+    L.deco("chains_wall", 300, 944)
+    L.deco("chains_wall", 700, 944)
+    L.deco("straw_patch", 110, 1520)
+    # The barracks: bunks along the wall, the mess tables set, a rug, their gear.
+    for x in (1240, 1280, 1460, 1500, 1540, 1700, 1740):
+        L.deco("straw_bed", x, 1008, flip=x % 80 == 0)
+    for x in (1250, 1600):
+        for y in (1100, 1360):
+            L.deco("table_set", x - 40, y + 4)
+            L.deco("table_set", x + 50, y + 4, flip=True)
+            L.deco("bench", x, y + 44)
+    L.deco("rug_red", 1425, 1230)
+    L.deco("banner_red", 1220, 944)
+    L.deco("banner_red", 1660, 944)
+    L.deco("armour_stand", 2150, 1060)
+    L.deco("weapon_rack", 2120, 1180)
+    L.deco("chest", 1100, 1480)
+    L.deco("candles", 1060, 1250)
+    # The Drop gallery.
+    L.deco("bones", 1250, 1640)
+    L.deco("bloodstain", 2000, 1760)
+    L.deco("barrel", 1100, 1700)
+    L.deco("sacks", 1150, 1950)
+
     # --- Racks ---------------------------------------------------------------------------------
     L.rack("weapon", "skillet", 300, 300)
     L.rack("weapon", "sling", 120, 560)
@@ -299,6 +367,53 @@ def cistern():
     L.prop("crate", x=700, y=1850)
     L.prop("crate", x=1500, y=1800)
     L.prop("coil", x=1100, y=200)              # on the pump room's plating
+
+    # --- Set dressing ----------------------------------------------------------------------------
+    # The pump room: tools, rope, barrels of pitch, lanterns.
+    L.deco("tool_rack", 700, 4)
+    L.deco("tool_rack", 1560, 4, flip=True)
+    L.deco("shelf", 1100, 4)
+    L.deco("barrels", 260, 110)
+    L.deco("barrel", 1800, 110)
+    L.deco("rope_coil", 1200, 230)
+    L.deco("rope_coil", 300, 250)
+    L.deco("bucket", 560, 240)
+    L.deco("sacks", 1650, 240)
+    # The vault round the reservoir: nets drying on the walls, lantern posts at the kerb,
+    # mossy pots, coils of rope.
+    for x in (600, 1300, 1600):
+        L.deco("net", x, 304)
+    for x, y in ((700, 575), (1500, 575), (700, 1460), (1430, 1500)):
+        L.deco("lantern_post", x, y)
+    for x, y in ((470, 800), (1730, 1200), (900, 1480), (1300, 520)):
+        L.deco("clay_pots", x, y)
+    L.deco("rope_coil", 1050, 1450)
+    L.deco("rope_coil", 1160, 560)
+    L.deco("bucket", 860, 560)
+    L.deco("banner_blue", 800, 1744)
+    L.deco("banner_blue", 1400, 1744)
+    # The west hall: the keepers' quarters.
+    L.deco("rug_blue", 200, 760)
+    L.deco("straw_bed", 80, 560)
+    L.deco("straw_bed", 120, 560)
+    L.deco("chest", 300, 600)
+    L.deco("table_set", 225, 1460)
+    L.deco("stool", 190, 1500)
+    L.deco("stool", 260, 1500)
+    L.deco("candles", 320, 1150)
+    L.deco("clay_pots", 80, 1600)
+    # The filter beds: buckets, rope and a lantern by the cage.
+    L.deco("lantern_post", 1880, 1120)
+    L.deco("bucket", 2150, 1080)
+    L.deco("rope_coil", 1950, 1500)
+    L.deco("clay_pots", 2120, 560)
+    L.deco("net", 2000, 1032)
+    # The drains: what the water brings down.
+    L.deco("bones", 420, 1930)
+    L.deco("bones", 1800, 1900)
+    L.deco("sacks", 1300, 1950)
+    L.deco("clay_pots", 600, 1960)
+    L.deco("barrel", 1950, 1780)
 
     L.boss_spot = (1100, 1560)
     L.floods = [(380, 280, 1440, 320), (380, 1400, 1440, 320), (0, 300, 700, 1400)]
@@ -409,6 +524,43 @@ def foundry():
     L.prop("crate", x=1300, y=300)
     L.start = (1750, 200)
 
+    # --- Set dressing ----------------------------------------------------------------------------
+    # The pattern shop: tool racks and shelves on the wall, work on the benches, stools.
+    for x, k in ((240, "tool_rack"), (600, "shelf"), (1000, "tool_rack"), (1200, "shelf"), (1600, "tool_rack")):
+        L.deco(k, x, 4)
+    for x in (400, 800, 1400):
+        L.deco("ingots", x - 40, 192)
+        L.deco("candles", x + 60, 190)
+        L.deco("stool", x - 30, 232)
+        L.deco("stool", x + 40, 232)
+    L.deco("sacks", 2120, 160)
+    L.deco("barrels", 1500, 320)
+    L.deco("grindstone", 120, 320)
+    # The casting hall: anvils, coal by the furnace, a trough to cool the tongs.
+    L.deco("coal_pile", 870, 610)
+    L.deco("coal_pile", 1330, 610)
+    L.deco("anvil", 1450, 1260)
+    L.deco("anvil", 760, 1250)
+    L.deco("water_trough", 1500, 1420)
+    L.deco("tool_rack", 820, 1544)
+    L.deco("tool_rack", 1380, 1544)
+    L.deco("ingots", 900, 1340)
+    L.deco("ingots", 1300, 1340)
+    L.deco("bucket", 720, 680)
+    # The ore store: heaps of coal and ore sacks.
+    L.deco("coal_pile", 400, 700)
+    L.deco("coal_pile", 380, 1150)
+    L.deco("sacks", 100, 900)
+    L.deco("barrels", 400, 860)
+    # The pipe maze: a tool board by the valves.
+    L.deco("tool_rack", 1950, 528)
+    L.deco("bucket", 2150, 900)
+    # The ore yard.
+    L.deco("coal_pile", 300, 1950)
+    L.deco("barrels", 2100, 1640)
+    L.deco("sacks", 900, 1650)
+    L.deco("ingots", 1300, 1650)
+
     L.rack("weapon", "skillet", 120, 120)
     L.rack("weapon", "sling", 1000, 300)
     L.rack("weapon", "sword", 560, 460)
@@ -481,6 +633,29 @@ def arena():
     L.torch(14, 150)
     L.torch(2186, 1850)
 
+    # --- Set dressing ----------------------------------------------------------------------------
+    # Pennants on the stands, training dummies on the sand, the blood of earlier fights.
+    for i, x in enumerate((420, 640, 900, 1300, 1560, 1780)):
+        L.deco("banner_red" if i % 2 == 0 else "banner_blue", x, 264)
+    L.deco("dummy", 650, 1350)
+    L.deco("dummy", 1550, 650)
+    L.deco("rake", 1600, 1380)
+    for x, y in ((900, 900), (1300, 1150), (1000, 1320), (700, 600), (1500, 1250)):
+        L.deco("bloodstain", x, y)
+    L.deco("bones", 600, 1100)
+    # Behind the stands: the fighters' kit.
+    L.deco("weapon_rack", 1100, 1990)
+    L.deco("armour_stand", 1040, 1988)
+    L.deco("armour_stand", 1160, 1988)
+    L.deco("barrels", 40, 320)
+    L.deco("bucket", 2180, 330)
+    # The kennels.
+    for x, y in ((2080, 220), (2140, 60), (100, 1800), (60, 1960)):
+        L.deco("straw_patch", x, y)
+    L.deco("bones", 2040, 120)
+    L.deco("bones", 160, 1950)
+    L.deco("bucket", 2170, 200)
+
     # Racks round the ring corridor.
     L.rack("weapon", "skillet", 500, 320)
     L.rack("weapon", "sling", 1700, 320)
@@ -536,7 +711,7 @@ FLOORS = [prison, cistern, foundry, arena]
 # Writing the scenes
 # =============================================================================================
 SCRIPTS = ["Level", "Floor", "Wall", "Hazard", "Torch", "Crate", "Rack", "SteamValve", "RiftCoil", "Gate", "Cage",
-           "RottenPlank", "SluiceGate", "QuenchTank", "OreCart"]
+           "RottenPlank", "SluiceGate", "QuenchTank", "OreCart", "Decor"]
 
 def v2(x, y):
     return "Vector2(%g, %g)" % (x, y)
@@ -568,6 +743,19 @@ def scene(L):
         ("normal_path", '"res://assets/art/rooms/%s_normal.png"' % L.id),
         ("materials_path", '"res://assets/art/rooms/%s_materials.png"' % L.id)])
 
+    meta = _decor_meta()
+    def decor_nodes(parent, floor):
+        for i, (kind, x, y, flip) in enumerate(L.decor):
+            if (meta[kind]["anchor"] == "floor") != floor:
+                continue
+            props = [("position", v2(x, y)), ("kind", '"%s"' % kind)]
+            if flip:
+                props.append(("flip", "true"))
+            node("%s%d" % (kind, i), "Node2D", parent, "Decor", props)
+    # Rugs and stains lie just over the floor; furniture and hangings go after the walls.
+    node("DecorFloor", "Node2D", ".", None, [])
+    decor_nodes("DecorFloor", True)
+
     node("Hazards", "Node2D", ".", None, [])
     kinds = {"pit": 0, "water": 1, "molten": 2}
     for i, (r, kind, style, crumbles, kerb) in enumerate(L.hazards):
@@ -592,6 +780,9 @@ def scene(L):
         if door:
             props.append(("door_group", '"%s"' % door))
         node("Wall%d" % i, "StaticBody2D", "Walls", "Wall", props)
+
+    node("Decor", "Node2D", ".", None, [])
+    decor_nodes("Decor", False)
 
     node("Torches", "Node2D", ".", None, [])
     for i, (x, y, brazier, lit, light) in enumerate(L.torches):
@@ -639,13 +830,57 @@ def scene(L):
     return "\n".join(lines)
 
 
+def _decor_meta():
+    import json
+    with open(os.path.join(ROOT, "assets", "art", "decor", "decor.json")) as f:
+        return json.load(f)
+
+
+def check_decor(L):
+    """Solid set dressing mustn't block a doorway, a rack, a spawn, the cage or the boss's ground."""
+    meta = _decor_meta()
+    bad = []
+    def near(rect, x, y, m):
+        x0, y0, x1, y1 = rect
+        return x0 - m < x < x1 + m and y0 - m < y < y1 + m
+    for kind, x, y, _ in L.decor:
+        if kind not in meta:
+            bad.append("unknown decor %s" % kind)
+            continue
+        if not (0 <= x <= W and 0 <= y <= H):
+            bad.append("%s at (%g, %g) is off the floor" % (kind, x, y))
+        sol = meta[kind]["solid"]
+        if not sol:
+            continue
+        w, h = sol
+        box = (x - w / 2, y - h, x + w / 2, y)
+        cx, cy = x, y - h / 2
+        for r, *_ in L.walls:
+            if near(r, cx, cy, max(w, h) / 2 + 6) and not (box[2] < r[0] - 6 or box[0] > r[2] + 6 or box[3] < r[1] - 6 or box[1] > r[3] + 6):
+                bad.append("%s at (%g, %g) touches a wall %s" % (kind, x, y, r))
+        for r, *_ in L.hazards:
+            if not (box[2] < r[0] - 10 or box[0] > r[2] + 10 or box[3] < r[1] - 10 or box[1] > r[3] + 10):
+                bad.append("%s at (%g, %g) is in a hazard %s" % (kind, x, y, r))
+        pts = [(p[1]["x"], p[1]["y"], 44, p[0]) for p in L.props if "x" in p[1]]
+        pts += [(sx, sy, 44, "spawn") for sx, sy in L.spawns]
+        pts += [(tx, ty, 28, "torch") for tx, ty, *_ in L.torches]
+        pts += [(L.start[0], L.start[1], 90, "cage"), (L.boss_spot[0], L.boss_spot[1], 70, "boss spot")]
+        for px, py, m, what in pts:
+            if abs(px - cx) < w / 2 + m * 0.6 and abs(py - cy) < h / 2 + m * 0.6:
+                bad.append("%s at (%g, %g) is on top of a %s at (%g, %g)" % (kind, x, y, what, px, py))
+    return bad
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     for make in FLOORS:
         L = make()
+        bad = check_decor(L)
+        if bad:
+            raise SystemExit("%s:\n  " % L.id + "\n  ".join(bad))
         path = os.path.join(OUT, L.id + ".tscn")
         open(path, "w").write(scene(L))
-        print("wrote", os.path.relpath(path, ROOT), "-", len(L.walls), "walls,", len(L.hazards), "hazards,", len(L.props), "props")
+        print("wrote", os.path.relpath(path, ROOT), "-", len(L.walls), "walls,", len(L.hazards), "hazards,", len(L.props), "props,", len(L.decor), "decorations")
 
 
 if __name__ == "__main__":

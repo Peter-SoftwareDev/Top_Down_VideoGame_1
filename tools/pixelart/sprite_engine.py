@@ -68,6 +68,19 @@ RAMPS = {
     "white_cloth": ["3a3836", "55524e", "726e68", "8e8982", "aaa49b", "c3bdb2"],
     "soot":       ["0d0c0e", "171516", "221f1f", "2e2a29", "3c3735", "4c4643"],
     "eye_white":  ["8c8486", "d8d0c8"],
+    # Furnishings.
+    "wood":       ["1a120d", "2d1f15", "45301f", "5e432b", "79583a", "94704b", "ad8a60"],
+    "old_wood":   ["16120f", "262019", "3a3026", "4f4234", "655544", "7c6a56"],
+    "straw":      ["2c2414", "4a3c1f", "6b582c", "8c753a", "ad924c", "c9ad66"],
+    "clay":       ["24150f", "3f2418", "5f3824", "804d33", "9e6646", "b9805c"],
+    "pewter":     ["1b1c1f", "2f3034", "46474c", "5f6066", "7b7c82", "9fa0a4", "c8c8ca"],
+    "wax":        ["4a4036", "6e6253", "958774", "b8aa92", "d6caad", "ece2c8"],
+    "bone":       ["3a342b", "564e41", "776d5b", "978c76", "b5aa92", "cfc5ae"],
+    "madder":     ["1d0b0d", "331214", "4f1b1c", "6c2724", "86362e", "9e4a3c"],
+    "ochre":      ["241a0c", "3e2d13", "5c431c", "7a5a26", "977233", "b08a45"],
+    "moss":       ["111710", "1b2518", "283622", "37482e", "485a3b", "5c6e4b"],
+    "bread":      ["2b170c", "4a2913", "6d3f1d", "905629", "ae6f39", "c88b51"],
+    "flame":      ["5a2a0c", "a8501a", "e08a30", "f7bd5c", "ffe39a", "fff7dc"],
 }
 # Metals get a sharp specular glint and higher contrast.
 METALS = {"iron", "dark_iron", "bronze", "gold"}

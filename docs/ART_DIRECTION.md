@@ -1,4 +1,4 @@
-# Art direction: characters
+# Art direction: characters and set dressing
 
 What we aim for, why, and where each rule lives in the sprite pipeline
 (`tools/pixelart/sprite_engine.py`, `people.py`, `humans.py`, `characters.py`).
@@ -99,3 +99,19 @@ shading is added.
 5. Anything that hangs (cape, robe, hood, weed, chains) is given sway.
 6. Faces: brows, eyes, a shadow under the nose; a blink in the idle.
 7. Look at it at 1x in the game's torchlight, not only zoomed in.
+
+## Set dressing
+
+Furnishings (`tools/pixelart/decor.py`) are drawn with the same renderer, ramps, light and
+selective outline as the people, so a room and the people in it look painted by one hand.
+
+- **Three-quarter top-down.** Boxes show a lit top and a darker front face; cylinders (barrels,
+  mugs, candles) a round-shaded body and an elliptical lit top.
+- **Furniture is scaled to the people**: a bed is about as long as a person is tall, a mug a
+  couple of pixels.
+- **Rugs lie flat, without an outline**: borders, a medallion and a lattice, a fringe at the ends,
+  some wear in the middle.
+- **Hangings**: vertical folds that catch the light, a rod with finials, tassels at the hem.
+- **Theme each room.** The cells get straw, buckets and chains; the hall gets a runner and
+  hangings; working rooms get their tools. Keep saturated colour for hangings and rugs, the
+  places a room's owner would have spent money.

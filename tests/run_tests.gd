@@ -2273,6 +2273,24 @@ func _floors() -> void:
 		[lv.id if lv != null else null, p.global_position])
 	_check("only the floor's own map is loaded", scene.get_node_or_null("Walls") == null and get_nodes_in_group("floor").size() == 1
 		and get_nodes_in_group("level").size() == 1 and get_nodes_in_group("rack").size() >= 15, get_nodes_in_group("rack").size())
+	var decor := get_nodes_in_group("decor")
+	var solid_decor := 0
+	var unknown := []
+	for d in decor:
+		if d.info().is_empty():
+			unknown.append(d.kind)
+		if d.info().get("solid", null) is Array:
+			solid_decor += 1
+	_check("the floor is furnished: beds, tables, hangings, rugs, some of them solid low cover", decor.size() >= 60 and solid_decor >= 10 and unknown.is_empty(), [decor.size(), solid_decor, unknown])
+	var bed: Node2D = null
+	for d in decor:
+		if d.kind == "straw_bed":
+			bed = d
+			break
+	var q := PhysicsPointQueryParameters2D.new()
+	q.position = bed.global_position + Vector2(0, -8)
+	q.collision_mask = 64
+	_check("a straw bed is low cover you walk round", not lv.get_world_2d().direct_space_state.intersect_point(q).is_empty())
 	var map := []
 	for n in [1, 5, 6, 10, 11, 15, 16, 20, 25]:
 		map.append(MainScript.floor_for_wave(n))

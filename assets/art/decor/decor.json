@@ -1,0 +1,404 @@
+{
+ "anvil": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   28,
+   22
+  ],
+  "solid": [
+   18,
+   8
+  ]
+ },
+ "armour_stand": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   22,
+   40
+  ],
+  "solid": [
+   12,
+   8
+  ]
+ },
+ "banner_blue": {
+  "anchor": "wall",
+  "light": null,
+  "size": [
+   18,
+   40
+  ],
+  "solid": null
+ },
+ "banner_red": {
+  "anchor": "wall",
+  "light": null,
+  "size": [
+   18,
+   40
+  ],
+  "solid": null
+ },
+ "barrel": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   20,
+   24
+  ],
+  "solid": [
+   14,
+   8
+  ]
+ },
+ "barrels": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   34,
+   26
+  ],
+  "solid": [
+   28,
+   9
+  ]
+ },
+ "bench": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   42,
+   16
+  ],
+  "solid": [
+   38,
+   8
+  ]
+ },
+ "bloodstain": {
+  "anchor": "floor",
+  "light": null,
+  "size": [
+   22,
+   12
+  ],
+  "solid": null
+ },
+ "bones": {
+  "anchor": "floor",
+  "light": null,
+  "size": [
+   20,
+   12
+  ],
+  "solid": null
+ },
+ "bucket": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   14,
+   14
+  ],
+  "solid": null
+ },
+ "candelabra": {
+  "anchor": "stand",
+  "light": 95,
+  "size": [
+   18,
+   32
+  ],
+  "solid": [
+   6,
+   4
+  ]
+ },
+ "candles": {
+  "anchor": "stand",
+  "light": 70,
+  "size": [
+   14,
+   16
+  ],
+  "solid": null
+ },
+ "carpet_runner": {
+  "anchor": "floor",
+  "light": null,
+  "size": [
+   26,
+   120
+  ],
+  "solid": null
+ },
+ "chains_wall": {
+  "anchor": "wall",
+  "light": null,
+  "size": [
+   16,
+   32
+  ],
+  "solid": null
+ },
+ "chest": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   26,
+   20
+  ],
+  "solid": [
+   20,
+   8
+  ]
+ },
+ "clay_pots": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   22,
+   16
+  ],
+  "solid": null
+ },
+ "coal_pile": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   30,
+   16
+  ],
+  "solid": null
+ },
+ "dummy": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   20,
+   36
+  ],
+  "solid": [
+   8,
+   6
+  ]
+ },
+ "grindstone": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   24,
+   24
+  ],
+  "solid": [
+   14,
+   8
+  ]
+ },
+ "ingots": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   22,
+   14
+  ],
+  "solid": null
+ },
+ "lantern_post": {
+  "anchor": "stand",
+  "light": 110,
+  "size": [
+   14,
+   36
+  ],
+  "solid": [
+   6,
+   4
+  ]
+ },
+ "net": {
+  "anchor": "wall",
+  "light": null,
+  "size": [
+   28,
+   32
+  ],
+  "solid": null
+ },
+ "rake": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   12,
+   32
+  ],
+  "solid": null
+ },
+ "rope_coil": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   20,
+   14
+  ],
+  "solid": null
+ },
+ "rug_blue": {
+  "anchor": "floor",
+  "light": null,
+  "size": [
+   48,
+   32
+  ],
+  "solid": null
+ },
+ "rug_red": {
+  "anchor": "floor",
+  "light": null,
+  "size": [
+   56,
+   36
+  ],
+  "solid": null
+ },
+ "rug_round": {
+  "anchor": "floor",
+  "light": null,
+  "size": [
+   40,
+   28
+  ],
+  "solid": null
+ },
+ "sacks": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   22,
+   18
+  ],
+  "solid": null
+ },
+ "shelf": {
+  "anchor": "wall",
+  "light": null,
+  "size": [
+   36,
+   32
+  ],
+  "solid": null
+ },
+ "shield_wall": {
+  "anchor": "wall",
+  "light": null,
+  "size": [
+   18,
+   20
+  ],
+  "solid": null
+ },
+ "stool": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   14,
+   14
+  ],
+  "solid": [
+   8,
+   6
+  ]
+ },
+ "straw_bed": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   26,
+   40
+  ],
+  "solid": [
+   20,
+   30
+  ]
+ },
+ "straw_patch": {
+  "anchor": "floor",
+  "light": null,
+  "size": [
+   30,
+   18
+  ],
+  "solid": null
+ },
+ "table_set": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   46,
+   18
+  ],
+  "solid": null
+ },
+ "tapestry_blue": {
+  "anchor": "wall",
+  "light": null,
+  "size": [
+   28,
+   44
+  ],
+  "solid": null
+ },
+ "tapestry_green": {
+  "anchor": "wall",
+  "light": null,
+  "size": [
+   28,
+   44
+  ],
+  "solid": null
+ },
+ "tapestry_red": {
+  "anchor": "wall",
+  "light": null,
+  "size": [
+   28,
+   44
+  ],
+  "solid": null
+ },
+ "tool_rack": {
+  "anchor": "wall",
+  "light": null,
+  "size": [
+   32,
+   28
+  ],
+  "solid": null
+ },
+ "water_trough": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   38,
+   18
+  ],
+  "solid": [
+   34,
+   8
+  ]
+ },
+ "weapon_rack": {
+  "anchor": "stand",
+  "light": null,
+  "size": [
+   34,
+   36
+  ],
+  "solid": [
+   28,
+   8
+  ]
+ }
+}

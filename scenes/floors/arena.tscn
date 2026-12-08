@@ -15,6 +15,7 @@
 [ext_resource type="Script" path="res://scripts/SluiceGate.gd" id="13_sluicegate"]
 [ext_resource type="Script" path="res://scripts/QuenchTank.gd" id="14_quenchtank"]
 [ext_resource type="Script" path="res://scripts/OreCart.gd" id="15_orecart"]
+[ext_resource type="Script" path="res://scripts/Decor.gd" id="16_decor"]
 
 [node name="arena" type="Node2D"]
 script = ExtResource("1_level")
@@ -37,6 +38,68 @@ size = Vector2(2200, 2000)
 albedo_path = "res://assets/art/rooms/arena_albedo.png"
 normal_path = "res://assets/art/rooms/arena_normal.png"
 materials_path = "res://assets/art/rooms/arena_materials.png"
+
+[node name="DecorFloor" type="Node2D" parent="."]
+
+[node name="bloodstain9" type="Node2D" parent="DecorFloor"]
+script = ExtResource("16_decor")
+position = Vector2(900, 900)
+kind = "bloodstain"
+
+[node name="bloodstain10" type="Node2D" parent="DecorFloor"]
+script = ExtResource("16_decor")
+position = Vector2(1300, 1150)
+kind = "bloodstain"
+
+[node name="bloodstain11" type="Node2D" parent="DecorFloor"]
+script = ExtResource("16_decor")
+position = Vector2(1000, 1320)
+kind = "bloodstain"
+
+[node name="bloodstain12" type="Node2D" parent="DecorFloor"]
+script = ExtResource("16_decor")
+position = Vector2(700, 600)
+kind = "bloodstain"
+
+[node name="bloodstain13" type="Node2D" parent="DecorFloor"]
+script = ExtResource("16_decor")
+position = Vector2(1500, 1250)
+kind = "bloodstain"
+
+[node name="bones14" type="Node2D" parent="DecorFloor"]
+script = ExtResource("16_decor")
+position = Vector2(600, 1100)
+kind = "bones"
+
+[node name="straw_patch20" type="Node2D" parent="DecorFloor"]
+script = ExtResource("16_decor")
+position = Vector2(2080, 220)
+kind = "straw_patch"
+
+[node name="straw_patch21" type="Node2D" parent="DecorFloor"]
+script = ExtResource("16_decor")
+position = Vector2(2140, 60)
+kind = "straw_patch"
+
+[node name="straw_patch22" type="Node2D" parent="DecorFloor"]
+script = ExtResource("16_decor")
+position = Vector2(100, 1800)
+kind = "straw_patch"
+
+[node name="straw_patch23" type="Node2D" parent="DecorFloor"]
+script = ExtResource("16_decor")
+position = Vector2(60, 1960)
+kind = "straw_patch"
+
+[node name="bones24" type="Node2D" parent="DecorFloor"]
+script = ExtResource("16_decor")
+position = Vector2(2040, 120)
+kind = "bones"
+
+[node name="bones25" type="Node2D" parent="DecorFloor"]
+script = ExtResource("16_decor")
+position = Vector2(160, 1950)
+kind = "bones"
 
 [node name="Hazards" type="Node2D" parent="."]
 
@@ -227,6 +290,83 @@ position = Vector2(115, 1735)
 size = Vector2(230, 10)
 style = "bars"
 door_group = "kennel_door"
+
+[node name="Decor" type="Node2D" parent="."]
+
+[node name="banner_red0" type="Node2D" parent="Decor"]
+script = ExtResource("16_decor")
+position = Vector2(420, 264)
+kind = "banner_red"
+
+[node name="banner_blue1" type="Node2D" parent="Decor"]
+script = ExtResource("16_decor")
+position = Vector2(640, 264)
+kind = "banner_blue"
+
+[node name="banner_red2" type="Node2D" parent="Decor"]
+script = ExtResource("16_decor")
+position = Vector2(900, 264)
+kind = "banner_red"
+
+[node name="banner_blue3" type="Node2D" parent="Decor"]
+script = ExtResource("16_decor")
+position = Vector2(1300, 264)
+kind = "banner_blue"
+
+[node name="banner_red4" type="Node2D" parent="Decor"]
+script = ExtResource("16_decor")
+position = Vector2(1560, 264)
+kind = "banner_red"
+
+[node name="banner_blue5" type="Node2D" parent="Decor"]
+script = ExtResource("16_decor")
+position = Vector2(1780, 264)
+kind = "banner_blue"
+
+[node name="dummy6" type="Node2D" parent="Decor"]
+script = ExtResource("16_decor")
+position = Vector2(650, 1350)
+kind = "dummy"
+
+[node name="dummy7" type="Node2D" parent="Decor"]
+script = ExtResource("16_decor")
+position = Vector2(1550, 650)
+kind = "dummy"
+
+[node name="rake8" type="Node2D" parent="Decor"]
+script = ExtResource("16_decor")
+position = Vector2(1600, 1380)
+kind = "rake"
+
+[node name="weapon_rack15" type="Node2D" parent="Decor"]
+script = ExtResource("16_decor")
+position = Vector2(1100, 1990)
+kind = "weapon_rack"
+
+[node name="armour_stand16" type="Node2D" parent="Decor"]
+script = ExtResource("16_decor")
+position = Vector2(1040, 1988)
+kind = "armour_stand"
+
+[node name="armour_stand17" type="Node2D" parent="Decor"]
+script = ExtResource("16_decor")
+position = Vector2(1160, 1988)
+kind = "armour_stand"
+
+[node name="barrels18" type="Node2D" parent="Decor"]
+script = ExtResource("16_decor")
+position = Vector2(40, 320)
+kind = "barrels"
+
+[node name="bucket19" type="Node2D" parent="Decor"]
+script = ExtResource("16_decor")
+position = Vector2(2180, 330)
+kind = "bucket"
+
+[node name="bucket26" type="Node2D" parent="Decor"]
+script = ExtResource("16_decor")
+position = Vector2(2170, 200)
+kind = "bucket"
 
 [node name="Torches" type="Node2D" parent="."]
 
