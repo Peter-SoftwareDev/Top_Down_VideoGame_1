@@ -413,9 +413,11 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		_track_stuck(wanted, delta)
 		_check_hazards()
-	# A hunter's cone is only a facing cue (he already knows where you are): recast it every
-	# fourth frame, staggered across the pack, instead of 15 rays a frame each.
-	if not hunting or (Engine.get_physics_frames() + get_instance_id()) % 4 == 0:
+	# Vision cones are a stealth mechanic. In the wave game every hunter already knows where
+	# you are, so they have none (and cast no rays for one).
+	if hunting:
+		cone_points.clear()
+	else:
 		_update_cone()
 	_update_sprite(delta)
 	queue_redraw()
