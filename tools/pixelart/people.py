@@ -41,13 +41,15 @@ BLOAT = dict(BOSS, chest_hw=10.4, waist_hw=11.6, hip_hw=5.8, side_chest=8.0, sid
 def pose(d, anim, f):
     """The pose parameters for one frame (independent of proportions)."""
     p = dict(bob=0.0, crouch=0.0, lean=0.0, twist=0.0,
-             legs={}, arms={}, step=0.0, mouth=0, hipshift=0.0)
+             legs={}, arms={}, step=0.0, mouth=0, hipshift=0.0, sway=0.0, trail=0.0, blink=False)
     tau = math.tau
     if anim == "idle":
         p["bob"] = [0.0, 0.2, 0.45, 0.2][f]                 # breathing
         p["arms"] = {"a": ("hang", 0.1 * math.sin(f / 4 * tau)), "b": ("hang", -0.1 * math.sin(f / 4 * tau))}
         p["legs"] = {"a": ("stand", 0.0), "b": ("rest", 0.0)}    # weight on one leg, the other at ease
         p["hipshift"] = 0.6
+        p["sway"] = 0.3 * math.sin(f / 4 * tau - 0.8)        # a cloak stirs as he breathes
+        p["blink"] = f == 2
     elif anim == "walk" or anim == "crouch":
         n = 8 if anim == "walk" else 4
         ph = f / n * tau
@@ -55,7 +57,13 @@ def pose(d, anim, f):
         amp = 1.0 if anim == "walk" else 0.55
         p["legs"] = {"a": ("walk", ph), "b": ("walk", ph + math.pi)}
         p["arms"] = {"a": ("swing", -s * amp), "b": ("swing", s * amp)}
-        p["bob"] = (0.6 - 1.1 * s * s) if anim == "walk" else 0.0
+        # The body rises on the passing pose (legs crossing) and sinks on contact. In profile the
+        # legs cross when sin = 0; facing you or away, the lifted leg passes when sin = +-1.
+        if anim == "walk":
+            p["bob"] = (-0.6 + 1.1 * s * s) if d == "right" else (0.6 - 1.1 * s * s)
+        # Cloth trails the body: the sway lags the stride by a beat.
+        p["sway"] = math.sin(ph - 1.0) * (1.0 if anim == "walk" else 0.5)
+        p["trail"] = 1.0 if anim == "walk" else 0.4
         p["stride"] = amp
         if anim == "crouch":
             p["crouch"] = 1.0
@@ -97,6 +105,11 @@ def skeleton(R, d, anim, f):
     side = d == "right"
     lean = p["lean"]
     J = {"dir": d, "anim": anim, "f": f, "R": R, "p": p}
+    # Attacks throw the cloth the other way from the lunge.
+    sway = p["sway"] - (p["lean"] * 0.45 if anim not in ("idle", "walk", "crouch") else 0.0)
+    J["sway"] = sway
+    J["trail"] = p["trail"] + (max(p["lean"], 0) * 0.5 if anim not in ("idle", "walk", "crouch") else 0.0)
+    J["blink"] = p["blink"]
     drop = crouch * (R["hip_y"] - R["head_y"]) * 0.2      # how far the body sinks
     bob = p["bob"]
     lx = lean if side else 0.0                             # profile: lean forward/back

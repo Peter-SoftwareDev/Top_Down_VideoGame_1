@@ -1,51 +1,101 @@
-# Art Direction (proposal)
+# Art direction: characters
 
-**Goal:** a game that feels beautiful, hand-made and gloomy, where light and darkness are both the mood and the gameplay.
+What we aim for, why, and where each rule lives in the sprite pipeline
+(`tools/pixelart/sprite_engine.py`, `people.py`, `humans.py`, `characters.py`).
+Collected from pixel-art tutorials, artist write-ups and game art breakdowns, and checked
+against our own sprites.
 
-## Recommended style: hand-made pixel art with real lighting
+## The look
 
-Hand-pixelled sprites and tiles, lit by Godot's 2D lights with **normal maps**, so torchlight rakes across stone, crates and armour as you move.
+Grounded, beautiful medieval. Muted earthy colour, believable anatomy, period clothing and
+armour, and a single warm key light that makes every figure feel like it's standing in the
+torchlit room. Readable first: a figure must read from its silhouette alone before any
+shading is added.
 
-Why this fits:
-- **Light and shadow are already a core mechanic.** Normal-mapped pixel art makes "is this spot lit?" beautiful and readable at the same time.
-- **Pixel art reads as hand-made.** Every pixel is a decision. It also scales well to a small team: one person can make it.
-- **It suits Godot** (TileMapLayer terrains, AnimatedSprite2D, normal maps, light occluders) and our current gray-box geometry.
+## Form and light
 
-### Technical baseline
-| Setting | Choice | Why |
-|---|---|---|
-| Base resolution | **960×540**, scaled ×2 to 1080p (×4 to 4K) | Whole-number scaling keeps pixels crisp. Shows about the same amount of the room as the current camera. |
-| Tile size | **32×32** | Matches the current world scale (player ≈ 24px across). |
-| Characters | About **24×32** sprites, 3/4 top-down view | Readable silhouettes at this size. |
-| Directions | **4 directions** (left mirrors right) + a freely rotating weapon | Much less animation work than 8 directions; mouse aim still feels exact. |
-| Filtering | Nearest-neighbour, pixel snapping on | No blurry pixels. |
-| Lighting | Normal map for every tile and sprite, shadows from walls | Torches already cast shadows in the prototype. |
+- **One key light, upper left.** Shade every form from that light: lit side, a turn into
+  shadow, the far side dark. Never shade around the edges of a shape (pillow shading); it
+  flattens forms and is the most common mistake. *Engine:* every part has a real surface
+  normal and is lit from `LIGHT`; polygons get only a gentle edge rounding.
+- **Soft wrap, no hard terminator.** Light wraps a little past the edge of a form.
+  *Engine:* `b = 0.2 + 0.72 * (d * 0.7 + 0.3) ** 1.15`.
+- **A faint bounce, never pure black.** Deep shadows keep a little reflected light; the
+  darkest tone of every ramp is a hue-shifted dark, not black. *Engine:* a faint rim term
+  (0.12) on edges turned away from the light.
 
-### Palette (about 40 colours, chosen up front)
-- **Stone and shadow:** cold blue-violet greys. The fortress is old, wet and dark.
-- **Firelight:** ember orange and warm gold. The only warmth in the world, and it means danger (you're visible).
-- **The Rift and the Deep:** a faint teal or green glow from below. Mysterious, not friendly.
-- **Water:** deep blue-black with pale ripple highlights.
-- **Danger (UI only):** a muted blood red for alerts and wind-ups.
+## Colour
 
-### Things that make it feel hand-made
-- **Detail placed by hand:** cracks, puddles, chains, bones, collapsed masonry and banners of the fallen empire, so no corner looks generated.
-- **Depth in the chasms:** several parallax layers that shift slightly with the camera, so pits feel bottomless. Faint lights far below hint at the floors underneath.
-- **Living light:** flickering flames, drifting embers, dust motes in torch beams, mist over water.
-- **Small animation touches:** guards shift their weight, hounds sniff the ground, the Gaoler breathes heavily, crates splinter into pieces.
-- **Dithering** in gradients (light falloff, fog) instead of smooth blends.
+- **Hue-shift every ramp.** Shadows lean cool (towards purple/blue), highlights warm
+  (towards yellow). Saturation is strongest in the mid tones and shadows; highlights are
+  muted. Six or seven tones per material.
+- **A muted, earthy palette.** Undyed linen, wool, woad blue, madder red, velvet, quilted
+  cloth, leather, grey iron, aged bronze. Keep saturated colour for what matters: Rift glass,
+  molten metal, blood.
+- **Natural skin.** No grey or pink "toy" skin.
 
-## Alternatives considered
-- **Hand-painted 2D (illustrated look):** gorgeous, but slower to produce and harder to keep consistent across many animations.
-- **3D models rendered into pixel sprites:** makes many directions and animations easy, but needs 3D skills and can look less hand-made.
-- **Minimal flat shapes (like the current gray-box) with strong lighting:** cheapest, and could look elegant, but loses the "hand-worked" feeling you want.
+## Clusters, not noise
 
-## Who makes the art? Options
-1. **You learn pixel art** (Aseprite is the standard tool, about 20 USD). Start with tiles: stone floor, wall, pit rim. Characters come later.
-2. **Commission a pixel artist** for a style test, then the core set.
-3. **Placeholder asset packs** (CC0, e.g. Kenney) to prototype the pipeline, replaced later.
+- **No dithering on characters.** At 32-52 px it reads as noise, and because a dither pattern
+  is fixed to the screen while the figure moves, it shimmers from frame to frame ("boiling").
+  *Engine:* `Pixels.tone()` bands tones cleanly.
+- **No lone pixels.** A single pixel of a tone surrounded by another reads as a speck.
+  *Engine:* `_declutter()` folds it into its neighbours.
+- **Contact lines.** Where one part passes in front of another, the part behind darkens one
+  step along the edge, so overlapping limbs separate.
 
-What I can do: set up the pipeline (base resolution and scaling, pixel snapping, normal-map lighting, tilemap terrains, animation hookup), write the art bible and shot lists, and make simple procedural placeholders in the right format so real art can drop straight in.
+## Outline
 
-## Suggested next step: one style test
-Make **one 960×540 scene** of the Prison: floor and wall tiles, one pit rim, a torch, a crate, the player and a guard (idle and walk), all lit and normal-mapped. If that one image feels right, the rest of the game follows from it.
+- **Selective outline.** The outline takes a dark shade of the colour it borders, lighter on
+  the lit side (top and left) and near-black on the shadow side. No uniform black line.
+  *Engine:* `characters.outline()` for finished sheets; `CharacterSprite._outline()` at runtime
+  for stacked human layers. Keep the two in step.
+
+## Materials
+
+- **Metal reads by reflection.** Polished metal mirrors its surroundings: a dark band where it
+  reflects the floor and walls below the horizon, a pale band above, and a small, sharp
+  highlight. Keep reflections muted; oversaturated glints look like plastic. *Engine:* the
+  metal branch in `Frame._write()`.
+- **Cloth** is matte: broad soft forms, a few folds drawn as dark creases with a lit edge
+  above, hems that hang and swing.
+- **Glow** (molten metal, Rift glass) is reserved and small: seams and cracks, not whole
+  surfaces.
+
+## Proportion and anatomy
+
+- About **five and a half heads** tall for people (bosses and brutes keep the same rule on
+  bigger bodies). Small sprites tend to exaggerate the head; we deliberately don't, for a
+  grounded look.
+- **Sloping shoulders**, a chest that narrows to the waist, the cloth spreading again over
+  the hips.
+- **Tapered limbs**: a shoulder cap, the upper arm narrowing to the elbow, a forearm that
+  swells below the elbow and narrows to the wrist; a thigh tapering to the knee and a calf.
+- **Elbows bow outward**, never in towards the body; hanging arms are nearly straight, with the
+  forearm angling slightly away from the body (the carrying angle).
+- **Contrapposto at rest**: weight on one leg, the hip shifted, shoulders tilting the other way.
+
+## Animation
+
+- **Walk**: contact and passing poses; 8 frames. The body is **highest on the passing pose**
+  and lowest on contact (about a pixel). Arms swing opposite the legs.
+- **Planted feet stay put**; a sliding foot reads as skating.
+- **Secondary motion**: cloaks, capes, hoods and long robes trail the body by a beat and swing.
+  In profile they stream back; facing you they swing side to side. Attacks throw the cloth the
+  other way from the lunge. *Engine:* `J["sway"]`, `J["trail"]`, `humans.swayed()`.
+- **Idle**: a breathing rise and fall, a stirring cloak, and a **blink**.
+- **Attacks**: short anticipation (too long feels like input lag), a decisive strike pose,
+  hold the impact a little, a longer recovery. The game draws weapon trails, so the body
+  doesn't need smear frames.
+- **Sub-pixel movement for free**: rendering at 4x and reducing means small motions shift edge
+  pixels rather than jumping whole pixels, which keeps idles smooth.
+
+## Checklist for new characters
+
+1. Silhouette reads in solid black.
+2. Five-and-a-half-head proportions, sloping shoulders, outward elbows.
+3. Materials from the muted ramps; saturated colour only where it means something.
+4. Metal shows its reflected band; cloth folds and hems hang.
+5. Anything that hangs (cape, robe, hood, weed, chains) is given sway.
+6. Faces: brows, eyes, a shadow under the nose; a blink in the idle.
+7. Look at it at 1x in the game's torchlight, not only zoomed in.

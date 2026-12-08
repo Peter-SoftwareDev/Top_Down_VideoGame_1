@@ -122,6 +122,12 @@ class Frame:
                 r = 2 * d * nz - LIGHT[2]
                 spec = np.clip(r, 0, 1) ** 18
                 b = 0.14 + 0.66 * np.clip(d * 0.8 + 0.2, 0, 1) ** 1.4 + 0.45 * spec
+                # Polished metal mirrors its surroundings: a dark band where it reflects the
+                # dim floor and walls below the horizon, and a pale sky-band above it. This is
+                # what makes plate read as metal rather than grey cloth.
+                band = np.exp(-((ny - 0.25) / 0.16) ** 2) * 0.22
+                sky = np.exp(-((ny + 0.45) / 0.18) ** 2) * 0.10
+                b = b - band + sky
             # A faint bounce of reflected light along edges turned away from the lamp.
             rim = np.clip((nx * 0.7 + ny * 0.2) * (1 - nz) - 0.3, 0, 1) * 0.5
             b = b + rim * 0.12 + shade
@@ -253,17 +259,18 @@ class Pixels:
         self.h, self.w = m.shape
 
     def tone(self):
-        """Ramp index per pixel (with a little ordered dithering between tones)."""
+        """Ramp index per pixel. No dithering: at character sizes it reads as noise and,
+        being fixed to the screen while the figure moves, it shimmers ("boils") from frame
+        to frame. Tones are banded into clean clusters instead, then lone pixels are tidied."""
         idx = np.full(self.m.shape, -1, np.int16)
-        by = np.tile(BAYER, (self.h // 4 + 1, self.w // 4 + 1))[:self.h, :self.w]
         for k in np.unique(self.m[self.m >= 0]):
             name = MAT_NAMES[k]
             n = len(RAMPS[name])
             sel = self.m == k
             f = np.clip(self.b, 0, 1.2) * (n - 1)
-            dither = 0.0 if name in METALS else by * 0.55
-            i = np.clip(np.floor(f + 0.5 + dither), 0, n - 1)
+            i = np.clip(np.floor(f + 0.5), 0, n - 1)
             idx[sel] = i[sel]
+        idx = self._declutter(idx)
         # Contact shadow: a pixel whose neighbour (part of something else) stands in front of
         # it gets a step darker, so overlapping limbs read clearly.
         dark = np.zeros(self.m.shape, bool)
@@ -275,6 +282,28 @@ class Pixels:
             dark |= (self.m >= 0) & (nm >= 0) & (npart != self.p) & (nz > self.z + 0.6)
         idx = np.where(dark & (idx > 0), idx - 1, idx)
         return idx
+
+    def _declutter(self, idx):
+        """Clusters, not specks: a pixel whose tone differs from every same-material
+        neighbour, while those neighbours agree among themselves, takes their tone."""
+        H, W = idx.shape
+        pi = np.pad(idx, 1, constant_values=-9)
+        pm = np.pad(self.m, 1, constant_values=-1)
+        nbr = []
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            sl = (slice(1 - dy, 1 - dy + H), slice(1 - dx, 1 - dx + W))
+            same = pm[sl] == self.m
+            nbr.append(np.where(same, pi[sl], -9))
+        nbr = np.stack(nbr)
+        valid = nbr >= 0
+        cnt = valid.sum(0)
+        out = idx.copy()
+        for t in range(int(idx.max()) + 1 if idx.size else 0):
+            agree = ((nbr == t) & valid).sum(0)
+            differs = ((nbr == idx) & valid).sum(0) == 0
+            fix = (self.m >= 0) & (cnt >= 3) & differs & (agree >= cnt - 0) & (idx != t)
+            out[fix] = t
+        return out
 
     def image(self, keep_layer=None, idx=None):
         if idx is None:

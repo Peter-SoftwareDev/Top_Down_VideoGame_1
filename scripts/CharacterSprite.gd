@@ -112,8 +112,8 @@ func _compose() -> Image:
 	return out
 
 ## A selective 1px outline round each frame's silhouette (never across frame edges): each
-## edge pixel is a very dark shade of the colour it borders, as in the baked sheets
-## (tools/pixelart/characters.py), rather than flat black everywhere.
+## edge pixel is a dark shade of the colour it borders, lighter on the lit (top and left)
+## side and near-black on the shadow side, as in the baked sheets (tools/pixelart/characters.py).
 func _outline(img: Image, fw: int, fh: int) -> void:
 	var w := img.get_width()
 	var h := img.get_height()
@@ -124,6 +124,7 @@ func _outline(img: Image, fw: int, fh: int) -> void:
 				continue
 			var acc := Color(0, 0, 0, 0)
 			var n := 0
+			var lit := 0
 			for o in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 				var xx: int = x + o.x
 				var yy: int = y + o.y
@@ -135,9 +136,11 @@ func _outline(img: Image, fw: int, fh: int) -> void:
 				if c.a > 0.0:
 					acc += c
 					n += 1
+					lit += 1 if (o.x > 0 or o.y > 0) else -1   # figure to the right/below: our lit side
 			if n > 0:
 				var avg := acc / float(n)
-				img.set_pixel(x, y, Color(avg.r * 0.26 + OUTLINE.r * 0.74, avg.g * 0.26 + OUTLINE.g * 0.74, avg.b * 0.26 + OUTLINE.b * 0.74, 1.0))
+				var k := 0.42 if lit > 0 else 0.16
+				img.set_pixel(x, y, Color(avg.r * k + OUTLINE.r * (1.0 - k), avg.g * k + OUTLINE.g * (1.0 - k), avg.b * k + OUTLINE.b * (1.0 - k), 1.0))
 
 ## A simple normal map: rounded at the silhouette edges, with a little relief from brightness.
 func _normal_map(img: Image) -> Image:

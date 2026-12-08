@@ -30,6 +30,12 @@ def limbs(J, kind):
 
 
 # --- The body ---------------------------------------------------------------------------------
+def _hem_sway(J, hip_y, hem, pts):
+    if hem <= 3.0:
+        return pts
+    return swayed(J, pts, hip_y, hip_y + hem, amount=min(hem / 12.0, 1.0))
+
+
 def torso_points(J, widen=0.0, top=0.0, hem=0.0, flare=1.0):
     """Outline of a garment on the trunk, from the base of the neck down past the hips.
     `widen` for padding and armour, `hem` how far below the hips it hangs, `flare` how much
@@ -41,17 +47,33 @@ def torso_points(J, widen=0.0, top=0.0, hem=0.0, flare=1.0):
     nk = J["neck"][0]
     if d == "right":
         c, w = R["side_chest"] + widen, R["side_waist"] + widen
-        return [(chx - c * 0.55, shy - 1.4 - top), (chx + c * 0.45, shy - 1.5 - top), (chx + c, shy + 1.8),
+        return _hem_sway(J, hy, hem, [(chx - c * 0.55, shy - 1.4 - top), (chx + c * 0.45, shy - 1.5 - top), (chx + c, shy + 1.8),
                 (chx + c * 0.95, shy + 4.5), (hx + w, hy - 2.0), (hx + w + 0.5 * flare + hem * 0.12, hy + hem),
-                (hx - w - 0.3 * flare - hem * 0.1, hy + hem), (hx - w - 0.2, hy - 2.5), (chx - c - 0.2, shy + 3.0), (chx - c, shy + 0.5)]
+                (hx - w - 0.3 * flare - hem * 0.1, hy + hem), (hx - w - 0.2, hy - 2.5), (chx - c - 0.2, shy + 3.0), (chx - c, shy + 0.5)])
     sl, sr = J["sh_l"], J["sh_r"]
     c, w, hh = R["chest_hw"] + widen, R["waist_hw"] + widen, R["hip_hw"] + 1.6 + widen
     # From the neck the shoulders slope down to the arm sockets; the chest narrows to the
-    # waist and the cloth spreads again over the hips.
-    return [(nk - 1.3, shy - 2.0 - top), (nk + 1.3, shy - 2.0 - top), (sr[0] - 0.2 + widen * 0.4, sr[1] - 0.6 - top),
+    # waist and the cloth spreads again over the hips. Long skirts swing a little.
+    return _hem_sway(J, hy, hem, [(nk - 1.3, shy - 2.0 - top), (nk + 1.3, shy - 2.0 - top), (sr[0] - 0.2 + widen * 0.4, sr[1] - 0.6 - top),
             (sr[0] + 0.3 + widen * 0.5, sr[1] + 0.8), (chx + c, shy + 3.2), (hx + w, hy - 2.2),
             (hx + hh + flare * 0.4 + hem * 0.12, hy + hem), (hx - hh - flare * 0.4 - hem * 0.12, hy + hem),
-            (hx - w, hy - 2.2), (chx - c, shy + 3.2), (sl[0] - 0.3 - widen * 0.5, sl[1] + 0.8), (sl[0] + 0.2 - widen * 0.4, sl[1] - 0.6 - top)]
+            (hx - w, hy - 2.2), (chx - c, shy + 3.2), (sl[0] - 0.3 - widen * 0.5, sl[1] + 0.8), (sl[0] + 0.2 - widen * 0.4, sl[1] - 0.6 - top)])
+
+
+def swayed(J, pts, top_y, bottom_y, amount=1.0):
+    """Let the lower part of a hanging garment trail and swing: points move more the lower
+    they hang. Facing you or away it swings side to side; in profile it streams back."""
+    sw = J.get("sway", 0.0) * amount
+    tr = J.get("trail", 0.0) * amount
+    out = []
+    span = max(bottom_y - top_y, 1e-3)
+    for x, y in pts:
+        k = max(0.0, min(1.0, (y - top_y) / span)) ** 1.5
+        if J["dir"] == "right":
+            out.append((x - k * (tr * 1.6 + abs(sw) * 0.6), y - k * abs(sw) * 0.5))
+        else:
+            out.append((x + k * sw * 1.4, y))
+    return out
 
 
 def arm(F, J, A, mat_upper, mat_fore, mat_hand, layer, zoff=0.0, grow=0.0, part="", hand=True, upper=True, fore=True):
@@ -189,7 +211,7 @@ def body_details(img, P, J, look):
         for sx in (-1, 1):
             ex = hx + sx * sep
             p(ex, ey - 1.0, col(look["hair"], 1) if look["hair_style"] != "bald" else col(skin, 2))   # brow ridge
-            p(ex, ey, eye)
+            p(ex, ey, col(skin, 2) if J.get("blink") else eye)        # a blink now and then
             if big:
                 p(ex - sx, ey, col(skin, 2))
         p(hx, hy + 1.2, col(skin, 2))                     # shadow under the nose
@@ -198,7 +220,7 @@ def body_details(img, P, J, look):
     elif d == "right":
         ex = hx + rx - 1.4
         p(ex, hy - 0.9, col(look["hair"], 1) if look["hair_style"] != "bald" else col(skin, 2))
-        p(ex, hy + 0.1, eye)
+        p(ex, hy + 0.1, col(skin, 2) if J.get("blink") else eye)
         if not look["beard"]:
             p(hx + rx - 0.4, hy + 2.2, col(skin, 2))
     # Belt.
@@ -247,7 +269,7 @@ def _cloak_points(J, length, width, ragged):
             pts += [(back + 3.0, bottom - 1.6), (back + 4.0, bottom - 0.4), (chx - 0.2, hy)]
         else:
             pts += [(back + 4.4, bottom), (chx - 0.2, hy)]
-        return pts
+        return swayed(J, pts, shy + 1, bottom)
     w = R["shoulder_hw"] + width
     pts = [(chx - w + 0.8, shy - 1.2), (chx + w - 0.8, shy - 1.2), (chx + w + 0.8, shy + 1.5), (chx + w + 1.6, bottom - 1)]
     if ragged:
@@ -258,7 +280,7 @@ def _cloak_points(J, length, width, ragged):
     else:
         pts += [(chx - w - 1.6, bottom)]
     pts += [(chx - w - 1.6, bottom - 1), (chx - w - 0.8, shy + 1.5)]
-    return pts
+    return swayed(J, pts, shy + 1, bottom)
 
 
 def draw_back(F, J, tier):

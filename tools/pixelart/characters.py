@@ -45,23 +45,29 @@ def frame_slots():
 
 
 def outline(img):
-    """A selective outline: each edge pixel takes a very dark shade of the colour it borders,
-    so silhouettes read without a hard black line everywhere."""
+    """A selective outline. Each edge pixel is a dark shade of the colour it borders, lighter
+    on the side the light comes from (top and left) and near-black on the shadow side, so the
+    silhouette reads without a hard, uniform line."""
     a = img[..., 3] > 0
     out = img.copy()
     acc = np.zeros(img.shape[:2] + (3,), np.float32)
     n = np.zeros(img.shape[:2], np.float32)
+    lit = np.zeros(img.shape[:2], np.float32)
     pa = np.pad(a, 1)
     pc = np.pad(img[..., :3], ((1, 1), (1, 1), (0, 0))).astype(np.float32)
     H, W = a.shape
     for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
-        na = pa[1 - dy:1 - dy + H, 1 - dx:1 - dx + W]     # the neighbour, no wrapping round the edges
-        nc = pc[1 - dy:1 - dy + H, 1 - dx:1 - dx + W]
+        na = pa[1 + dy:1 + dy + H, 1 + dx:1 + dx + W]     # the neighbour at (y+dy, x+dx)
+        nc = pc[1 + dy:1 + dy + H, 1 + dx:1 + dx + W]
         acc += nc * na[..., None]
         n += na
+        # The figure lies to the right of / below this edge pixel: we're on its lit side.
+        lit += na * (1.0 if (dx > 0 or dy > 0) else -1.0)
     edge = (~a) & (n > 0)
     avg = acc / np.maximum(n, 1)[..., None]
-    out[edge, :3] = (avg[edge] * 0.26 + OUTLINE * 0.74).astype(np.uint8)
+    k = np.where(lit > 0, 0.42, 0.16)[..., None]          # how much of the bordering colour shows through
+    col_ = avg * k + OUTLINE * (1 - k)
+    out[edge, :3] = col_[edge].astype(np.uint8)
     out[edge, 3] = 255
     return out
 
@@ -492,11 +498,12 @@ def forge_details(img, P, J):
     cx, cy = J["chest"]
     # The forge's heat shows through the seams of the plate: a dull glow, hottest at the heart.
     if d != "up":
-        for yy in range(int(cy + 1), int(cy + 13)):
-            p(cx, yy, col("molten", 2 if yy % 4 else 3))
-        for xx in range(int(cx - 6), int(cx + 7)):
-            p(xx, cy + 7, col("molten", 1))
-        p(cx, cy + 3, col("molten", 5)); p(cx, cy + 4, col("molten", 4))
+        # Heat seeping from the gaps where the breastplate meets the side plates, and a dull
+        # glow at the heart, as if the man inside were a banked fire.
+        for sx in ((-3.5, 3.5) if d == "down" else (2.0,)):
+            for yy in range(int(cy + 2), int(cy + 11)):
+                p(cx + sx, yy, col("molten", 1 if yy % 3 else 2))
+        p(cx, cy + 4, col("molten", 3))
     for L in limbs(J, "leg"):
         q = lerp(L["knee"], L["foot"], 0.45)
         p(q[0], q[1], col("molten", 3))
