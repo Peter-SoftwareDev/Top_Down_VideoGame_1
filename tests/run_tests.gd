@@ -1250,6 +1250,7 @@ func _run() -> void:
 	await _floor_events()
 	await _music()
 	await _temperaments()
+	await _squad()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -3073,5 +3074,89 @@ func _temperaments() -> void:
 	_check("...strikes while you're mid-swing, and a blow from behind hurts one more",
 		sly.state == sly.State.WINDUP and sly.backstab_bonus() == 1, [sly.state])
 	p.swing_time = 0.0
+	scene.debug_panel.clear_wave()
+	await _step(3)
+
+## The squad brain: attackers from different sides, flankers, safe spots, danger memory.
+func _squad() -> void:
+	await _floor_scene()
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	scene._load_floor(3)
+	await _step(8)
+	scene.wave_break = 1e9
+	var sq = scene.squad
+	var centre: Vector2 = scene.level.world(Vector2(1100, 1000))
+	p.global_position = centre
+	p.aim = Vector2.RIGHT
+	scene.wave = 1
+	var right := []
+	for k in 4:
+		var e = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+		right.append(e)
+	var left = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	for k in 4:
+		right[k].global_position = centre + Vector2(80 + 15 * k, -30 + 20 * k)
+		right[k].set_physics_process(false)
+	left.global_position = centre + Vector2(-150, 0)
+	left.set_physics_process(false)
+	sq.plan()
+	var holders: Array = get_nodes_in_group("enemy").filter(func(x): return x.has_token)
+	_check("attack slots go to men on different sides (the one behind you included), not just the nearest two",
+		holders.size() == 2 and left.has_token, holders.size())
+	var lead: Node = holders[0] if holders[0] != left else holders[1]
+	var flanker: Node = null
+	for e in get_nodes_in_group("enemy"):
+		if e.squad_role == "flank":
+			flanker = e
+	var lead_a: float = (lead.global_position - centre).angle()
+	_check("a waiting man is sent round to flank, opposite the attacker",
+		flanker != null and absf(angle_difference((flanker.squad_spot - centre).angle(), lead_a)) > 2.2, flanker.squad_spot - centre if flanker != null else null)
+	var roles := {}
+	for e in get_nodes_in_group("enemy"):
+		roles[e.squad_role] = roles.get(e.squad_role, 0) + 1
+	_check("the rest hold the ring round you", roles.get("ring", 0) >= 1, roles)
+	# They go to their spots.
+	for e in get_nodes_in_group("enemy"):
+		e.set_physics_process(true)
+	var w: Node = flanker
+	for i in 90:
+		await physics_frame
+	_check("...and go there", w.global_position.distance_to(w.squad_spot) < 40.0, w.global_position.distance_to(w.squad_spot))
+	scene.debug_panel.clear_wave()
+	await _step(3)
+	# Spots keep off the Drop's edge and away from where a friend just died.
+	var rim: Vector2 = scene.level.world(Vector2(800, 600))   # The north pit runs y 380-520.
+	var spot: Vector2 = sq.safe_spot(rim, -PI / 2, 118.0)
+	var edge_ok := true
+	for o in [Vector2.ZERO, Vector2(30, 0), Vector2(-30, 0), Vector2(0, 30), Vector2(0, -30)]:
+		if Fx.hazard_at(p, spot + o) != "":
+			edge_ok = false
+	var reckless: Vector2 = sq.safe_spot(rim, -PI / 2, 60.0, true)
+	_check("a squad spot that would be on the Drop's edge moves off it (the bloodthirsty don't mind)",
+		edge_ok and Fx.hazard_at(p, reckless) == "", [scene.level.to_local(spot)])
+	sq.remember(centre + Vector2(118, 0), "pit")
+	var avoid: Vector2 = sq.safe_spot(centre, 0.0, 118.0)
+	_check("...and away from where a friend has just gone in", avoid.distance_to(centre + Vector2(118, 0)) >= 80.0 and sq.is_dangerous(centre + Vector2(110, 0)),
+		avoid - centre)
+	sq.danger.clear()
+	# On the move, they feel for the edge.
+	var g = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	g.set_physics_process(false)
+	var rim_at: Vector2 = scene.level.world(Vector2(800, 450))
+	while Fx.hazard_at(p, rim_at) != "":
+		rim_at.y += 2.0
+	g.global_position = rim_at + Vector2(0, 18)   # Just below the pit's rim.
+	Engine.get_physics_frames()
+	var push := Vector2.ZERO
+	for i in 4:
+		await physics_frame
+		push = g._danger_push()
+	g.set_temperament("bloodthirsty")
+	var reckless_push: Vector2 = g._danger_push()
+	_check("on the move they shy away from a pit's edge; the bloodthirsty don't", push.y > 0.2 and reckless_push.length() < 0.05, [push, reckless_push])
 	scene.debug_panel.clear_wave()
 	await _step(3)

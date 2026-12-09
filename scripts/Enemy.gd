@@ -104,6 +104,11 @@ var ranged := false
 ## Chance to follow a lunge with a quick second strike.
 var combo_chance := 0.0
 const ORBIT_RADIUS := 105.0
+## The squad brain's orders (Squad.gd): "flank", "cut", "ring" (or "" for none), and where.
+var squad_role := ""
+var squad_spot := Vector2.INF
+var squad_spot_ms := 0
+var _edge_push := Vector2.ZERO
 var _orbit_angle := 0.0
 var _orbit_dir := 1.0
 # Pathfinding: follow a grid path when a straight line to the target is blocked.
@@ -857,9 +862,21 @@ func _fears_fire() -> bool:
 	return not fire_immune and burn_time <= 0.0
 
 ## Keep out of trouble: fire on the ground, live steam jets, and (when hunting you) the
-## braziers, coils and valves you could kick at him.
+## braziers, coils and valves you could kick at him, pit edges, and where a friend just died.
+## The bloodthirsty don't watch their footing.
 func _danger_push() -> Vector2:
 	var push := Vector2.ZERO
+	if hunting and temperament != Temperament.BLOODTHIRSTY:
+		if (Engine.get_physics_frames() + get_instance_id()) % 4 == 0:
+			_edge_push = Vector2.ZERO
+			for k in 8:
+				var dir := Vector2.from_angle(TAU * k / 8.0)
+				if Fx.hazard_at(self, global_position + dir * 38.0) != "":
+					_edge_push -= dir
+			var squad := get_tree().get_first_node_in_group("squad")
+			if squad != null:
+				_edge_push += squad.danger_push(global_position) * 1.5
+		push += _edge_push * 0.6
 	if _fears_fire():
 		var field := get_tree().get_first_node_in_group("fire_field")
 		if field != null:
@@ -1013,8 +1030,23 @@ func _do_chase(delta: float) -> void:
 			return
 	_move_toward(target_point, chase_speed, delta)
 
-## Waiting for an attack slot: circle the player at a distance, closing in like a pack.
+## Waiting for an attack slot: go to the spot the squad gave him (a flank, a cut-off, a place
+## in the ring); without orders, circle the player at a distance like a pack.
 func _orbit(delta: float) -> void:
+	if squad_role != "" and squad_spot != Vector2.INF and Time.get_ticks_msec() - squad_spot_ms < 800:
+		if global_position.distance_to(squad_spot) > 10.0:
+			# Go round the player, never through him: step round the circle a bit at a time.
+			var c: Vector2 = player.global_position
+			var my_a := (global_position - c).angle()
+			var to_a := (squad_spot - c).angle()
+			var r := maxf(squad_spot.distance_to(c), 100.0)
+			var step := clampf(angle_difference(my_a, to_a), -0.7, 0.7)
+			var goal := squad_spot if absf(angle_difference(my_a, to_a)) < 0.7 else c + Vector2.from_angle(my_a + step) * r
+			_move_toward(goal, chase_speed * (0.95 if squad_role == "flank" else 0.85), delta)
+		else:
+			velocity = Vector2.ZERO
+		_face_dir((player.global_position - global_position).normalized(), delta, 8.0)
+		return
 	_orbit_angle += _orbit_dir * 0.6 * delta
 	var spot := player.global_position + Vector2.RIGHT.rotated(_orbit_angle) * ORBIT_RADIUS
 	_move_toward(spot, chase_speed * 0.8, delta)

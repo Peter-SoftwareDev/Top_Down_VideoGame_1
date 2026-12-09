@@ -117,6 +117,9 @@ const COILS := [
 const FireField = preload("res://scripts/FireField.gd")
 const FloorEvents = preload("res://scripts/FloorEvents.gd")
 const Temperament = preload("res://scripts/Temperament.gd")
+const SquadScript = preload("res://scripts/Squad.gd")
+## The hunters' squad brain (the wave game): who attacks, flanks and cuts you off.
+var squad: Node
 var temper_rng := RandomNumberGenerator.new()
 const MusicScript = preload("res://scripts/Music.gd")
 ## The layered fight music (the wave game only; the stealth room keeps its silence).
@@ -251,6 +254,9 @@ func _ready() -> void:
 		music = MusicScript.new()
 		music.main = self
 		add_child(music)
+		squad = SquadScript.new()
+		squad.main = self
+		add_child(squad)
 		hud.setup(self, player)
 		_apply_loadout(1)   # Blade + kick
 		# A weak start: everything else is earned between waves.
@@ -341,7 +347,8 @@ func _physics_process(delta: float) -> void:
 	chain_timer = maxf(chain_timer - delta, 0.0)
 	if chain_timer <= 0.0:
 		chain = 0
-	_update_attack_slots()
+	if squad == null:
+		_update_attack_slots()   # (The squad brain plans the attacks when there is one.)
 	if wave_alive <= 0 and Input.is_action_just_pressed("trees"):
 		toggle_trees()
 	if cage_due:
@@ -588,6 +595,8 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 			_wave_cleared()
 		return
 	kills[cause] = kills.get(cause, 0) + 1
+	if squad != null:
+		squad.remember(enemy.global_position, cause)
 	for o in get_tree().get_nodes_in_group("enemy"):
 		if o != enemy and not o.is_dying() and o.has_method("ally_fell") and o.global_position.distance_to(enemy.global_position) < 260.0:
 			o.ally_fell(enemy.global_position, cause)
