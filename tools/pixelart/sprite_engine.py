@@ -52,6 +52,8 @@ RAMPS = {
     # Metal: grey iron (not blue), aged bronze, worn gold.
     "iron":       ["131315", "222326", "35373b", "4c4f54", "676a6f", "8b8e92", "b8babc"],
     "dark_iron":  ["0e0e10", "19191c", "262629", "35353a", "47474d", "5d5d63"],
+    # Mail: rings scatter the light, so it reads as a duller, textured grey beside plate.
+    "mail":       ["121214", "1e1f22", "2d2f33", "3f4246", "54575b", "6d7073", "878a8c"],
     "bronze":     ["1b120b", "2f2013", "47301b", "614425", "7c5a32", "987343", "b69460"],
     "gold":       ["21170c", "3a2912", "573d18", "77551f", "96702d", "b38d45", "cfae6c"],
     "red":        ["1a0d0f", "2d1416", "451d1d", "5f2824", "7a372d", "93493a", "a95f4c"],

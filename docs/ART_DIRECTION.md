@@ -64,41 +64,101 @@ shading is added.
 
 ## Proportion and anatomy
 
-- About **five and a half heads** tall for people (bosses and brutes keep the same rule on
-  bigger bodies). Small sprites tend to exaggerate the head; we deliberately don't, for a
-  grounded look.
-- **Sloping shoulders**, a chest that narrows to the waist, the cloth spreading again over
-  the hips.
+- **Measure from real landmarks.** Chin, shoulder (acromion), hip joint, knee and ankle sit
+  where they do on a real man, scaled to the body below the chin; only the head is drawn a
+  little large for readability. That makes people about **five heads** tall (bosses and brutes
+  keep the same rule on bigger bodies). *Engine:* `HUMAN`, `BRUTE` and `BOSS` in `people.py`.
+- **Shoulders wider than the chest.** The arms hang *outside* the trunk, so there is a sliver of
+  daylight between arm and waist, closed by the hands at the hips. A chest as wide as the
+  shoulders makes a sack with the arms glued to it. Hanging arms sit a little in front of the
+  trunk, so a contact line separates them.
+- **A visible neck**, the shoulders sloping down from it; shoulders set too low read as hunched.
 - **Tapered limbs**: a shoulder cap, the upper arm narrowing to the elbow, a forearm that
   swells below the elbow and narrows to the wrist; a thigh tapering to the knee and a calf.
-- **Elbows bow outward**, never in towards the body; hanging arms are nearly straight, with the
-  forearm angling slightly away from the body (the carrying angle).
-- **Contrapposto at rest**: weight on one leg, the hip shifted, shoulders tilting the other way.
+- **Hands reach mid-thigh**: the wrist level with the crotch. In profile the hanging hand sits
+  at the side of the thigh, a little forward, never at the groin.
+- **Elbows bow outward**, never in towards the body. Facing the camera, an arm swinging towards
+  or away from you bends mostly in depth, so the elbow stays near the line from shoulder to hand
+  (foreshortened, not splayed into a hands-on-hips pose).
+- **Contrapposto at rest**: the pelvis slides over the weight leg and that hip rises, the weight
+  leg slants in so its foot sits under the body, the free leg's knee softens and turns in, the
+  shoulders tilt the other way and the head settles over the weight foot. Keep it gentle: at
+  this size a strong shift reads as a drunken lean.
+- **Feet clear the frame.** Every figure stands a pixel above the bottom of its frame so the
+  outline under the soles isn't cut off (`_foot_room()`; the game's `lift` is a pixel lower).
 
 ## Animation
 
 - **Walk**: contact and passing poses; 8 frames. The body is **highest on the passing pose**
-  and lowest on contact (about a pixel). Arms swing opposite the legs.
+  and lowest on contact (about a pixel). A step is about two thirds of a leg long, not a
+  lunge. The front foot lands **heel first** (toe up) and the back foot **pushes off its toes**
+  (heel up). Arms swing opposite the legs; facing you, only the arm swinging towards you
+  rises, never both at once.
 - **Planted feet stay put**; a sliding foot reads as skating.
 - **Secondary motion**: cloaks, capes, hoods and long robes trail the body by a beat and swing.
   In profile they stream back; facing you they swing side to side. Attacks throw the cloth the
   other way from the lunge. *Engine:* `J["sway"]`, `J["trail"]`, `humans.swayed()`.
-- **Idle**: a breathing rise and fall, a stirring cloak, and a **blink**.
-- **Attacks**: short anticipation (too long feels like input lag), a decisive strike pose,
+- **Idle**: breathing lifts the **chest and shoulders** (the hips stay put), a stirring cloak,
+  and a **blink**.
+- **Attacks come off a braced stance**: the lead foot (the off-hand side) steps in, the rear foot
+  braces behind, the knees soften; a thrust is a lunge. Feet together makes every blow look
+  weightless. Wind-ups read clearly: a fist drawn back beside the ribs, a blade cocked by the
+  ear, two hands gathered above the head for a smash (never arms straight up: that's cheering).
+- **Attack timing**: short anticipation (too long feels like input lag), a decisive strike pose,
   hold the impact a little, a longer recovery. The game draws weapon trails, so the body
   doesn't need smear frames.
 - **Sub-pixel movement for free**: rendering at 4x and reducing means small motions shift edge
   pixels rather than jumping whole pixels, which keeps idles smooth.
 
+## Faces
+
+- **Two eyes a pixel either side of the bridge of the nose, under a brow.** The brow is the
+  skin under it one tone darker (it keeps the light's direction); without it a face this small
+  reads blank. A shadow under the nose, a mouth if there's no beard. *Engine:*
+  `humans.body_details()`; brows and shadows only ever land on bare skin.
+- **Hair from behind**: cropped hair stops at the nape, so the neck shows; long hair falls to
+  the collar.
+- Helmets and hoods throw the brow into shadow; the eyes look out from under the brim.
+
+## Arms and armour
+
+Grounded first: every piece is modelled on a real one, worn the way it was worn. The old
+empire's relics (tier 3) and the bosses are where a little fantasy is allowed: bronze of an
+older age, Rift glass, forge heat in the seams.
+
+| Piece | Modelled on | What makes it read |
+|---|---|---|
+| Hood | 14th-century hood with a shoulder cape and liripipe | the face in shadow under the rim; the tail down the back |
+| Gaolwarden helm | kettle hat (chapel de fer) over a mail coif | a domed crown with a ridge; the brim's top seen from above as a crescent *above* the eyes, never a band across them (that reads as goggles) |
+| Imperial bronze helm | Roman imperial-Gallic helm | brow ridge, hinged cheek pieces framing the face, a flared neck guard, a fore-and-aft crest |
+| Leather jerkin | sleeveless jerkin over a linen shirt | front lacing, a belt, a short flared skirt; the shirt sleeves show |
+| Mail and tabard | mail hauberk with elbow sleeves, open-sided tabard | mail as **rows of rings** (every other row a tone darker on the lit side, counted from the chest so it moves with the body); never a checker, which is dither noise. The tabard belted, the key on the breast |
+| Bronze cuirass | anatomical muscle cuirass with pteruges | sternum and pectoral lines, two shoulder lames, leather strips with studs; the Rift-glass inset |
+| Gloves, gauntlets | gauntlet-cuffed gloves; hourglass gauntlets | a flared cuff wider than the wrist |
+| Leg wraps, boots, greaves | winingas; calf boots; greaves, poleyns, sabatons | cross-gartering; a turned-down boot top; a knee cop with a side wing |
+| Cloaks | a half-circle cloak pinned on the right shoulder | from the front it hangs *behind* you: only the drape over the shoulders and the brooch show (not a coat). From behind, folds fall from the shoulders |
+| Gaolwarden (boss) | 13th-century great helm | the flat top plate seen from above, a drum narrowing to the crown, a brass cross down the face with the sights either side |
+| Forgemaster (boss) | hounskull bascinet, plate harness | the snouted visor and mail aventail, a ridged breastplate, a fauld of lames at the hips, **laminated pauldrons** stepping down the arm and couters at the elbows. Round balls for shoulders and knees read as a toy soldier |
+
+Plate is metal (reflected horizon band, sharp glint); mail is a duller, matte grey (`mail`
+ramp) so the two read apart at a glance.
+
+**Paper-doll order.** Each gear layer keeps only the pixels where it lies in front of the body,
+so the stacking order in `CharacterSprite.ORDER` only settles gear against gear. The cloak
+goes after the torso and hands facing you (so its drape over the shoulders shows) and from
+behind; in profile it goes first. `characters.lineup()` stacks the preview the same way.
+
 ## Checklist for new characters
 
 1. Silhouette reads in solid black.
-2. Five-and-a-half-head proportions, sloping shoulders, outward elbows.
+2. Five-head proportions from real landmarks, shoulders wider than the chest, a visible neck,
+   outward elbows, hands at mid-thigh.
 3. Materials from the muted ramps; saturated colour only where it means something.
 4. Metal shows its reflected band; cloth folds and hems hang.
 5. Anything that hangs (cape, robe, hood, weed, chains) is given sway.
-6. Faces: brows, eyes, a shadow under the nose; a blink in the idle.
-7. Look at it at 1x in the game's torchlight, not only zoomed in.
+6. Attacks come off a braced stance; armour is modelled on a real piece.
+7. Faces: brows, eyes, a shadow under the nose; a blink in the idle.
+8. Look at it at 1x in the game's torchlight, not only zoomed in.
 
 ## Set dressing
 

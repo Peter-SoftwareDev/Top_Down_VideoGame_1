@@ -34,6 +34,12 @@ ROOT = st.ROOT
 OUT = os.path.join(ROOT, "assets", "art", "chars")
 PREV = st.OUT
 COLS, ROWS = 8, len(DIRS) * len(ANIMS)
+# How the game stacks the human layers for each facing (keep in step with CharacterSprite.ORDER).
+LAYER_ORDER = {
+    "down": ["body", "feet", "torso", "hands", "back", "head"],
+    "right": ["back", "body", "feet", "torso", "hands", "head"],
+    "up": ["body", "feet", "torso", "hands", "back", "head"],
+}
 OUTLINE = np.array([13, 11, 20])
 
 
@@ -348,14 +354,17 @@ def warden_extras(F, J):
     for A in limbs(J, "arm"):
         arm(F, J, A, "iron", "iron", "dark_leather", 1, zoff=0.1, grow=0.3)
     F.polygon(torso_points(J, widen=0.5, hem=R["thigh"] * 0.85, flare=2.0), "red", 0.65 if d != "up" else 1.5, "surcoat", 1, round_px=1.4, curve=0.35)
-    # The great helm: a flat-topped iron drum.
-    k = rx / 3.2
+    # The great helm (13th century): an iron drum a little narrower at the crown, its flat top
+    # plate seen from above, a brass cross down the face (see warden_details).
+    top = hy - ry - 0.6
     if d == "right":
-        F.polygon([(hx - rx - 0.8, hy - ry - 0.6), (hx + rx + 0.9, hy - ry - 0.6), (hx + rx + 1.3, hy + 0.2), (hx + rx + 0.8, hy + ry + 1.2),
-                   (hx - rx - 0.8, hy + ry + 1.4)], "iron", 0.9, "helm", 1, round_px=1.0, curve=0.5)
+        F.polygon([(hx - rx - 0.5, top), (hx + rx + 0.5, top), (hx + rx + 1.3, hy + 0.2), (hx + rx + 0.8, hy + ry + 1.2),
+                   (hx - rx - 0.9, hy + ry + 1.4), (hx - rx - 1.0, hy)], "iron", 0.9, "helm", 1, round_px=1.0, curve=0.5)
+        F.ellipse((hx + 0.1, top + 0.2), rx + 0.6, 1.0, "iron", 0.92, "helm_top", 1, shade=0.06)
     else:
-        F.polygon([(hx - rx - 0.9, hy - ry - 0.6), (hx + rx + 0.9, hy - ry - 0.6), (hx + rx + 1.1, hy + ry + 1.4), (hx - rx - 1.1, hy + ry + 1.4)],
-                  "iron", 0.9, "helm", 1, round_px=1.0, curve=0.9)
+        F.polygon([(hx - rx - 0.5, top), (hx + rx + 0.5, top), (hx + rx + 1.1, hy + 0.4), (hx + rx + 1.1, hy + ry + 1.4),
+                   (hx - rx - 1.1, hy + ry + 1.4), (hx - rx - 1.1, hy + 0.4)], "iron", 0.9, "helm", 1, round_px=1.0, curve=0.9)
+        F.ellipse((hx, top + 0.3), rx + 0.5, 1.2, "iron", 0.92, "helm_top", 1, shade=0.06)
     hipx, hipy = J["hip"]
     if d != "up":
         kx = hipx + (R["waist_hw"] + 1.2 if d == "down" else R["side_waist"] + 0.6)
@@ -370,16 +379,24 @@ def warden_details(img, P, J):
     rx, ry = R["head_r"]
     if d == "down":
         for x in np.arange(hx - rx - 0.5, hx + rx + 1.0, 1.0):
-            p(x, hy - 0.6, (12, 10, 12))                          # the eye slit
+            p(x, hy - 1.6, col("gold", 3))                         # the brass brow band
+            p(x, hy - 0.6, (12, 10, 12))                          # the sights
         p(hx - 1.6, hy - 0.6, col("red", 5)); p(hx + 1.6, hy - 0.6, col("red", 5))   # eyes catching the torchlight
-        for y in np.arange(hy - ry - 0.2, hy + ry + 1.2, 1.0):
-            p(hx, y, col("iron", 5) if y < hy - 1 or y > hy else (12, 10, 12))         # the reinforcing ridge
-        for (ox, oy) in ((-2, 2), (-2, 3.4), (2, 2), (2, 3.4), (-3.2, 2.7), (3.2, 2.7)):
-            p(hx + ox, hy + oy, (16, 14, 16))                      # breathing holes in a cross
+        for y in np.arange(hy - 1.6, hy + ry + 1.2, 1.0):
+            p(hx, y, col("gold", 4) if y < hy - 1 else col("gold", 3))                # the brass cross down the face
+        for (ox, oy) in ((-1.6, 2), (-1.6, 3.2), (1.6, 2), (1.6, 3.2), (-2.6, 2.6), (2.6, 2.6)):
+            p(hx + ox, hy + oy, (16, 14, 16))                      # breaths either side of the cross
+    elif d == "up":
+        for x in np.arange(hx - rx - 0.5, hx + rx + 1.0, 1.0):
+            p(x, hy - 1.6, col("gold", 3))
     elif d == "right":
+        for x in np.arange(hx - rx - 0.5, hx + rx + 1.5, 1.0):
+            p(x, hy - 1.6, col("gold", 3))
         for x in np.arange(hx - 0.5, hx + rx + 1.5, 1.0):
             p(x, hy - 0.6, (12, 10, 12))
         p(hx + rx - 0.4, hy - 0.6, col("red", 5))
+        for y in np.arange(hy - 1.6, hy + ry + 1.2, 1.0):
+            p(hx + rx + 0.6, y, col("gold", 3))
         for (ox, oy) in ((rx - 0.5, 2.2), (rx - 1.5, 3.2), (rx - 0.5, 3.6)):
             p(hx + ox, hy + oy, (16, 14, 16))
     # A key embroidered on the surcoat.
@@ -452,10 +469,33 @@ def forge_extras(F, J):
     R = J["R"]
     from humans import torso_points
     F.polygon(torso_points(J, widen=1.2, hem=-1.0), "dark_iron", 0.7, "plate", 1, round_px=3.0, curve=0.9)
-    for s in (["sh_l", "sh_r"] if d != "right" else ["sh_near"]):
-        F.ellipse((J[s][0], J[s][1] - 0.6), 4.6, 3.2, "dark_iron", 1.5, "pauldron_" + s, 1)
+    hipx, hipy = J["hip"]
+    # A fauld: hooped lames over the hips, each overlapping the one below.
+    for i in range(3):
+        y0 = hipy - 1.6 + i * 1.9
+        w = (R["waist_hw"] + 1.4 + i * 0.6) if d != "right" else (R["side_waist"] + 1.2 + i * 0.4)
+        F.polygon([(hipx - w, y0), (hipx + w, y0), (hipx + w + 0.3, y0 + 2.3), (hipx - w - 0.3, y0 + 2.3)], "dark_iron", 0.75 - i * 0.03,
+                  "fauld%d" % i, 1, round_px=0.8, curve=0.8)
+    # Laminated pauldrons: three lames stepping down the arm (not a ball), and couters at the elbows.
+    ar = R["arm_r"][0]
+    for A in limbs(J, "arm"):
+        if d == "right" and A["slot"] == "far":
+            continue
+        x, y = A["sh"]
+        e = A["elbow"]
+        for i, (dy, gx, gy) in enumerate(((-0.6, 1.7, 1.8), (1.3, 1.4, 1.3), (2.9, 1.1, 1.1))):
+            q = lerp((x, y + dy), (e[0], e[1]), 0.08 * i)
+            F.ellipse(q, ar + gx, gy + (0.4 if i == 0 else 0.0), "dark_iron", A["z"] + 0.7 - i * 0.04, "lame%d_%s" % (i, A["slot"]), 1)
+        F.ellipse(e, ar * 0.9 + 0.6, ar * 0.8 + 0.5, "dark_iron", A["z"] + 0.6, "couter_" + A["slot"], 1)
     hx, hy = J["head"]
     rx, ry = R["head_r"]
+    # A mail aventail hangs from the bascinet over the throat and shoulders.
+    if d != "right":
+        F.polygon([(hx - rx - 1.0, hy + ry * 0.5), (hx + rx + 1.0, hy + ry * 0.5), (hx + rx + 2.6, hy + ry + 2.6), (hx, hy + ry + 3.4),
+                   (hx - rx - 2.6, hy + ry + 2.6)], "mail", 0.88, "aventail", 1, round_px=1.0)
+    else:
+        F.polygon([(hx - rx - 0.8, hy + ry * 0.3), (hx + rx * 0.6, hy + ry * 0.7), (hx + rx * 0.8, hy + ry + 2.2), (hx - rx - 1.8, hy + ry + 2.6)],
+                  "mail", 0.88, "aventail", 1, round_px=1.0)
     # A bascinet: a tall pointed skull and a snouted visor, blackened by the forge.
     if d == "right":
         F.polygon([(hx - rx - 0.8, hy + ry + 0.8), (hx - rx - 1.0, hy - 1.0), (hx - 1.0, hy - ry - 2.6), (hx + rx * 0.4, hy - ry - 0.8),
@@ -464,10 +504,16 @@ def forge_extras(F, J):
         F.polygon([(hx - rx - 0.9, hy + ry + 1.0), (hx - rx - 1.0, hy - 0.6), (hx - rx * 0.4, hy - ry - 1.6), (hx, hy - ry - 2.8),
                    (hx + rx * 0.4, hy - ry - 1.6), (hx + rx + 1.0, hy - 0.6), (hx + rx + 0.9, hy + ry + 1.0)], "dark_iron", 0.9, "helm", 1, round_px=1.2, curve=0.9)
         if d == "down":
-            F.ellipse((hx, hy + 0.9), rx * 0.75, ry * 0.75, "dark_iron", 0.95, "visor", 1)
+            # The hounskull visor: a snout pointing at you, catching the light along its ridge.
+            F.ellipse((hx, hy + 0.9), rx * 0.8, ry * 0.8, "dark_iron", 0.95, "visor", 1)
+            F.ellipse((hx, hy + 1.3), rx * 0.42, ry * 0.45, "dark_iron", 1.0, "snout", 1, shade=0.05)
     for L in limbs(J, "leg"):
-        F.capsule(L["knee"], L["foot"], R["leg_r"][0] * 0.9 + 0.8, R["leg_r"][1] + 0.8, "dark_iron", L["z"] + 0.3, "greave_" + L["slot"], 1)
-        F.ellipse(L["knee"], R["leg_r"][0] + 0.8, R["leg_r"][0], "dark_iron", L["z"] + 0.35, "knee_" + L["slot"], 1)
+        F.capsule(L["hip"], L["knee"], R["leg_r"][0] + 0.5, R["leg_r"][0] * 0.8 + 0.5, "dark_iron", L["z"] + 0.28, "cuisse_" + L["slot"], 1)
+        F.capsule(L["knee"], L["foot"], R["leg_r"][0] * 0.8 + 0.6, R["leg_r"][1] + 0.7, "dark_iron", L["z"] + 0.3, "greave_" + L["slot"], 1)
+        F.ellipse(L["knee"], R["leg_r"][0] * 0.8 + 0.5, R["leg_r"][0] * 0.65 + 0.3, "dark_iron", L["z"] + 0.35, "knee_" + L["slot"], 1)
+        if d != "right":
+            out = -1 if L["slot"] == "l" else 1
+            F.ellipse((L["knee"][0] + out * (R["leg_r"][0] + 0.4), L["knee"][1] + 0.3), 1.0, 1.6, "dark_iron", L["z"] + 0.33, "kneewing_" + L["slot"], 1)
     if d == "up":
         return
     near = _arm(J, "near")
@@ -504,6 +550,9 @@ def forge_details(img, P, J):
             for yy in range(int(cy + 2), int(cy + 11)):
                 p(cx + sx, yy, col("molten", 1 if yy % 3 else 2))
         p(cx, cy + 4, col("molten", 3))
+        if d == "down":
+            for yy in range(int(cy - 0.5), int(cy + 3)):
+                p(cx, yy, col("dark_iron", 5))                      # the breastplate's medial ridge
     for L in limbs(J, "leg"):
         q = lerp(L["knee"], L["foot"], 0.45)
         p(q[0], q[1], col("molten", 3))
@@ -649,13 +698,19 @@ def lineup(path):
     def stacked(gear, body="prisoner"):
         R = HUMAN
         out = Image.new("RGBA", (COLS * R["FW"], ROWS * R["FH"]))
-        order = ["back", "body", "feet", "torso", "hands", "head"]
-        for slot in order:
-            name = f"body_{body}" if slot == "body" else (f"{slot}_{gear[slot]}" if slot in gear else None)
-            if name:
-                out.alpha_composite(Image.open(os.path.join(OUT, "human", name + ".png")))
+        band = len(ANIMS) * R["FH"]
+        for di, d in enumerate(DIRS):
+            for slot in LAYER_ORDER[d]:
+                name = f"body_{body}" if slot == "body" else (f"{slot}_{gear[slot]}" if slot in gear else None)
+                if name:
+                    layer = Image.open(os.path.join(OUT, "human", name + ".png")).crop((0, di * band, out.width, (di + 1) * band))
+                    out.alpha_composite(layer, (0, di * band))
         arr = np.array(out)
-        return Image.fromarray(outline(arr))
+        # Outline frame by frame, as the game does: never across frame edges.
+        for y in range(0, arr.shape[0], R["FH"]):
+            for x in range(0, arr.shape[1], R["FW"]):
+                arr[y:y + R["FH"], x:x + R["FW"]] = outline(arr[y:y + R["FH"], x:x + R["FW"]])
+        return Image.fromarray(arr)
     for name, gear in PRESETS.items():
         entries.append((stacked(gear), HUMAN))
     entries.append((stacked(GUARD_GEAR, "guard"), HUMAN))

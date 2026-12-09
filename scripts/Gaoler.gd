@@ -49,7 +49,7 @@ func _make_sprite() -> Node2D:
 	var s := CharacterSprite.new()
 	s.sheet_path = "res://assets/art/chars/gaoler.png"
 	s.frame_size = Vector2i(40, 52)
-	s.lift = 20.0
+	s.lift = 19.0
 	return s
 
 func _sprite_height() -> float:

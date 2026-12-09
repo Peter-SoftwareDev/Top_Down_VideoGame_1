@@ -19,8 +19,11 @@ const DIRS := ["down", "up", "right"]
 const ANIMS := ["idle", "walk", "crouch", "strike", "kick", "slash", "thrust", "smash"]
 const NFRAMES := {"idle": 4, "walk": 8, "crouch": 4, "strike": 3, "kick": 4, "slash": 4, "thrust": 4, "smash": 4}
 const FPS := {"idle": 3.0, "walk": 13.0, "crouch": 7.0}
+## Each layer keeps only the pixels where it lies in front of the body (see
+## tools/pixelart/humans.py), so the order only settles gear against gear. Facing you, the
+## cloak comes after the torso and hands: what shows of it is the drape over the shoulders.
 const ORDER := {
-	"down": ["back", "body", "feet", "torso", "hands", "head"],
+	"down": ["body", "feet", "torso", "hands", "back", "head"],
 	"right": ["back", "body", "feet", "torso", "hands", "head"],
 	"up": ["body", "feet", "torso", "hands", "back", "head"],
 }
@@ -32,7 +35,7 @@ const OUTLINE := Color(0.051, 0.043, 0.078)
 @export_file("*.png") var sheet_path: String = ""
 @export var frame_size: Vector2i = Vector2i(32, 44)
 ## How far above the node's origin the sprite's centre sits (feet near the origin).
-@export var lift: float = 16.0
+@export var lift: float = 15.0
 
 var gear := {}
 ## Built sheets, shared between characters that look the same.
