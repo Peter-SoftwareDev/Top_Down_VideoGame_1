@@ -26,7 +26,8 @@ func _ready() -> void:
 
 func _make_sprite() -> Node2D:
 	var s := CharacterSprite.new()
-	s.body = "guard"
+	var face: String = GUARD_FACES.pick_random()
+	s.body = face
 	s.gear = {"head": 1, "torso": 1, "back": 1, "hands": 2, "feet": 2}
 	return s
 

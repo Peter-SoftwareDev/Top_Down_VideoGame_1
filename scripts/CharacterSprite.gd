@@ -29,7 +29,8 @@ const ORDER := {
 }
 const OUTLINE := Color(0.051, 0.043, 0.078)
 
-## Body layer for humans ("prisoner" or "guard"). Ignored when sheet_path is set.
+## Body layer for humans ("prisoner", or one of the guard faces "guard", "guard_1".."guard_5").
+## Ignored when sheet_path is set.
 @export var body: String = "prisoner"
 ## A ready-made sheet for non-humans (the Gaoler, hounds). Leave empty for a layered human.
 @export_file("*.png") var sheet_path: String = ""

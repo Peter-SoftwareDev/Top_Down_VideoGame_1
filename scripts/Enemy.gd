@@ -16,6 +16,9 @@ const Sfx = preload("res://scripts/Sfx.gd")
 const CharacterSprite = preload("res://scripts/CharacterSprite.gd")
 const Body = preload("res://scripts/Body.gd")
 const GUARD_GEAR := {"back": 2, "head": 2, "torso": 2, "hands": 2, "feet": 3}
+## The Gaolwarden's men share a uniform but not a face: each guard wears one of these bodies
+## (skin, hair, beard and scars differ; tools/pixelart/humans.py GUARD_FACES).
+const GUARD_FACES := ["guard", "guard_1", "guard_2", "guard_3", "guard_4", "guard_5"]
 
 signal died(enemy: Node, cause: String)
 
@@ -246,7 +249,8 @@ func _body_weight() -> float:
 ## The character's look. Enemy types override this.
 func _make_sprite() -> Node2D:
 	var s := CharacterSprite.new()
-	s.body = "guard"
+	var face: String = GUARD_FACES.pick_random()
+	s.body = face
 	s.gear = GUARD_GEAR.duplicate()
 	return s
 

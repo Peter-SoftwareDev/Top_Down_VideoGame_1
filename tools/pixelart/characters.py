@@ -646,6 +646,7 @@ PRESETS = {
 }
 GUARD_GEAR = {"back": 2, "head": 2, "torso": 2, "hands": 2, "feet": 3}
 GAOLER_GEAR = {"head": 2, "torso": 2, "hands": 3, "feet": 3}
+SERGEANT_GEAR = {"head": 4, "torso": 4, "hands": 2, "feet": 3}   # the Shieldbearer (scripts/Shieldbearer.gd)
 
 
 def build(what):
@@ -655,10 +656,11 @@ def build(what):
     os.makedirs(bosses, exist_ok=True)
     R = HUMAN
     if "humans" in what:
-        for v in ("prisoner", "guard"):
+        for v in ("prisoner",) + tuple(humans.GUARD_FACES):
             sheet(R, human_layer(v, None, 0)).save(os.path.join(hum, f"body_{v}.png"))
         for slot in GEAR:
-            for t in ([0, 1, 2, 3] if slot == "hands" else [1, 2, 3]):
+            # Tier 4 (head, torso) is guard-only: the sergeant's nasal helm and brigandine.
+            for t in ([0, 1, 2, 3] if slot == "hands" else [1, 2, 3, 4] if slot in ("head", "torso") else [1, 2, 3]):
                 sheet(R, human_layer("prisoner", slot, t)).save(os.path.join(hum, f"{slot}_{t}.png"))
                 print("  human", slot, t)
     if "gaoler" in what:
@@ -714,6 +716,7 @@ def lineup(path):
     for name, gear in PRESETS.items():
         entries.append((stacked(gear), HUMAN))
     entries.append((stacked(GUARD_GEAR, "guard"), HUMAN))
+    entries.append((stacked(SERGEANT_GEAR, "guard_1"), HUMAN))
     for f, R in (("gaoler.png", BRUTE), ("furnace_hand.png", HUMAN), ("rift_touched.png", HUMAN), ("hound.png", HOUND),
                  ("bosses/gaolwarden.png", BOSS), ("bosses/sluice_mother.png", BLOAT), ("bosses/forgemaster.png", BOSS), ("bosses/pit_master.png", BOSS)):
         entries.append((Image.open(os.path.join(OUT, f)), R))

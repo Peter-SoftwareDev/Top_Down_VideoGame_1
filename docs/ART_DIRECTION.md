@@ -119,6 +119,12 @@ shading is added.
 - **Hair from behind**: cropped hair stops at the nape, so the neck shows; long hair falls to
   the collar.
 - Helmets and hoods throw the brow into shadow; the eyes look out from under the brim.
+- **One uniform, many faces.** The guards share their gear but not their face: six bodies
+  (`humans.GUARD_FACES`) vary skin (fair, ruddy, olive, dark), hair (cropped, shaggy, bald;
+  dark, red, fair, grey) and beard (full, short along the jaw, a drooping moustache, stubble,
+  clean-shaven), and one carries an old scar. Each guard picks one at random
+  (`Enemy.GUARD_FACES`). Under a coif the skin and beard still show, so they stay people.
+- **A bald crown is round**: a lone pixel on the top row of the head is trimmed.
 
 ## Arms and armour
 
@@ -137,6 +143,8 @@ older age, Rift glass, forge heat in the seams.
 | Gloves, gauntlets | gauntlet-cuffed gloves; hourglass gauntlets | a flared cuff wider than the wrist |
 | Leg wraps, boots, greaves | winingas; calf boots; greaves, poleyns, sabatons | cross-gartering; a turned-down boot top; a knee cop with a side wing |
 | Cloaks | a half-circle cloak pinned on the right shoulder | from the front it hangs *behind* you: only the drape over the shoulders and the brooch show (not a coat). From behind, folds fall from the shoulders |
+| Sergeant's helm (guards only, tier 4) | Norman nasal helm (11th-12th century) over the coif | a tall cone with a lit ridge, apex tipped forward, a brow band, a nasal bar between the eyes: a pointed silhouette beside the kettle hat's brim |
+| Sergeant's brigandine (guards only, tier 4) | 15th-century brigandine over a mail hauberk | red cloth studded with **rows of brass rivet heads** (staggered, one row per plate), the mail's sleeves and hem below, small iron spaulders. Worn by the Shieldbearer |
 | Gaolwarden (boss) | 13th-century great helm | the flat top plate seen from above, a drum narrowing to the crown, a brass cross down the face with the sights either side |
 | Forgemaster (boss) | hounskull bascinet, plate harness | the snouted visor and mail aventail, a ridged breastplate, a fauld of lames at the hips, **laminated pauldrons** stepping down the arm and couters at the elbows. Round balls for shoulders and knees read as a toy soldier |
 
