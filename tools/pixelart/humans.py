@@ -459,11 +459,14 @@ def _cloak_points(J, length, width, ragged):
 
 def draw_back(F, J, tier):
     """1 a tattered wool cloak, 2 the Gaolwarden's red cloak (a half-circle pinned with a
-    brooch on the right shoulder), 3 a Rift-teal shoulder mantle with bronze trim."""
+    brooch on the right shoulder), 3 a Rift-teal shoulder mantle with bronze trim, 4 (guards
+    only) the sergeant's cloak and sash: the red cloak, and a sash from the right shoulder
+    across the chest to a knot at the left hip, the mark of rank. The sergeant temperament dyes
+    both royal blue (scripts/Temperament.gd)."""
     d = J["dir"]
     R = J["R"]
-    mat = {1: "hood", 2: "red", 3: "teal"}[tier]
-    length = {1: 7.0, 2: 10.0, 3: 2.5}[tier]
+    mat = {1: "hood", 2: "red", 3: "teal", 4: "red"}[tier]
+    length = {1: 7.0, 2: 10.0, 3: 2.5, 4: 10.0}[tier]
     z = 1.6 if d == "up" else -1.6
     F.polygon(_cloak_points(J, length, 0.6 if tier != 3 else 1.4, tier == 1), mat, z, "cloak", 1, round_px=2.0, curve=0.7)
     chx, shy = J["chest"]
@@ -474,6 +477,17 @@ def draw_back(F, J, tier):
         F.polygon([(nk - w, shy - 0.7), (nk - 1.5, shy - 2.3), (nk + 1.5, shy - 2.3), (nk + w, shy - 0.7),
                    (nk + w - 0.5, shy + 0.5), (nk + 1.2, shy - 0.4), (nk - 1.2, shy - 0.4), (nk - w + 0.5, shy + 0.5)],
                   mat, 1.45, "drape", 1, round_px=0.8)
+    if d == "down" and tier == 4:
+        # The sash: worn over the tabard or brigandine. The character's right shoulder is the
+        # screen's left when he faces you; it crosses to a knot at his left hip, tails hanging.
+        sl = J["sh_l"]
+        hx, hy = J["hip"]
+        kx, ky = hx + R["waist_hw"] + 0.2, hy - 1.6
+        F.polygon([(sl[0] - 0.2, sl[1] - 0.9), (sl[0] + 1.6, sl[1] - 1.0), (kx + 0.9, ky - 0.6), (kx - 0.2, ky + 1.0)],
+                  "red", 1.05, "sash", 1, round_px=0.6, curve=0.2)
+        F.ellipse((kx, ky + 0.2), 1.2, 1.0, "red", 1.1, "sash_knot", 1)
+        tail = swayed(J, [(kx - 0.3, ky + 0.8), (kx + 0.9, ky + 0.8), (kx + 1.0, ky + 4.4), (kx - 0.1, ky + 4.0)], ky, ky + 4.4, 0.6)
+        F.polygon(tail, "red", 1.08, "sash_tail", 1, round_px=0.4)
     if tier == 3 and d != "up":
         # The mantle wraps over the shoulders.
         for s_ in ("l", "r") if d != "right" else ("near",):
@@ -854,7 +868,7 @@ def gear_details(img, P, J, slot, tier):
             # The raised ridge down the middle of the crown.
             for yy in range(int(round(hy_ - 4.2 * k)), int(round(hy_ - 2.4 * k))):
                 p(hx_ - 0.4, yy, col("iron", 6))
-    if slot == "back" and tier == 2:
+    if slot == "back" and tier in (2, 4):
         if d == "down":
             # The brooch pinning the cloak on the right shoulder (the screen's left).
             nk = J["neck"][0]

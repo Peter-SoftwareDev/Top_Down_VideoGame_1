@@ -6,7 +6,7 @@ Every human uses the same rig: 32×44 frames, four directions (left is right mir
 | Layer | Tiers |
 |---|---|
 | **body** | `prisoner` (rags, bare feet); six guard faces `guard`, `guard_1`…`guard_5` (woad tunic; skin, hair, beard and a scar vary; each guard picks one at random) |
-| **back** | 1 tattered wool cloak · 2 Gaolwarden red cloak, pinned with a brooch on the right shoulder · 3 Rift-teal shoulder mantle with bronze trim and glowing runes |
+| **back** | 1 tattered wool cloak · 2 Gaolwarden red cloak, pinned with a brooch on the right shoulder · 3 Rift-teal shoulder mantle with bronze trim and glowing runes · 4 *(guards only)* the sergeant's cloak and sash (dyed royal blue by the sergeant temperament) |
 | **head** | 1 wool hood with a shoulder cape and a liripipe tail · 2 Gaolwarden helm: an iron kettle hat over a mail coif · 3 imperial bronze helm (brow ridge, hinged cheek pieces, neck guard, horsehair crest) · 4 *(guards only)* the Shieldbearer's conical nasal helm over the coif |
 | **torso** | 1 sleeveless leather jerkin laced up the front · 2 mail hauberk with elbow sleeves under a belted Gaolwarden tabard bearing the key · 3 bronze muscle cuirass with shoulder lames, leather pteruges and a Rift-glass inset · 4 *(guards only)* the Shieldbearer's red brigandine, brass-riveted, over the hauberk |
 | **hands** | 0 broken shackles · 1 cloth wraps · 2 leather gloves with flared cuffs · 3 bronze hourglass gauntlets |

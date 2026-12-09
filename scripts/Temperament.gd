@@ -17,7 +17,8 @@ extends RefCounted
 ##                 wall at your back. Looks: a dark hood and cloak, a near-black tabard.
 ##   SERGEANT      (One a wave, from wave 6.) Tougher; barks the orders that tighten the squad
 ##                 (see Squad.gd). Kill him first and they lose their formation and their nerve.
-##                 Looks: the crested bronze helm and a royal-blue cloak.
+##                 Looks: the crested bronze helm with its crest dyed blue, and a royal-blue
+##                 cloak and sash (the sash across his chest shows his rank from the front).
 
 const COWARD := "coward"
 const BLOODTHIRSTY := "bloodthirsty"
@@ -49,8 +50,10 @@ const LOOKS := {
 		"dyes": {"torso": [0.985, 1.2, 0.72, 0.0, 0.07]}},
 	SLY: {"gear": {"head": 1, "back": 1},
 		"dyes": {"head": [0.36, 0.9, 0.5, -2.0], "back": [0.36, 0.9, 0.55, -2.0], "torso": [0.36, 0.5, 0.5, 0.0, 0.07]}},
-	SERGEANT: {"gear": {"head": 3, "back": 2},
-		"dyes": {"back": [0.62, 1.0, 0.95, 0.0, 0.09]}},
+	SERGEANT: {"gear": {"head": 3, "back": 4},
+		# The crest's red sits at hue 0.97-0.04; the helm's bronze starts at 0.07, so the
+		# window (0.005 +- 0.045) takes the crest and leaves the bowl.
+		"dyes": {"back": [0.62, 1.0, 0.95, 0.0, 0.09], "head": [0.62, 1.0, 0.95, 0.005, 0.045]}},
 }
 
 ## How likely a fighter on wave `n` is to have a temperament.

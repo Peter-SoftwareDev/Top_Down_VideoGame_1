@@ -659,8 +659,9 @@ def build(what):
         for v in ("prisoner",) + tuple(humans.GUARD_FACES):
             sheet(R, human_layer(v, None, 0)).save(os.path.join(hum, f"body_{v}.png"))
         for slot in GEAR:
-            # Tier 4 (head, torso) is guard-only: the Shieldbearer's nasal helm and brigandine.
-            for t in ([0, 1, 2, 3] if slot == "hands" else [1, 2, 3, 4] if slot in ("head", "torso") else [1, 2, 3]):
+            # Tier 4 is guard-only: the Shieldbearer's nasal helm and brigandine, and the
+            # sergeant's cloak and sash.
+            for t in ([0, 1, 2, 3] if slot == "hands" else [1, 2, 3, 4] if slot in ("head", "torso", "back") else [1, 2, 3]):
                 sheet(R, human_layer("prisoner", slot, t)).save(os.path.join(hum, f"{slot}_{t}.png"))
                 print("  human", slot, t)
     if "gaoler" in what:
