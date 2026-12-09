@@ -69,6 +69,8 @@ func _do_chase(delta: float) -> void:
 	if not _player_alive():
 		_return_to_patrol()
 		return
+	if hunting and _temper_chase(delta):
+		return
 	if _can_see_player(true):
 		target_point = player.global_position
 		unseen_time = 0.0

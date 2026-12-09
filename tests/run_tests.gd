@@ -11,6 +11,7 @@ const PlayerScript = preload("res://scripts/Player.gd")
 const Fx = preload("res://scripts/Fx.gd")
 const Arsenal = preload("res://scripts/Arsenal.gd")
 const MusicScript = preload("res://scripts/Music.gd")
+const Temperament = preload("res://scripts/Temperament.gd")
 const Assets = preload("res://scripts/Assets.gd")
 var fails := 0
 var scene: Node
@@ -1248,6 +1249,7 @@ func _run() -> void:
 	await _upgrade_abilities()
 	await _floor_events()
 	await _music()
+	await _temperaments()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -2957,3 +2959,119 @@ func _music() -> void:
 		m.soundtrack == "celtic" and MusicScript.soundtrack_setting() == "celtic" and celtic == 4 and m.player.playing
 		and Assets.exists("res://assets/audio/music/celtic_lead.ogg"), [m.soundtrack, celtic])
 	MusicScript.set_soundtrack_setting(was, self)
+
+## Enemy temperaments: coward, bloodthirsty, sly, sergeant.
+func _temperaments() -> void:
+	await _floor_scene()
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	_check("no temperaments on wave 1; more as the waves go on", Temperament.chance(1) == 0.0 and Temperament.chance(10) > Temperament.chance(3))
+	scene.temper_rng.seed = 7
+	scene.debug_start_wave(8)
+	await _step(3)
+	var counts := {}
+	for e in get_nodes_in_group("enemy"):
+		if not e.is_dying():
+			counts[e.temperament] = counts.get(e.temperament, 0) + 1
+	_check("a wave's fighters get temperaments, and from wave 6 one is their sergeant",
+		counts.get("sergeant", 0) == 1 and counts.size() >= 3, counts)
+	scene.debug_panel.clear_wave()
+	await _step(5)
+	# Out on the Arena's sand, one at a time.
+	scene._load_floor(3)
+	await _step(8)
+	scene.wave_break = 1e9
+	p.global_position = scene.level.world(Vector2(1100, 760))
+	p.aim = Vector2.RIGHT
+	await _step(2)
+
+	# Looks: dressed for the part.
+	var g = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	g.set_temperament("coward")
+	var gear: Dictionary = g.sprite.gear
+	_check("a coward wears a hood, no cloak, and a mustard tabard", gear.get("head") == 1 and not gear.has("back")
+		and g.sprite.dyes.has("torso") and absf(float(g.sprite.dyes.torso[0]) - 0.125) < 0.01, [gear, g.sprite.dyes.keys()])
+	var img: Image = g.sprite._sprite.texture.diffuse_texture.get_image()
+	var yellowish := 0
+	for y in range(0, 44):
+		for x in range(0, 32):
+			var c := img.get_pixel(x, y)
+			if c.a > 0.5 and c.s > 0.3 and c.h > 0.08 and c.h < 0.17:
+				yellowish += 1
+	_check("...and the dye really shows on his sprite", yellowish > 15, yellowish)
+
+	# A coward alone runs from you and won't attack; with friends near he's brave.
+	var far = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(1)
+	far.set_physics_process(false)
+	far.global_position = p.global_position + Vector2(-520, 0)   # Friends exist, just not close.
+	g.global_position = p.global_position + Vector2(110, 0)
+	var d0: float = g.global_position.distance_to(p.global_position)
+	for i in 50:
+		await physics_frame
+	var fled: bool = g.global_position.distance_to(p.global_position) > d0 + 25.0
+	_check("a coward caught alone runs and doesn't attack", fled and g.state != g.State.WINDUP and not g.wants_token(),
+		[g.global_position.distance_to(p.global_position), g.state])
+	var friends := []
+	for k in 2:
+		var f = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+		friends.append(f)
+	await _step(2)
+	for k in 2:
+		friends[k].global_position = g.global_position + Vector2(0, -40 + 80 * k)
+	_check("...but with two friends beside him he'll take his turn", g.coward_brave() and g.wants_token())
+	for f in friends + [far]:
+		f.take_damage(999, "blade", false)
+	await _step(3)
+	g._coward_chase(1.0 / 60.0)
+	_check("left as the last one standing, a coward is cornered and fights", g.cornered and g.wants_token())
+	g.global_position = p.global_position + Vector2(-30, 0)
+	_check("a coward's stab in the back hits double", g.behind_player() and g.backstab_bonus() == g.lunge_damage)
+	g.take_damage(999, "blade", false)
+	await _step(3)
+
+	# Bloodthirsty: first in line, hits harder, frenzies when a friend falls.
+	var b = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	var v = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	var base_dmg: int = b.lunge_damage
+	b.set_temperament("bloodthirsty")
+	_check("a bloodthirsty man is first in line for an attack, hits for one more, bare-headed",
+		b.token_priority() > 0 and b.lunge_damage == base_dmg + 1 and not b.sprite.gear.has("head"), [b.lunge_damage, b.sprite.gear])
+	v.global_position = b.global_position + Vector2(30, 0)
+	v.died.connect(scene._on_enemy_died)
+	scene.wave_alive = 2
+	v.take_damage(999, "blade", false)
+	await _step(2)
+	_check("...and when a friend falls beside him he goes into a frenzy", b.frenzy_t > 0.0, b.frenzy_t)
+	b.take_damage(999, "blade", false)
+	await _step(3)
+
+	# Sly: works round behind you, strikes while you're busy, a wound more from behind.
+	var sly = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	var bait = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	sly.set_temperament("sly")
+	bait.set_physics_process(false)
+	bait.global_position = p.global_position + Vector2(60, 80)
+	sly.global_position = p.global_position + Vector2(160, 0)
+	p.aim = Vector2.RIGHT
+	_check("a sly man waits for his own chance instead of an attack slot", not sly.wants_token())
+	var behind := false
+	for i in 240:
+		p.aim = Vector2.RIGHT
+		await physics_frame
+		if sly.behind_player():
+			behind = true
+			break
+	_check("...works his way round behind you", behind, scene.level.to_local(sly.global_position))
+	sly.global_position = p.global_position + Vector2(-38, 0)
+	p.swing_time = 0.3
+	sly._sly_chase(1.0 / 60.0)
+	_check("...strikes while you're mid-swing, and a blow from behind hurts one more",
+		sly.state == sly.State.WINDUP and sly.backstab_bonus() == 1, [sly.state])
+	p.swing_time = 0.0
+	scene.debug_panel.clear_wave()
+	await _step(3)

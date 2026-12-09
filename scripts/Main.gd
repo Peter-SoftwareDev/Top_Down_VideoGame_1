@@ -116,6 +116,8 @@ const COILS := [
 ]
 const FireField = preload("res://scripts/FireField.gd")
 const FloorEvents = preload("res://scripts/FloorEvents.gd")
+const Temperament = preload("res://scripts/Temperament.gd")
+var temper_rng := RandomNumberGenerator.new()
 const MusicScript = preload("res://scripts/Music.gd")
 ## The layered fight music (the wave game only; the stealth room keeps its silence).
 var music: Node
@@ -176,6 +178,7 @@ var _slow_until_ms := 0
 var _slow_scale := 1.0
 
 func _ready() -> void:
+	temper_rng.randomize()
 	add_to_group("game")
 	Engine.time_scale = 1.0
 	# Gloom: darken everything, then light the player and the torches.
@@ -374,12 +377,17 @@ func _update_attack_slots() -> void:
 	var melee := []
 	for e in get_tree().get_nodes_in_group("enemy"):
 		if e.hunting and not e.ranged and not e.is_dying() and not e.is_in_group("boss"):
-			melee.append(e)
+			if e.wants_token():
+				melee.append(e)
+			else:
+				e.has_token = false   # A coward without help, a sly man waiting his chance.
 	melee.sort_custom(func(a, b):
 		var a_busy: bool = a.state == a.State.WINDUP or a.state == a.State.LUNGE or a.state == a.State.CHARGE
 		var b_busy: bool = b.state == b.State.WINDUP or b.state == b.State.LUNGE or b.state == b.State.CHARGE
 		if a_busy != b_busy:
 			return a_busy
+		if a.token_priority() != b.token_priority():
+			return a.token_priority() > b.token_priority()
 		return a.global_position.distance_to(player.global_position) < b.global_position.distance_to(player.global_position))
 	var slots := BASE_ATTACK_SLOTS + wave / 3
 	for i in melee.size():
@@ -477,6 +485,12 @@ func _spawn_wave() -> void:
 			_announce_boss(e)
 	wave_alive = roster.size()
 	_share_pool()
+	# Some of them have a character of their own (none on wave 1; more as the waves go on).
+	var fighters := []
+	for e in parent.get_children():
+		if e.is_in_group("enemy") and not e.is_in_group("boss") and not e.is_dying() and e.temperament == "":
+			fighters.append(e)
+	Temperament.assign(fighters, wave, temper_rng)
 	if level != null and events != null:
 		events.wave_started(wave, BOSS_WAVES.has(wave))
 
@@ -574,6 +588,9 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 			_wave_cleared()
 		return
 	kills[cause] = kills.get(cause, 0) + 1
+	for o in get_tree().get_nodes_in_group("enemy"):
+		if o != enemy and not o.is_dying() and o.has_method("ally_fell") and o.global_position.distance_to(enemy.global_position) < 260.0:
+			o.ally_fell(enemy.global_position, cause)
 	var boss := enemy.is_in_group("boss")
 	if boss and mode == "combat":
 		_boss_down(enemy)
