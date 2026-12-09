@@ -55,6 +55,10 @@ func _ready() -> void:
 
 	col.add_child(_label("Spawn beside you", 13, Color(0.7, 0.7, 0.7)))
 	col.add_child(_grid(ENEMIES.map(func(e): return [e[0], spawn.bind(e[1])]), 4))
+	if main.mode == "combat":
+		col.add_child(_label("Spawn a guard with a temperament", 13, Color(0.7, 0.7, 0.7)))
+		col.add_child(_grid([["Coward", spawn_temper.bind("coward")], ["Bloodthirsty", spawn_temper.bind("bloodthirsty")],
+			["Sly", spawn_temper.bind("sly")], ["Sergeant", spawn_temper.bind("sergeant")]], 4))
 
 	if main.mode == "combat":
 		col.add_child(_label("Give", 13, Color(0.7, 0.7, 0.7)))
@@ -170,6 +174,13 @@ func spawn(scene_path: String) -> Node:
 	e.start_hunting()
 	if "boss_name" in e:
 		main._announce_boss(e)
+	return e
+
+## A guard with a temperament (see Temperament.gd), beside you.
+func spawn_temper(t: String) -> Node:
+	var e := spawn("res://scenes/Enemy.tscn")
+	if e != null:
+		e.set_temperament(t)
 	return e
 
 func give(id: String) -> void:

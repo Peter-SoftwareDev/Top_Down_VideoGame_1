@@ -498,6 +498,8 @@ func _spawn_wave() -> void:
 		if e.is_in_group("enemy") and not e.is_in_group("boss") and not e.is_dying() and e.temperament == "":
 			fighters.append(e)
 	Temperament.assign(fighters, wave, temper_rng)
+	if squad != null:
+		squad.wave_started(fighters.size())
 	if level != null and events != null:
 		events.wave_started(wave, BOSS_WAVES.has(wave))
 
@@ -537,6 +539,8 @@ func add_minion(e: Node2D) -> void:
 	if mode == "combat":
 		e.died.connect(_on_enemy_died)
 		wave_alive += 1
+		if squad != null:
+			squad.reinforced()
 		e.pay = maxi(MIN_PAY, roundi(pay_rate * e.pay_weight * 0.5))
 	e.start_hunting()
 
@@ -589,6 +593,8 @@ func hitstop(duration: float, time_scale: float) -> void:
 
 func _on_enemy_died(enemy: Node, cause: String) -> void:
 	if cause == "fled":
+		if squad != null:
+			squad.fighter_down(enemy)
 		# A boss's helpers scatter when it falls: they leave the wave, no points.
 		wave_alive -= 1
 		if wave_alive <= 0 and mode == "combat" and not won:
@@ -597,6 +603,7 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 	kills[cause] = kills.get(cause, 0) + 1
 	if squad != null:
 		squad.remember(enemy.global_position, cause)
+		squad.fighter_down(enemy)
 	for o in get_tree().get_nodes_in_group("enemy"):
 		if o != enemy and not o.is_dying() and o.has_method("ally_fell") and o.global_position.distance_to(enemy.global_position) < 260.0:
 			o.ally_fell(enemy.global_position, cause)

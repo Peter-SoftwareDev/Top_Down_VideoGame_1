@@ -1252,6 +1252,7 @@ func _run() -> void:
 	await _temperaments()
 	await _squad()
 	await _formations()
+	await _morale()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -3248,3 +3249,84 @@ func _formations() -> void:
 	_check("hounds without a slot harry: darting in and back out", seen.has("harry_in") and seen.has("harry_out"), seen.keys())
 	scene.debug_panel.clear_wave()
 	await _step(3)
+
+## Morale and the sergeant; orders; the behind-you warning.
+func _morale() -> void:
+	await _floor_scene()
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	scene._load_floor(3)
+	await _step(8)
+	scene.wave_break = 1e9
+	var sq = scene.squad
+	var centre: Vector2 = scene.level.world(Vector2(1100, 1000))
+	p.global_position = centre
+	p.aim = Vector2.RIGHT
+	scene.wave = 9
+	var men := []
+	for k in 6:
+		men.append(scene.debug_panel.spawn("res://scenes/Enemy.tscn"))
+	var sarge = scene.debug_panel.spawn_temper("sergeant")
+	var coward = scene.debug_panel.spawn_temper("coward")
+	var brute = scene.debug_panel.spawn_temper("bloodthirsty")
+	await _step(2)
+	var all: Array = men + [sarge, coward, brute]
+	for k in all.size():
+		all[k].set_physics_process(false)
+		all[k].global_position = centre + Vector2.from_angle(TAU * k / all.size()) * 140.0
+	sq.wave_started(all.size())
+	var slots0: int = sq.slots()
+	_check("a fresh squad is steady", sq.mood() == "steady" and sq.morale == 1.0)
+	# Men near the sergeant wind up quicker under his eye.
+	men[0].global_position = sarge.global_position + Vector2(40, 0)
+	men[0].feint_chance = 0.0
+	men[0]._begin_windup(men[0].windup_time)
+	var quick: bool = is_equal_approx(men[0].windup_duration, men[0].windup_time * 0.9)
+	men[0]._set_state(men[0].State.ALERT)
+	# The sergeant falls: a heavy blow to their nerve.
+	sarge.died.connect(scene._on_enemy_died)
+	var before: float = sq.morale
+	sarge.take_damage(999, "blade", false)
+	await _step(2)
+	_check("the sergeant's men wind up quicker; when he falls their nerve takes a heavy blow",
+		quick and before - sq.morale > 0.4, [before, sq.morale])
+	for k in 3:
+		men[k].died.connect(scene._on_enemy_died)
+		men[k].take_damage(999, "blade", false)
+	await _step(2)
+	sq._update_mood()
+	sq.plan()
+	_check("as they fall the squad wavers: fewer attack at once, the coward runs, the bloodthirsty go berserk",
+		sq.mood() != "steady" and sq.slots() < slots0 and not coward.coward_brave() and brute.frenzy_t > 0.0,
+		[sq.mood(), sq.slots(), slots0, brute.frenzy_t])
+	sq.reinforced()
+	_check("reinforcements steady them a little", sq.morale > 0.0)
+	scene.debug_panel.clear_wave()
+	await _step(3)
+	# Orders: a living sergeant calls them.
+	var s2 = scene.debug_panel.spawn_temper("sergeant")
+	await _step(2)
+	sq._order_ms.clear()
+	Enemy_last_bark_reset()
+	sq.order("flank", "Flank him!", null)
+	_check("the sergeant barks the squad's orders", s2._bark_cd > 0.0, s2._bark_cd)
+	scene.debug_panel.clear_wave()
+	await _step(3)
+	# The behind-you warning: someone winding up at your back is drawn on a ring round you.
+	var back = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	back.set_physics_process(false)
+	back.global_position = centre + Vector2(-60, 0)
+	p.aim = Vector2.RIGHT
+	back._begin_windup(1.0)
+	var threats: Array = sq.behind_threats()
+	p.aim = Vector2.LEFT
+	var facing_him: Array = sq.behind_threats()
+	_check("a wind-up behind you gets a warning chevron (not one you're facing)", threats.size() == 1 and threats[0][0] == back and facing_him.is_empty(),
+		[threats.size(), facing_him.size()])
+	scene.debug_panel.clear_wave()
+	await _step(3)
+
+func Enemy_last_bark_reset() -> void:
+	EnemyScript._last_bark_ms = -100000

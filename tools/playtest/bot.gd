@@ -63,6 +63,8 @@ func _run() -> void:
 				await physics_frame
 				t += 1.0 / 60.0
 				hits[1] = p.health
+				if scene.drafting:
+					scene.toggle_trees()   # The upgrade menu blocks attacks: close it.
 				if p.health < 20:
 					p.health = HEALTH
 					hits[1] = HEALTH

@@ -1105,6 +1105,8 @@ func _choose_attack() -> bool:
 func _begin_windup(base_time: float) -> void:
 	velocity = Vector2.ZERO
 	windup_duration = base_time * (0.75 if frenzy_t > 0.0 else 1.0)
+	if hunting and temperament != Temperament.SERGEANT and _sergeant_near():
+		windup_duration *= 0.9   # Under the sergeant's eye.
 	if randf() < feint_chance:
 		windup_duration += randf_range(FEINT_EXTRA_MIN, FEINT_EXTRA_MAX)
 	_set_state(State.WINDUP)
@@ -1514,7 +1516,12 @@ func token_priority() -> int:
 	return {Temperament.BLOODTHIRSTY: 2, Temperament.SERGEANT: 1}.get(temperament, 0)
 
 func coward_brave() -> bool:
-	return cornered or allies_near(COWARD_NERVE) >= 2 or player_engaged()
+	if cornered:
+		return true
+	var squad := get_tree().get_first_node_in_group("squad")
+	if squad != null and squad.mood() != "steady":
+		return false   # The squad's wavering: he's off.
+	return allies_near(COWARD_NERVE) >= 2 or player_engaged()
 
 ## A friend fell close by.
 func ally_fell(_pos: Vector2, _cause: String) -> void:
@@ -1615,5 +1622,11 @@ func friend_in_line(to: Vector2) -> bool:
 		if t <= 0.02:
 			continue
 		if (a + seg * t).distance_to(o.global_position) < o.radius + 4.0:
+			return true
+	return false
+
+func _sergeant_near() -> bool:
+	for o in get_tree().get_nodes_in_group("enemy"):
+		if o != self and not o.is_dying() and o.temperament == Temperament.SERGEANT and o.global_position.distance_to(global_position) < 280.0:
 			return true
 	return false
