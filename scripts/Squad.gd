@@ -52,6 +52,8 @@ var morale := 1.0
 var _start := 1
 var _order_ms := {}
 var _mood := "steady"
+var _harry_in := 0
+var _harry_cap := 1
 ## The formation this moment: "", "shield_wall" or "herd".
 var formation := ""
 ## Places to avoid: [{pos, t}] (a friend died there recently).
@@ -252,6 +254,9 @@ func plan() -> void:
 		e.has_token = chosen.has(e)
 	# Roles for the ones waiting. Hounds harry, furnace hands support, whatever else.
 	var waiting: Array = []
+	var hounds := pool.filter(func(x): return Temperament.kind_of(x) == "Hound")
+	_harry_in = 0
+	_harry_cap = 2 if hounds.size() >= 4 else 1
 	for e in pool:
 		var kind := Temperament.kind_of(e)
 		if kind == "Hound":
@@ -336,7 +341,8 @@ func _shield_wall(me: Vector2, shields: Array, xbows: Array) -> void:
 func _harry(e: Node, me: Vector2) -> void:
 	var phase := fmod(Time.get_ticks_msec() * 0.001 + float(e.get_instance_id() % 97) * 0.37, 2.6)
 	var ang: float = (e.global_position - me).angle() + 0.25 * e._orbit_dir
-	if phase < 0.8:
+	if phase < 0.8 and _harry_in < _harry_cap:   # One at a time (two in a big pack).
+		_harry_in += 1
 		_give(e, "harry_in", me, ang, 30.0)
 	else:
 		_give(e, "harry_out", me, ang, 150.0)

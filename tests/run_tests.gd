@@ -2985,6 +2985,7 @@ func _temperaments() -> void:
 	scene._load_floor(3)
 	await _step(8)
 	scene.wave_break = 1e9
+	scene.squad.wave_started(5)   # A fresh squad, steady (as a new wave would be).
 	p.global_position = scene.level.world(Vector2(1100, 760))
 	p.aim = Vector2.RIGHT
 	await _step(2)
@@ -3239,14 +3240,19 @@ func _formations() -> void:
 		blocker[k].global_position = centre + Vector2(50, -40 + 40 * k)   # They hold the slots.
 		hounds[k].global_position = centre + Vector2(-150, -60 + 60 * k)
 	var seen := {}
+	var most_in := 0
 	var t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < 2800:
 		sq.plan()
+		var n_in := 0
 		for h in hounds:
 			if not h.has_token:
 				seen[h.squad_role] = true
+				if h.squad_role == "harry_in":
+					n_in += 1
+		most_in = maxi(most_in, n_in)
 		await process_frame
-	_check("hounds without a slot harry: darting in and back out", seen.has("harry_in") and seen.has("harry_out"), seen.keys())
+	_check("hounds without a slot harry: darting in and back out, one at a time", seen.has("harry_in") and seen.has("harry_out") and most_in == 1, [seen.keys(), most_in])
 	scene.debug_panel.clear_wave()
 	await _step(3)
 
