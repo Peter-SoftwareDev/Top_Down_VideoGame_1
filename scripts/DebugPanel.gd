@@ -51,6 +51,7 @@ func _ready() -> void:
 		row.add_child(_wave_box)
 		row.add_child(_button("Start it", func(): start_wave(int(_wave_box.value))))
 		row.add_child(_button("Clear wave", clear_wave))
+		row.add_child(_button("Floor event", floor_event))
 
 	col.add_child(_label("Spawn beside you", 13, Color(0.7, 0.7, 0.7)))
 	col.add_child(_grid(ENEMIES.map(func(e): return [e[0], spawn.bind(e[1])]), 4))
@@ -126,6 +127,16 @@ func start_wave(n: int) -> void:
 		e.remove_from_group("pushable")
 		e.queue_free()
 	main.debug_start_wave(n)
+	if open:
+		toggle()
+
+## Set off this floor's event on the wave being fought now (it ends with the wave).
+func floor_event() -> void:
+	if main.events == null or main.level == null or main.wave_alive <= 0:
+		return
+	var options: Array = main.events.BY_FLOOR.get(main.level.id, [])
+	if not options.is_empty():
+		main.events.wave_started(main.wave, false, options[0])
 	if open:
 		toggle()
 

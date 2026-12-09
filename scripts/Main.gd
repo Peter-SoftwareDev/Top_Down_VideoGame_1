@@ -115,6 +115,9 @@ const COILS := [
 	Vector2(1570, 304),    # the foot of the bridge's iron catwalk
 ]
 const FireField = preload("res://scripts/FireField.gd")
+const FloorEvents = preload("res://scripts/FloorEvents.gd")
+## Now and then a wave comes with something happening on the floor (see FloorEvents.gd).
+var events: Node
 const RiftCoil = preload("res://scripts/RiftCoil.gd")
 ## Combat: how many hunters may attack at once (the rest circle). Grows with the waves.
 const BASE_ATTACK_SLOTS := 2
@@ -217,6 +220,9 @@ func _ready() -> void:
 		valve.vent = v[1]
 		get_node("Props").add_child(valve)
 	player.brawler_kit = mode == "combat"
+	events = FloorEvents.new()
+	events.main = self
+	add_child(events)
 	debug_panel = DebugPanel.new()
 	debug_panel.main = self
 	add_child(debug_panel)
@@ -465,6 +471,8 @@ func _spawn_wave() -> void:
 			_announce_boss(e)
 	wave_alive = roster.size()
 	_share_pool()
+	if level != null and events != null:
+		events.wave_started(wave, BOSS_WAVES.has(wave))
 
 ## Split this wave's prize pool between everyone in it.
 func _share_pool() -> void:
@@ -601,6 +609,8 @@ func _wave_cleared() -> void:
 	if _cleared_wave == wave:
 		return   # Already cleared (a boss's helpers fleeing one by one count down past zero).
 	_cleared_wave = wave
+	if events != null:
+		events.end_event()
 	if challenge.get("kind", "") == "untouched" and not challenge.failed:
 		_challenge_progress(1)
 	wave_break = WAVE_BREAK
@@ -782,6 +792,8 @@ func _clear_leftovers() -> void:
 			n.queue_free()
 	for c in get_node("Props").get_children():
 		c.queue_free()
+	if events != null:
+		events.reset()
 	var fire := get_tree().get_first_node_in_group("fire_field")
 	if fire != null:
 		fire.clear()

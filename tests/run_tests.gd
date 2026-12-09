@@ -1244,6 +1244,7 @@ func _run() -> void:
 	await _weapon_classes()
 	await _between_waves()
 	await _upgrade_abilities()
+	await _floor_events()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -2758,3 +2759,100 @@ func _upgrade_abilities() -> void:
 	scene.queue_free()
 	scene = null
 	await process_frame
+
+## Floor events: themed things happening on some waves, undone when the wave is over.
+func _floor_events() -> void:
+	await _floor_scene()
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	var ev = scene.events
+	_check("the floor events are running", ev != null and ev.active == "")
+	# The rules: never wave 1, never a boss wave, never two waves running; about a third of waves.
+	var started := 0
+	var bad := false
+	for i in 200:
+		ev._last_wave = -10
+		ev.wave_started(1, false)
+		bad = bad or ev.active != ""
+		ev.wave_started(5, true)
+		bad = bad or ev.active != ""
+		ev._last_wave = 6
+		ev.wave_started(7, false)
+		bad = bad or ev.active != ""
+		ev._last_wave = -10
+		ev.wave_started(8, false)
+		if ev.active != "":
+			started += 1
+		ev.end_event()
+	_check("events never come on wave 1, a boss wave, or two waves running; about a third of waves",
+		not bad and started > 40 and started < 110, [bad, started])
+
+	# The Penance Cells: lights out, and back on when the wave is cleared.
+	scene.debug_start_wave(2)
+	await _step(3)
+	ev.wave_started(scene.wave, false, "lights_out")
+	var dark := 0
+	for t in get_nodes_in_group("torch"):
+		if not t.brazier and not t.lit:
+			dark += 1
+	_check("Lights out: the wall torches gutter out, the braziers stay lit", ev.active == "lights_out" and dark >= 5, dark)
+	scene.debug_panel.clear_wave()
+	await _step(5)
+	var still_dark := 0
+	for t in get_nodes_in_group("torch"):
+		if not t.brazier and not t.lit:
+			still_dark += 1
+	_check("...and they're lit again when the wave is cleared", ev.active == "" and still_dark == 0, still_dark)
+
+	# The Weeping Cistern: a flood surge.
+	scene._load_floor(1)
+	await _step(6)
+	scene.debug_start_wave(7)
+	await _step(3)
+	ev.wave_started(scene.wave, false, "flood_surge")
+	var fl = ev._flood_floor
+	var mid: Vector2 = ev._flood.get_center()
+	_check("Flood surge: a stretch of the Cistern floods", ev.active == "flood_surge" and fl != null and fl.is_flooded(mid), mid)
+	scene.debug_panel.clear_wave()
+	await _step(5)
+	_check("...and drains when the wave is cleared", not fl.is_flooded(mid))
+
+	# The Cinder Foundry: a molten spill, with a warning first.
+	scene._load_floor(2)
+	await _step(6)
+	scene.debug_start_wave(12)
+	await _step(3)
+	for e in get_nodes_in_group("enemy"):
+		e.set_physics_process(false)   # Hold still: nobody wanders into it.
+	ev.wave_started(scene.wave, false, "molten_spill")
+	var warned: Array = ev._warnings.map(func(w): return w.pos)
+	_check("Molten spill: the cracks glow first, nothing molten yet", ev.active == "molten_spill" and warned.size() >= 1 and ev._spills.is_empty(), warned.size())
+	await _step(int(ev.SPILL_WARN * 60.0) + 10)
+	var molten := warned.size() > 0 and Fx.hazard_at(p, warned[0]) == "fire"
+	_check("...then a pool of molten iron spills there, away from you", molten and ev._spills.size() == warned.size()
+		and warned[0].distance_to(p.global_position) >= 150.0, [ev._spills.size(), warned[0].distance_to(p.global_position)])
+	scene.debug_panel.clear_wave()
+	await _step(5)
+	_check("...and it cools away when the wave is cleared", warned.size() > 0 and Fx.hazard_at(p, warned[0]) == "")
+
+	# The Arena: gifts from the stands.
+	scene._load_floor(3)
+	await _step(6)
+	scene.debug_start_wave(17)
+	await _step(3)
+	for e in get_nodes_in_group("enemy"):
+		e.set_physics_process(false)
+	p.items = {"wasps": 0, "grease": 0, "firepot": 0, "riftshard": 0}
+	var before: Array = get_nodes_in_group("pickup")
+	ev.wave_started(scene.wave, false, "gifts")
+	var drops: Array = get_nodes_in_group("pickup").filter(func(d): return d.get_script() == preload("res://scripts/ItemDrop.gd") and not before.has(d))
+	_check("Gifts from the stands: the crowd throws three throwables into the ring", ev.active == "gifts" and drops.size() == 3, drops.size())
+	await _step(80)
+	var d0 = drops[0]
+	var what: String = d0.item
+	p.global_position = d0.global_position
+	await _step(4)
+	_check("...and walking over one picks it up", p.items.get(what, 0) == 1 and not is_instance_valid(d0), [what, p.items])
+	scene.debug_panel.clear_wave()
+	await _step(3)

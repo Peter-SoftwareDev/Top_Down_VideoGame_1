@@ -84,7 +84,7 @@ func _draw_offscreen_pickups(vp: Vector2) -> void:
 		var tx := (inner.size.x * 0.5) / maxf(absf(dir.x), 0.001)
 		var ty := (inner.size.y * 0.5) / maxf(absf(dir.y), 0.001)
 		var at := centre + dir * minf(tx, ty)
-		var c: Color = {"bolt": Color(1.0, 0.78, 0.4, 0.85), "rock": Color(0.75, 0.82, 0.95, 0.85), "gear": Color(0.6, 1.0, 0.8, 0.85)}.get(p.kind, Color.WHITE)
+		var c: Color = {"bolt": Color(1.0, 0.78, 0.4, 0.85), "rock": Color(0.75, 0.82, 0.95, 0.85), "gear": Color(0.6, 1.0, 0.8, 0.85), "gift": Color(1.0, 0.6, 0.85, 0.9)}.get(p.kind, Color.WHITE)
 		var side := dir.orthogonal() * 7.0
 		canvas.draw_colored_polygon(PackedVector2Array([at + dir * 10.0, at - dir * 4.0 + side, at - dir * 4.0 - side]), c)
 
@@ -134,6 +134,8 @@ func _draw_status_and_help(vp: Vector2, light: Color) -> void:
 			"Points %d   Score %d   Best %d" % [main.purse, main.score, maxi(main.best_score, main.score)],
 			"Chain %d  (x%.2f)" % [main.chain, minf(1.0 + main.CHAIN_STEP * (main.chain - 1), main.CHAIN_MAX)] if main.chain > 1 else "Pit / water x2.5   crush / fire / shock x1.75",
 		]
+		if main.events != null and main.events.active != "":
+			lines.append("Floor: %s" % main.events.display_name())
 		if not main.challenge.is_empty():
 			var ch: Dictionary = main.challenge
 			var st := "DONE" if ch.done else ("failed" if ch.failed else "%d/%d" % [ch.have, ch.need])
