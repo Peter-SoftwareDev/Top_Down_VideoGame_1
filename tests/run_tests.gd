@@ -11,6 +11,7 @@ const PlayerScript = preload("res://scripts/Player.gd")
 const Fx = preload("res://scripts/Fx.gd")
 const Arsenal = preload("res://scripts/Arsenal.gd")
 const MusicScript = preload("res://scripts/Music.gd")
+const Assets = preload("res://scripts/Assets.gd")
 var fails := 0
 var scene: Node
 var deaths := {}
@@ -2894,12 +2895,40 @@ func _music() -> void:
 	await _step(3)
 	m._process(0.3)
 	_check("on the wave's last kill everything but the drone drops out at once", m.weight.drums < 0.1 and m.weight.lead < 0.1 and m.weight.drone > 0.9, m.weight)
+	# A boss brings his own music, which grows as he weakens.
 	scene.debug_start_wave(5)
 	await _step(3)
+	var w: Node = get_first_node_in_group("boss")
 	m._listen()
-	_check("a boss brings the whole band in", m.target.pulse == 1.0 and m.target.lead == 1.0, m.target)
+	_check("the Gaolwarden walks in to his own music; the wave music bows out",
+		m.boss_track == "warden" and m.boss_player.playing and m.boss_target.base == 1.0 and m.boss_target.mid == 0.0
+		and m.target.drums == 0.0 and m.target.drone == 0.0, [m.boss_track, m.boss_target, m.target])
+	w.health = int(w.max_health * 0.5)
+	m._listen()
+	var mid_in: bool = m.boss_target.mid == 1.0 and m.boss_target.high == 0.0
+	w.health = int(w.max_health * 0.2)
+	m._listen()
+	_check("worn down, his music grows: a second layer past two thirds, the third at the end", mid_in and m.boss_target.high == 1.0, m.boss_target)
+	m._process(3.0)
+	_check("the boss layers rise to meet it", m.boss_weight.base > 0.9 and m.boss_weight.high > 0.9, m.boss_weight)
 	scene.debug_panel.clear_wave()
 	await _step(3)
+	m._process(0.4)
+	_check("when he falls his music drops out at once", m.boss_weight.base < 0.1 and m.boss_weight.high < 0.1, m.boss_weight)
+	m._process(5.0)
+	_check("...and is unloaded once it has faded", m.boss_track == "" and not m.boss_player.playing, m.boss_track)
+	# Every boss has his own three layers; the Pit Master's follow his acts.
+	var files := 0
+	for file in m.BOSS_MUSIC:
+		for layer in m.BOSS_LAYERS:
+			if Assets.exists("res://assets/audio/music/boss_%s_%s.ogg" % [m.BOSS_MUSIC[file], layer]):
+				files += 1
+	var pm = load("res://scripts/PitMaster.gd").new()
+	pm.act = 3
+	var pm_stage: int = MusicScript.boss_stage(pm)
+	pm.free()
+	_check("all four bosses have their own music (three layers each); the Pit Master's acts drive his",
+		files == 12 and m.BOSS_MUSIC.size() == 4 and pm_stage == 3, [files, pm_stage])
 	# The pause menu's music setting.
 	var before := MusicScript.volume_setting()
 	var menu: Node = null
