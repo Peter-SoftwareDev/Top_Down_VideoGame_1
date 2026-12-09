@@ -18,6 +18,11 @@ const Assets = preload("res://scripts/Assets.gd")
 const SaveData = preload("res://scripts/SaveData.gd")
 const DIR := "res://assets/audio/music/"
 const LAYERS := ["drone", "drums", "pulse", "lead"]
+## The wave soundtracks (same four layers each): the file prefix and the name in the menu.
+##   dungeon  tools/audio/music.py: hurdy-gurdy, frame drums, plucked bass, shawm
+##   celtic   tools/audio/celtic.py, "The High Road": bodhran and kick drum, bouzouki and upright
+##            bass, tin whistle and violin, pipes and harp, a choir at the peak
+const SOUNDTRACKS := {"dungeon": ["", "Dungeon"], "celtic": ["celtic_", "The High Road (Celtic)"]}
 const BUS := "Music"
 const SILENT_DB := -60.0
 const RISE := 0.9     # Per second, in layer weight (0..1).
@@ -42,6 +47,21 @@ var boss_stream: AudioStreamSynchronized
 var boss_track := ""
 var boss_weight := {"base": 0.0, "mid": 0.0, "high": 0.0}
 var boss_target := {"base": 0.0, "mid": 0.0, "high": 0.0}
+
+static func soundtrack_setting() -> String:
+	var v := str(SaveData.value("soundtrack", "dungeon"))
+	return v if SOUNDTRACKS.has(v) else "dungeon"
+
+## Switch the wave soundtrack (saved). A playing Music node swaps over in time.
+static func set_soundtrack_setting(name: String, tree: SceneTree = null) -> void:
+	if not SOUNDTRACKS.has(name):
+		return
+	SaveData.store("soundtrack", name)
+	if tree != null:
+		for m in tree.get_nodes_in_group("music"):
+			m.load_soundtrack(name)
+
+var soundtrack := ""
 
 static func volume_setting() -> float:
 	return clampf(float(SaveData.value("music_volume", 0.7)), 0.0, 1.0)
@@ -73,24 +93,33 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS   # Plays on through the cage ride and the pause menu.
 	add_to_group("music")
 	apply_bus_volume()
+	player = AudioStreamPlayer.new()
+	player.bus = BUS
+	add_child(player)
+	load_soundtrack(soundtrack_setting())
+	boss_player = AudioStreamPlayer.new()
+	boss_player.bus = BUS
+	add_child(boss_player)
+
+## Load a wave soundtrack's four layers and start them together (keeping the current mix).
+func load_soundtrack(name: String) -> void:
+	if name == soundtrack and stream != null:
+		return
+	soundtrack = name
+	var prefix: String = SOUNDTRACKS[name][0]
 	stream = AudioStreamSynchronized.new()
 	stream.stream_count = LAYERS.size()
 	for i in LAYERS.size():
-		var s: AudioStream = Assets.sound(DIR + LAYERS[i] + ".ogg")
+		var s: AudioStream = Assets.sound(DIR + prefix + LAYERS[i] + ".ogg")
 		if s == null:
 			continue
 		if "loop" in s:
 			s.loop = true
 		stream.set_sync_stream(i, s)
-		stream.set_sync_stream_volume(i, SILENT_DB)
-	player = AudioStreamPlayer.new()
+		var w: float = weight[LAYERS[i]]
+		stream.set_sync_stream_volume(i, SILENT_DB if w <= 0.001 else linear_to_db(w))
 	player.stream = stream
-	player.bus = BUS
-	add_child(player)
 	player.play()
-	boss_player = AudioStreamPlayer.new()
-	boss_player.bus = BUS
-	add_child(boss_player)
 
 ## Load a boss's music and start it from the top (its layers silent until _process raises them).
 func _start_boss(track: String) -> void:

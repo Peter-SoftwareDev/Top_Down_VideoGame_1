@@ -2944,3 +2944,16 @@ func _music() -> void:
 	var muted := AudioServer.is_bus_mute(bus)
 	MusicScript.set_volume_setting(before)
 	_check("the pause menu steps the music volume down to off and round again (saved)", seen.size() == 4 and seen.has(0.0) and seen.has(1.0) and muted, seen)
+	# The soundtrack: Dungeon or The High Road (Celtic).
+	var was := MusicScript.soundtrack_setting()
+	MusicScript.set_soundtrack_setting("dungeon", self)
+	menu.cycle_soundtrack()
+	var celtic := 0
+	for i in m.LAYERS.size():
+		var st: AudioStream = m.stream.get_sync_stream(i)
+		if st != null and st.get("loop") == true:
+			celtic += 1
+	_check("the pause menu switches to The High Road: its four Celtic layers load, loop and play (saved)",
+		m.soundtrack == "celtic" and MusicScript.soundtrack_setting() == "celtic" and celtic == 4 and m.player.playing
+		and Assets.exists("res://assets/audio/music/celtic_lead.ogg"), [m.soundtrack, celtic])
+	MusicScript.set_soundtrack_setting(was, self)

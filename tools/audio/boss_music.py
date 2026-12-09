@@ -70,7 +70,9 @@ def put(out, x, at):
 
 # --- Space ---------------------------------------------------------------------------------------
 def hall(x, rt60=2.4, wet=0.32, seed=7, bright=3500.0):
-    """A synthetic hall: a few early reflections, then a dense exponentially decaying tail."""
+    """A synthetic hall: a few early reflections, then a dense exponentially decaying tail.
+    Apply it before folding a loop (T.fold(hall(x))), so the reverb of the loop's end carries
+    on over its start."""
     rng = np.random.default_rng(seed)
     n = N(rt60 * 1.2)
     t = tt(n)
@@ -285,7 +287,7 @@ def warden():
         put(base, drum(rng, big=True), t0)
         put(base, drum(rng, big=True, pitch=1.1) * 0.7, t0 + T.at(2))
         put(base, chains(rng) * 0.5, t0 + T.at(3.5))
-    base = hall(T.fold(base), 2.8, 0.3)
+    base = T.fold(hall(base, 2.8, 0.3))
     mid = T.buf()
     for bar, (root, tones) in enumerate(CH):
         t0 = T.at(bar * 4)
@@ -294,7 +296,7 @@ def warden():
             put(mid, bowed(rng, [(0, 0.48, m, 0.9 if e % 2 == 0 else 0.7)], T.beat, 0.6, "cello", vib_depth=0.004), t0 + T.at(e * 0.5))
         for b in (1, 3):   # The keys on his belt, the iron of the cells.
             put(mid, anvil(rng, 0.55 if b == 1 else 0.6, 0.35), t0 + T.at(b))
-    mid = hall(T.fold(mid), 2.4, 0.25)
+    mid = T.fold(hall(mid, 2.4, 0.25))
     TUNE = [(0, 2, 60), (2, 1, 63), (3, 1, 62), (4, 1.5, 60), (5.5, .5, 55), (6, 2, 60), (8, 2, 56), (10, 1, 60), (11, 1, 63),
             (12, 3, 62), (15, 1, 60), (16, 2, 65), (18, 1, 63), (19, 1, 62), (20, 2, 67), (22, 1, 65), (23, 1, 62),
             (24, 2, 63), (26, 1, 62), (27, 1, 60), (28, 3, 59), (31, 1, 62)]
@@ -302,7 +304,7 @@ def warden():
     for b, length, m in TUNE:
         put(high, brass(rng, m - 12, length * T.beat * 0.93, 0.9), T.at(b))
         put(high, brass(rng, m - 24, length * T.beat * 0.93, 0.6) * 0.5, T.at(b))
-    high = hall(T.fold(high), 2.6, 0.3)
+    high = T.fold(hall(high, 2.6, 0.3))
     return T, {"base": base, "mid": mid, "high": high}
 
 
@@ -333,7 +335,7 @@ def sluice():
             put(base, drip(rng, rng.uniform(0.15, 0.35)), t0 + rng.uniform(0, T.at(4)))
     violin = bowed(rng, VIOLIN, T.beat, T.loop + TAIL, "violin", vib_depth=0.012) * 1.6
     base += violin
-    base = hall(T.fold(base), 3.0, 0.38)
+    base = T.fold(hall(base, 3.0, 0.38))
     mid = T.buf()
     for bar, (root, tones) in enumerate(CH):
         t0 = T.at(bar * 4)
@@ -341,7 +343,7 @@ def sluice():
         put(mid, timpani(rng, root + 7 if root < 45 else root - 5, 0.6), t0 + T.at(2.5))
         for b in (0, 1, 2, 3):
             put(mid, pluck_bass(rng, root - 12 + (0, 7, 12, 7)[b]) * 0.8, t0 + T.at(b))
-    mid = hall(T.fold(mid), 2.6, 0.3)
+    mid = T.fold(hall(mid, 2.6, 0.3))
     CELLO = [(0, 4, 57, .6), (4, 4, 53, .65), (8, 3, 55, .7), (11, 1, 52, .6), (12, 4, 50, .65),
              (16, 2, 57, .75), (18, 2, 60, .8), (20, 4, 62, .8), (24, 4, 59, .75), (28, 2, 56, .7), (30, 2, 52, .65)]
     high = T.buf()
@@ -349,7 +351,7 @@ def sluice():
     for bar in range(0, 8, 2):
         root, tones = CH[bar]
         put(high, choir(rng, (tones[0], tones[2]), T.at(8) + 0.5, "a", 1.0) * 1.2, T.at(bar * 4))
-    high = hall(T.fold(high), 3.0, 0.4)
+    high = T.fold(hall(high, 3.0, 0.4))
     return T, {"base": base, "mid": mid, "high": high}
 
 
@@ -374,7 +376,7 @@ def forge():
         for s in range(16):  # cellos driving sixteenths on the root
             m = root - 12 + (0, 0, 12, 0)[s % 4]
             put(base, bowed(rng, [(0, 0.23, m, 0.85 if s % 4 == 0 else 0.6)], T.beat, 0.3, "cello", vib_depth=0.0), t0 + T.at(s * 0.25))
-    base = hall(T.fold(base), 1.8, 0.22)
+    base = T.fold(hall(base, 1.8, 0.22))
     mid = T.buf()
     for bar, root in enumerate(CH):
         t0 = T.at(bar * 4)
@@ -382,7 +384,7 @@ def forge():
             for m in TRI[root]:
                 put(mid, brass(rng, m - 12, T.beat * 0.3, 1.0) * 0.4, t0 + T.at(b))
         put(mid, sfx.whoosh(rng, 0.9, [(0, 300), (0.4, 900), (0.9, 300)], q=1.2) * 0.25, t0 + T.at(2))   # the bellows
-    mid = hall(T.fold(mid), 1.8, 0.25)
+    mid = T.fold(hall(mid, 1.8, 0.25))
     TUNE = [(0, 1, 76), (1, .5, 77), (1.5, .5, 76), (2, 2, 71), (4, 1, 77), (5, 1, 76), (6, 2, 74),
             (8, 1, 76), (9, .5, 79), (9.5, .5, 77), (10, 1, 76), (11, 1, 71), (12, 1.5, 72), (13.5, .5, 71), (14, 2, 69),
             (16, 1, 72), (17, 1, 76), (18, 2, 81), (20, 1, 79), (21, 1, 74), (22, 2, 71),
@@ -393,7 +395,7 @@ def forge():
     for bar in range(8):
         for k in range(4):   # war-drum roll into each bar's last beat
             put(high, drum(rng, pitch=1.3) * (0.4 + 0.15 * k), T.at(bar * 4 + 3 + k * 0.25))
-    high = hall(T.fold(high), 2.0, 0.28)
+    high = T.fold(hall(high, 2.0, 0.28))
     return T, {"base": base, "mid": mid, "high": high}
 
 
@@ -414,7 +416,7 @@ def pitmaster():
         for b in (1, 2):                                                              # pah pah
             put(base, organ(rng, [m + 12 for m in tones], T.beat * 0.7), t0 + T.at(b))
             put(base, clap(rng, 0.5), t0 + T.at(b))
-    base = hall(T.fold(base), 2.2, 0.3)
+    base = T.fold(hall(base, 2.2, 0.3))
     mid = T.buf()
     for bar, c in enumerate(CH):
         t0 = T.at(bar * 3)
@@ -427,7 +429,7 @@ def pitmaster():
                 put(mid, y * 0.4, t0 + rng.uniform(0, 0.03))
         for m in TRI[c]:   # brass on the downbeat
             put(mid, brass(rng, m - 12, T.beat * 0.8, 0.9) * 0.3, t0)
-    mid = hall(T.fold(mid), 2.0, 0.28)
+    mid = T.fold(hall(mid, 2.0, 0.28))
     # The fiddle: frantic eighths round the chord, a turn at the end of each phrase.
     FIDDLE = []
     for bar, c in enumerate(CH):
@@ -439,7 +441,7 @@ def pitmaster():
             seq = [r + 12, fifth, third, fifth, r + 12, third + 12] if bar % 2 == 0 else [fifth + 12, r + 12, fifth, third, fifth, r + 12]
             FIDDLE += [(bar * 3 + k * 0.5, 0.5, m, .95 if k % 3 == 0 else .75) for k, m in enumerate(seq)]
     high = bowed(rng, FIDDLE, T.beat, T.loop + TAIL, "violin", vib_depth=0.007, legato=0.03) * 1.6
-    high = hall(T.fold(high), 2.2, 0.3)
+    high = T.fold(hall(high, 2.2, 0.3))
     return T, {"base": base, "mid": mid, "high": high}
 
 

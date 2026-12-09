@@ -9,6 +9,7 @@ var open := false
 var _panel: Control
 var _resume_button: Button
 var _music_button: Button
+var _soundtrack_button: Button
 const MusicScript = preload("res://scripts/Music.gd")
 const MUSIC_STEPS := [1.0, 0.7, 0.4, 0.0]
 
@@ -32,6 +33,7 @@ func _ready() -> void:
 	column.add_child(_label("PAUSED", 32, Color(0.95, 0.92, 0.85)))
 	_resume_button = _button(column, "Resume   (Esc)", resume)
 	_music_button = _button(column, _music_text(), cycle_music)
+	_soundtrack_button = _button(column, _soundtrack_text(), cycle_soundtrack)
 	_button(column, "Restart run   (debug)", restart)
 	if main != null and main.mode != "combat":
 		_button(column, "Change loadout", change_loadout)
@@ -63,6 +65,16 @@ func cycle_music() -> void:
 			i = k
 	MusicScript.set_volume_setting(MUSIC_STEPS[(i + 1) % MUSIC_STEPS.size()])
 	_music_button.text = _music_text()
+
+func _soundtrack_text() -> String:
+	return "Soundtrack: " + MusicScript.SOUNDTRACKS[MusicScript.soundtrack_setting()][1]
+
+## Switch the wave soundtrack (Dungeon / The High Road), saved; the music swaps over at once.
+func cycle_soundtrack() -> void:
+	var names: Array = MusicScript.SOUNDTRACKS.keys()
+	var i := names.find(MusicScript.soundtrack_setting())
+	MusicScript.set_soundtrack_setting(names[(i + 1) % names.size()], get_tree())
+	_soundtrack_button.text = _soundtrack_text()
 
 func _label(text: String, size: int, color: Color) -> Label:
 	var l := Label.new()
