@@ -116,6 +116,9 @@ const COILS := [
 ]
 const FireField = preload("res://scripts/FireField.gd")
 const FloorEvents = preload("res://scripts/FloorEvents.gd")
+const MusicScript = preload("res://scripts/Music.gd")
+## The layered fight music (the wave game only; the stealth room keeps its silence).
+var music: Node
 ## Now and then a wave comes with something happening on the floor (see FloorEvents.gd).
 var events: Node
 const RiftCoil = preload("res://scripts/RiftCoil.gd")
@@ -242,6 +245,9 @@ func _ready() -> void:
 		player.died.connect(_on_player_died)
 		player.health_changed.connect(_on_player_health)
 		Sfx.ambience(self, "crowd", -12.0)   # The stands murmur through the whole fight.
+		music = MusicScript.new()
+		music.main = self
+		add_child(music)
 		hud.setup(self, player)
 		_apply_loadout(1)   # Blade + kick
 		# A weak start: everything else is earned between waves.
@@ -611,6 +617,8 @@ func _wave_cleared() -> void:
 	_cleared_wave = wave
 	if events != null:
 		events.end_event()
+	if music != null:
+		music.wave_cleared()
 	if challenge.get("kind", "") == "untouched" and not challenge.failed:
 		_challenge_progress(1)
 	wave_break = WAVE_BREAK

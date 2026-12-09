@@ -8,6 +8,9 @@ var main: Node
 var open := false
 var _panel: Control
 var _resume_button: Button
+var _music_button: Button
+const MusicScript = preload("res://scripts/Music.gd")
+const MUSIC_STEPS := [1.0, 0.7, 0.4, 0.0]
 
 func _ready() -> void:
 	layer = 60
@@ -28,6 +31,7 @@ func _ready() -> void:
 	center.add_child(column)
 	column.add_child(_label("PAUSED", 32, Color(0.95, 0.92, 0.85)))
 	_resume_button = _button(column, "Resume   (Esc)", resume)
+	_music_button = _button(column, _music_text(), cycle_music)
 	_button(column, "Restart run   (debug)", restart)
 	if main != null and main.mode != "combat":
 		_button(column, "Change loadout", change_loadout)
@@ -45,6 +49,20 @@ func _ready() -> void:
 		"G try on gear (sandbox)",
 	]), 14, Color(0.68, 0.66, 0.6))
 	column.add_child(controls)
+
+func _music_text() -> String:
+	var v := MusicScript.volume_setting()
+	return "Music: off" if v <= 0.0 else "Music: %d%%" % roundi(v * 100.0)
+
+## Step the music volume down through 100 / 70 / 40 / off (saved).
+func cycle_music() -> void:
+	var v := MusicScript.volume_setting()
+	var i := 0
+	for k in MUSIC_STEPS.size():
+		if absf(MUSIC_STEPS[k] - v) < 0.05:
+			i = k
+	MusicScript.set_volume_setting(MUSIC_STEPS[(i + 1) % MUSIC_STEPS.size()])
+	_music_button.text = _music_text()
 
 func _label(text: String, size: int, color: Color) -> Label:
 	var l := Label.new()

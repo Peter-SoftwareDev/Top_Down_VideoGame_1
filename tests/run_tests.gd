@@ -10,6 +10,7 @@ const SaveData = preload("res://scripts/SaveData.gd")
 const PlayerScript = preload("res://scripts/Player.gd")
 const Fx = preload("res://scripts/Fx.gd")
 const Arsenal = preload("res://scripts/Arsenal.gd")
+const MusicScript = preload("res://scripts/Music.gd")
 var fails := 0
 var scene: Node
 var deaths := {}
@@ -1245,6 +1246,7 @@ func _run() -> void:
 	await _between_waves()
 	await _upgrade_abilities()
 	await _floor_events()
+	await _music()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -2856,3 +2858,60 @@ func _floor_events() -> void:
 	_check("...and walking over one picks it up", p.items.get(what, 0) == 1 and not is_instance_valid(d0), [what, p.items])
 	scene.debug_panel.clear_wave()
 	await _step(3)
+
+## The layered fight music.
+func _music() -> void:
+	await _floor_scene()
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	var m = scene.music
+	var loaded := 0
+	for i in m.LAYERS.size():
+		var st: AudioStream = m.stream.get_sync_stream(i)
+		if st != null and st.get("loop") == true:
+			loaded += 1
+	_check("the music's four layers are loaded, looping, and playing together", m != null and loaded == 4 and m.player.playing, loaded)
+	m._listen()
+	_check("between waves: only the drone", m.target.drone == 1.0 and m.target.drums == 0.0 and m.target.pulse == 0.0 and m.target.lead == 0.0, m.target)
+	scene.debug_start_wave(3)
+	await _step(3)
+	for e in get_nodes_in_group("enemy"):
+		e.set_physics_process(false)
+		e.global_position = p.global_position + Vector2(600, 0)
+	m._listen()
+	var far_pulse: float = m.target.pulse
+	_check("a wave brings in the drums; the pulse is low while they're far off", m.target.drums == 1.0 and far_pulse < 0.5 and m.target.lead == 0.0, m.target)
+	var k := 0
+	for e in get_nodes_in_group("enemy"):
+		e.global_position = p.global_position + Vector2(60 + 30 * k, 0)
+		k += 1
+	m._listen()
+	_check("closing in raises the pulse and brings in the lead", m.target.pulse > far_pulse and m.target.lead > 0.5, m.target)
+	m._process(3.0)
+	_check("the layers rise to meet it", m.weight.drums > 0.9 and m.weight.lead > 0.5, m.weight)
+	scene.debug_panel.clear_wave()
+	await _step(3)
+	m._process(0.3)
+	_check("on the wave's last kill everything but the drone drops out at once", m.weight.drums < 0.1 and m.weight.lead < 0.1 and m.weight.drone > 0.9, m.weight)
+	scene.debug_start_wave(5)
+	await _step(3)
+	m._listen()
+	_check("a boss brings the whole band in", m.target.pulse == 1.0 and m.target.lead == 1.0, m.target)
+	scene.debug_panel.clear_wave()
+	await _step(3)
+	# The pause menu's music setting.
+	var before := MusicScript.volume_setting()
+	var menu: Node = null
+	for c in scene.get_children():
+		if c.has_method("cycle_music"):
+			menu = c
+	var seen := []
+	for i in 4:
+		menu.cycle_music()
+		seen.append(MusicScript.volume_setting())
+	var bus := AudioServer.get_bus_index("Music")
+	MusicScript.set_volume_setting(0.0)
+	var muted := AudioServer.is_bus_mute(bus)
+	MusicScript.set_volume_setting(before)
+	_check("the pause menu steps the music volume down to off and round again (saved)", seen.size() == 4 and seen.has(0.0) and seen.has(1.0) and muted, seen)

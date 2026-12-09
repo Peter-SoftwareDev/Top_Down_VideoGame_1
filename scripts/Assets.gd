@@ -42,6 +42,10 @@ static func sound(path: String) -> AudioStream:
 		var wav := AudioStreamWAV.load_from_file(path)
 		if wav != null:
 			return wav
+	if OS.has_feature("editor") and FileAccess.file_exists(path) and path.ends_with(".ogg"):
+		var ogg := AudioStreamOggVorbis.load_from_file(path)
+		if ogg != null:
+			return ogg
 	if ResourceLoader.exists(path):
 		return load(path) as AudioStream
 	return null
