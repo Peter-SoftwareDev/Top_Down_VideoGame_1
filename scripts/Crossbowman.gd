@@ -13,6 +13,8 @@ const AIM_LOCK := 0.25        # Stops turning this long before the shot.
 const SHOT_COOLDOWN := 2.2
 
 var shot_cd := 1.2
+## A friend stood in the line of fire: stepping aside for this long.
+var _blocked_t := 0.0
 var _locked := Vector2.ZERO
 
 func _ready() -> void:
@@ -48,12 +50,21 @@ func _choose_attack() -> bool:
 	var dist := global_position.distance_to(player.global_position)
 	if dist > KEEP_MAX + 80.0 or not _line_clear(player.global_position, L.WORLD | L.LOW_WALL):
 		return false
+	if friend_in_line(player.global_position):
+		_blocked_t = 0.5
+		return false
 	velocity = Vector2.ZERO
 	windup_duration = AIM_TIME
 	_set_state(State.WINDUP)
 	return true
 
 func _start_attack() -> void:
+	# Someone stepped into the line while he aimed: hold fire (he won't shoot a friend).
+	if hunting and _player_alive() and friend_in_line(global_position + facing * (global_position.distance_to(player.global_position) + 10.0)):
+		shot_cd = 0.6
+		_blocked_t = 0.5
+		_set_state(State.RECOVER)
+		return
 	shot_cd = SHOT_COOLDOWN
 	var b := BoltScript.new()
 	b.hostile = true
@@ -70,6 +81,8 @@ func _do_chase(delta: float) -> void:
 	if not _player_alive():
 		_return_to_patrol()
 		return
+	if hunting and _temper_chase(delta):
+		return
 	if _can_see_player(true):
 		target_point = player.global_position
 		unseen_time = 0.0
@@ -79,6 +92,20 @@ func _do_chase(delta: float) -> void:
 			return
 		if _choose_attack():
 			return
+	if squad_role == "behind" and squad_spot != Vector2.INF and Time.get_ticks_msec() - squad_spot_ms < 800:
+		# Behind the shield wall.
+		if global_position.distance_to(squad_spot) > 12.0:
+			_move_toward(squad_spot, chase_speed, delta)
+		else:
+			velocity = Vector2.ZERO
+		_face_dir((player.global_position - global_position).normalized(), delta, 8.0)
+		return
+	if _blocked_t > 0.0:
+		# A friend in the way: step aside for a clean shot.
+		_blocked_t -= delta
+		velocity = (player.global_position - global_position).normalized().orthogonal() * chase_speed * 0.8 * _orbit_dir
+		_face_dir((player.global_position - global_position).normalized(), delta, 8.0)
+		return
 	var dist := global_position.distance_to(player.global_position)
 	if dist < KEEP_MIN:
 		# Too close: back off.

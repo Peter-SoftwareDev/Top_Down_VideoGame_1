@@ -107,6 +107,11 @@ var ranged := false
 ## Chance to follow a lunge with a quick second strike.
 var combo_chance := 0.0
 const ORBIT_RADIUS := 105.0
+## The squad brain's orders (Squad.gd): "flank", "cut", "ring" (or "" for none), and where.
+var squad_role := ""
+var squad_spot := Vector2.INF
+var squad_spot_ms := 0
+var _edge_push := Vector2.ZERO
 var _orbit_angle := 0.0
 var _orbit_dir := 1.0
 # Pathfinding: follow a grid path when a straight line to the target is blocked.
@@ -199,6 +204,24 @@ var feet: Area2D
 var sprite: Node2D
 var overlay: Node2D
 
+# --- Temperament (the wave game; see Temperament.gd) -------------------------------------------
+const Temperament = preload("res://scripts/Temperament.gd")
+## "", "coward", "bloodthirsty", "sly" or "sergeant".
+var temperament := ""
+## Bloodthirsty: a friend fell nearby. Faster, quicker to strike, for a few seconds.
+var frenzy_t := 0.0
+## A coward with no way out fights like a cornered rat.
+var cornered := false
+var _alone_t := 0.0
+var _mark_flash := 0.0
+var _bark_cd := 0.0
+static var _last_bark_ms := -100000
+const FRENZY_TIME := 5.0
+const COWARD_NERVE := 170.0     # Friends this close count as help.
+const COWARD_FLEE := 190.0      # Alone and you come this close: he runs.
+const COWARD_HOLD := 250.0      # Otherwise he hangs back at about this distance.
+const SLY_BEHIND := 120.0
+
 func _ready() -> void:
 	add_to_group("enemy")
 	add_to_group("pushable")
@@ -234,7 +257,7 @@ func _ready() -> void:
 func _spawn_body() -> void:
 	var b := Body.new()
 	if sprite != null:
-		b.look = {"body": sprite.body, "gear": sprite.gear.duplicate(), "sheet_path": sprite.sheet_path,
+		b.look = {"body": sprite.body, "gear": sprite.gear.duplicate(), "dyes": sprite.dyes.duplicate(), "sheet_path": sprite.sheet_path,
 			"frame_size": sprite.frame_size, "lift": sprite.lift}
 	b.weight = _body_weight()
 	b.radius = radius
@@ -272,6 +295,8 @@ func _update_sprite(delta: float) -> void:
 		tint = Color.WHITE.lerp(Color(1.0, 0.55, 0.25), clampf(state_time / windup_duration, 0.0, 1.0))
 	elif state == State.STUNNED:
 		tint = Color(0.65, 0.7, 1.0)
+	if frenzy_t > 0.0 and state != State.WINDUP:
+		tint = tint * Color(1.15, 0.85, 0.85)
 	if burn_time > 0.0:
 		tint = Color(1.0, 0.6, 0.4)
 	if shock_flash > 0.0 and fmod(shock_flash, 0.1) < 0.05:
@@ -361,6 +386,9 @@ func _physics_process(delta: float) -> void:
 		return
 	state_time += delta
 	hit_flash = maxf(hit_flash - delta, 0.0)
+	frenzy_t = maxf(frenzy_t - delta, 0.0)
+	_mark_flash = maxf(_mark_flash - delta, 0.0)
+	_bark_cd = maxf(_bark_cd - delta, 0.0)
 	_slip_cd = maxf(_slip_cd - delta, 0.0)
 	if confused_time > 0.0:
 		confused_time -= delta
@@ -817,6 +845,8 @@ func _move_toward(target: Vector2, speed: float, delta: float) -> void:
 	if to.length() < 4.0:
 		velocity = Vector2.ZERO
 		return
+	if frenzy_t > 0.0:
+		speed *= 1.3
 	var dir := (_steer_point(target, delta) - global_position).normalized()
 	dir = (dir + _separation() * 0.8 + _danger_push() * 1.8).normalized()
 	if Fx.in_steam(self, global_position):
@@ -836,9 +866,21 @@ func _fears_fire() -> bool:
 	return not fire_immune and burn_time <= 0.0
 
 ## Keep out of trouble: fire on the ground, live steam jets, and (when hunting you) the
-## braziers, coils and valves you could kick at him.
+## braziers, coils and valves you could kick at him, pit edges, and where a friend just died.
+## The bloodthirsty don't watch their footing.
 func _danger_push() -> Vector2:
 	var push := Vector2.ZERO
+	if hunting and temperament != Temperament.BLOODTHIRSTY:
+		if (Engine.get_physics_frames() + get_instance_id()) % 4 == 0:
+			_edge_push = Vector2.ZERO
+			for k in 8:
+				var dir := Vector2.from_angle(TAU * k / 8.0)
+				if Fx.hazard_at(self, global_position + dir * 38.0) != "":
+					_edge_push -= dir
+			var squad := get_tree().get_first_node_in_group("squad")
+			if squad != null:
+				_edge_push += squad.danger_push(global_position) * 1.5
+		push += _edge_push * 0.6
 	if _fears_fire():
 		var field := get_tree().get_first_node_in_group("fire_field")
 		if field != null:
@@ -850,7 +892,7 @@ func _danger_push() -> Vector2:
 			if l < k.JET_LENGTH + 30.0:
 				var side: Vector2 = k.vent.orthogonal()
 				push += side * signf(side.dot(d) + 0.01) * 1.5
-		elif hunting and l < 48.0 and (k.get("charged") == true or (k.get("lit") == true and k.get("tipped") == false)):
+		elif hunting and temperament != Temperament.BLOODTHIRSTY and l < 48.0 and (k.get("charged") == true or (k.get("lit") == true and k.get("tipped") == false)):
 			push += d / l * (1.0 - l / 48.0)
 	return push
 
@@ -971,6 +1013,8 @@ func _do_chase(delta: float) -> void:
 	if not _player_alive():
 		_return_to_patrol()
 		return
+	if hunting and _temper_chase(delta):
+		return
 	if _can_see_player(true):
 		target_point = player.global_position
 		unseen_time = 0.0
@@ -990,8 +1034,23 @@ func _do_chase(delta: float) -> void:
 			return
 	_move_toward(target_point, chase_speed, delta)
 
-## Waiting for an attack slot: circle the player at a distance, closing in like a pack.
+## Waiting for an attack slot: go to the spot the squad gave him (a flank, a cut-off, a place
+## in the ring); without orders, circle the player at a distance like a pack.
 func _orbit(delta: float) -> void:
+	if squad_role != "" and squad_spot != Vector2.INF and Time.get_ticks_msec() - squad_spot_ms < 800:
+		if global_position.distance_to(squad_spot) > 10.0:
+			# Go round the player, never through him: step round the circle a bit at a time.
+			var c: Vector2 = player.global_position
+			var my_a := (global_position - c).angle()
+			var to_a := (squad_spot - c).angle()
+			var r := maxf(squad_spot.distance_to(c), 100.0)
+			var step := clampf(angle_difference(my_a, to_a), -0.7, 0.7)
+			var goal := squad_spot if absf(angle_difference(my_a, to_a)) < 0.7 else c + Vector2.from_angle(my_a + step) * r
+			_move_toward(goal, chase_speed * (0.95 if squad_role == "flank" else 0.85), delta)
+		else:
+			velocity = Vector2.ZERO
+		_face_dir((player.global_position - global_position).normalized(), delta, 8.0)
+		return
 	_orbit_angle += _orbit_dir * 0.6 * delta
 	var spot := player.global_position + Vector2.RIGHT.rotated(_orbit_angle) * ORBIT_RADIUS
 	_move_toward(spot, chase_speed * 0.8, delta)
@@ -1025,7 +1084,7 @@ func _try_land_lunge() -> void:
 		return
 	if global_position.distance_to(player.global_position) < radius + 12.0 + 8.0:
 		lunge_landed = true
-		player.take_damage(lunge_damage, global_position, lunge_knock)
+		player.take_damage(lunge_damage + backstab_bonus(), global_position, lunge_knock)
 
 # --- Hooks for enemy types --------------------------------------------------------
 
@@ -1049,7 +1108,9 @@ func _choose_attack() -> bool:
 
 func _begin_windup(base_time: float) -> void:
 	velocity = Vector2.ZERO
-	windup_duration = base_time
+	windup_duration = base_time * (0.75 if frenzy_t > 0.0 else 1.0)
+	if hunting and temperament != Temperament.SERGEANT and _sergeant_near():
+		windup_duration *= 0.9   # Under the sergeant's eye.
 	if randf() < feint_chance:
 		windup_duration += randf_range(FEINT_EXTRA_MIN, FEINT_EXTRA_MAX)
 	_set_state(State.WINDUP)
@@ -1307,6 +1368,13 @@ func _draw_overlay() -> void:
 			var pc := Color(0.9, 0.3, 0.25) if i < health else Color(0.2, 0.2, 0.2)
 			o.draw_rect(Rect2(-12.0 + i * 9.0, 4.0, 7.0, 3.0), pc)
 
+	# His temperament's mark over his head (bright when it's just shown itself).
+	if temperament != "" and state != State.DYING:
+		var a := 0.55
+		if _mark_flash > 0.0:
+			a = 0.75 + 0.25 * sin(_mark_flash * 14.0)
+		Temperament.draw_mark(o, temperament, Vector2(0, top - 10.0), a)
+
 	# Suspicion meter above the head while it's building.
 	if (state == State.PATROL or state == State.INVESTIGATE) and suspicion > 0.02:
 		o.draw_rect(Rect2(-12, top - 10, 24, 4), Color(0, 0, 0, 0.6))
@@ -1329,7 +1397,240 @@ func _draw_overlay() -> void:
 			o.draw_polyline(PackedVector2Array([p0, p1, p2]), Color(0.56, 0.88, 0.78, 0.9), 1.5)
 	_draw_overlay_extra(o)
 	var font := ThemeDB.fallback_font
-	if state == State.ALERT or state == State.WINDUP or state == State.LUNGE or state == State.RECOVER or state == State.SHOUT or state == State.CHARGE:
+	# The alarm "!" is a stealth cue; in the wave game every hunter knows where you are.
+	if not hunting and (state == State.ALERT or state == State.WINDUP or state == State.LUNGE or state == State.RECOVER or state == State.SHOUT or state == State.CHARGE):
 		o.draw_string(font, Vector2(-3, top - 2), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.35, 0.3))
 	elif state == State.INVESTIGATE and suspicion <= 0.02:
 		o.draw_string(font, Vector2(-4, top - 2), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.85, 0.3))
+
+# --- Temperament -----------------------------------------------------------------------------------
+
+## Give him a character: stats, behaviour, his look and his mark (see Temperament.gd).
+func set_temperament(t: String) -> void:
+	temperament = t
+	match t:
+		Temperament.COWARD:
+			chase_speed *= 1.3
+			max_health += 1
+		Temperament.BLOODTHIRSTY:
+			lunge_damage += 1
+			lunge_speed *= 1.15
+			attack_range += 6.0
+			recover_time *= 1.4
+			combo_chance = maxf(combo_chance, 0.5)
+		Temperament.SLY:
+			max_health = maxi(max_health - 1, 2)
+			windup_time *= 0.8
+			feint_chance = maxf(feint_chance, 0.5)
+		Temperament.SERGEANT:
+			max_health += 2
+	health = max_health
+	_mark_flash = 3.0
+	_apply_look()
+
+## Layered humans dress the part (a coward's hood, a sly man's dark cloak...).
+func _apply_look() -> void:
+	if sprite == null or not ("dyes" in sprite) or sprite.sheet_path != "":
+		return
+	var look: Dictionary = Temperament.LOOKS.get(temperament, {})
+	var g: Dictionary = sprite.gear.duplicate()
+	var changes: Dictionary = look.get("gear", {})
+	for slot in changes:
+		if int(changes[slot]) < 0:
+			g.erase(slot)
+		else:
+			g[slot] = int(changes[slot])
+	sprite.dyes = look.get("dyes", {}).duplicate()
+	sprite.set_all_gear(g)
+
+## A shout over his head (a coward's cry for help, a sergeant's order). Kept sparse.
+func bark(text: String, color: Color = Color(1.0, 0.85, 0.6)) -> bool:
+	var now := Time.get_ticks_msec()
+	if _bark_cd > 0.0 or now - _last_bark_ms < 900:
+		return false
+	_last_bark_ms = now
+	_bark_cd = 4.0
+	_mark_flash = 1.5
+	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 18), text, color)
+	_voice("shout", -5.0)
+	return true
+
+## Friends (fighters, not dying) within `r`.
+func allies_near(r: float) -> int:
+	var n := 0
+	for o in get_tree().get_nodes_in_group("enemy"):
+		if o != self and not o.is_dying() and o.global_position.distance_to(global_position) <= r:
+			n += 1
+	return n
+
+## Is the player busy with someone else (being attacked or attacking up close)?
+func player_engaged() -> bool:
+	if not _player_alive():
+		return false
+	for o in get_tree().get_nodes_in_group("enemy"):
+		if o == self or o.is_dying():
+			continue
+		if o.global_position.distance_to(player.global_position) < 90.0 \
+				and (o.state == State.WINDUP or o.state == State.LUNGE or o.state == State.RECOVER):
+			return true
+	return player.get("swing_time") != null and float(player.swing_time) > 0.0 and _nearest_other_to_player() < 80.0
+
+func _nearest_other_to_player() -> float:
+	var best := INF
+	for o in get_tree().get_nodes_in_group("enemy"):
+		if o != self and not o.is_dying():
+			best = minf(best, o.global_position.distance_to(player.global_position))
+	return best
+
+## Is he behind the player (out of the way the player is facing)?
+func behind_player() -> bool:
+	if not _player_alive():
+		return false
+	var aim: Vector2 = player.get("aim") if player.get("aim") != null else Vector2.RIGHT
+	return aim.dot((global_position - player.global_position).normalized()) < -0.3
+
+## Is the player tied up: mid-swing, recovering from one, or just out of a dodge?
+func player_busy() -> bool:
+	if not _player_alive():
+		return false
+	return float(player.get("swing_time")) > 0.0 or float(player.get("primary_cd")) > 0.15 or player_engaged()
+
+## Extra wounds for a blow from behind: the sly man's ambush, the coward's stab in the back.
+func backstab_bonus() -> int:
+	if not behind_player():
+		return 0
+	match temperament:
+		Temperament.SLY:
+			return 1
+		Temperament.COWARD:
+			return lunge_damage
+	return 0
+
+## Does he want an attack slot? (Cowards only with help; the sly make their own chances.)
+func wants_token() -> bool:
+	match temperament:
+		Temperament.COWARD:
+			return coward_brave()
+		Temperament.SLY:
+			return allies_near(400.0) == 0
+	return true
+
+## Who's first in line for an attack slot.
+func token_priority() -> int:
+	return {Temperament.BLOODTHIRSTY: 2, Temperament.SERGEANT: 1}.get(temperament, 0)
+
+func coward_brave() -> bool:
+	if cornered:
+		return true
+	var squad := get_tree().get_first_node_in_group("squad")
+	if squad != null and squad.mood() != "steady":
+		return false   # The squad's wavering: he's off.
+	return allies_near(COWARD_NERVE) >= 2 or player_engaged()
+
+## A friend fell close by.
+func ally_fell(_pos: Vector2, _cause: String) -> void:
+	if temperament == Temperament.BLOODTHIRSTY and not is_dying():
+		frenzy_t = FRENZY_TIME
+		_mark_flash = FRENZY_TIME
+		bark("BLOOD!", Color(1.0, 0.35, 0.3))
+
+## What his temperament makes him do instead of the usual chase. True if handled.
+func _temper_chase(delta: float) -> bool:
+	match temperament:
+		Temperament.COWARD:
+			return _coward_chase(delta)
+		Temperament.SLY:
+			return _sly_chase(delta)
+	return false
+
+func _coward_chase(delta: float) -> bool:
+	# Nobody left to hide behind, or nowhere to run for long: he turns and fights.
+	# (Only while it lasts: once friends are about again, he's a coward again.)
+	var others := allies_near(INF)
+	_alone_t = _alone_t + delta if allies_near(COWARD_NERVE) == 0 else 0.0
+	var was := cornered
+	cornered = others == 0 or _alone_t > 8.0
+	if cornered and not was:
+		_mark_flash = 2.0
+		bark("Stay BACK!", Color(1.0, 0.7, 0.5))
+	if coward_brave():
+		return false
+	var me := global_position
+	var dist := me.distance_to(player.global_position)
+	if dist < COWARD_FLEE:
+		# Run for the others (or just away), crying for help.
+		var goal := me + (me - player.global_position).normalized() * 160.0
+		var centre := Vector2.ZERO
+		var n := 0
+		for o in get_tree().get_nodes_in_group("enemy"):
+			if o != self and not o.is_dying():
+				centre += o.global_position
+				n += 1
+		if n > 0:
+			centre /= n
+			var to_friends := (centre - me).normalized()
+			var to_you := (player.global_position - me).normalized()
+			if to_friends.dot(to_you) < 0.2:
+				goal = centre   # They're not past you: run to them.
+			else:
+				# They're on your far side: break away sideways and go round.
+				goal = me + (-to_you).rotated(0.9 * _orbit_dir) * 160.0
+		_move_toward(goal, chase_speed * 1.1, delta)
+		if bark(["Help! HELP!", "Not alone!", "Lads, to me!"][randi() % 3], Temperament.COLORS[temperament]):
+			Fx.alarm(self, me, alarm_radius, player.global_position)
+		return true
+	# Hang back at a safe distance, watching.
+	var hold := player.global_position + (me - player.global_position).normalized() * COWARD_HOLD
+	_move_toward(hold, chase_speed * 0.7, delta)
+	_face_dir((player.global_position - me).normalized(), delta, 6.0)
+	return true
+
+func _sly_chase(delta: float) -> bool:
+	var me := global_position
+	var aim: Vector2 = player.aim
+	var dist := me.distance_to(player.global_position)
+	if ranged:
+		# A sly crossbowman takes his shots from the side or behind.
+		if aim.dot((me - player.global_position).normalized()) > 0.3 and dist < 320.0:
+			var side := player.global_position + (-aim).rotated(0.9 * _orbit_dir) * 230.0
+			_move_toward(side, chase_speed, delta)
+			_face_dir((player.global_position - me).normalized(), delta, 8.0)
+			return true
+		return false
+	if has_token:
+		return false
+	# Strike while you're busy and he's at your back.
+	if behind_player() and player_busy() and dist <= attack_range + 6.0 and _player_alive():
+		_mark_flash = 1.0
+		_begin_windup(windup_time)
+		return true
+	# Otherwise work round behind you, and keep out of your sight line.
+	var spot: Vector2 = player.global_position - aim * SLY_BEHIND + aim.orthogonal() * 35.0 * _orbit_dir
+	if aim.dot((me - player.global_position).normalized()) > 0.5 and dist < 230.0:
+		spot = player.global_position + (me - player.global_position).normalized().rotated(1.2 * _orbit_dir) * 200.0
+	_move_toward(spot, chase_speed * 1.05, delta)
+	_face_dir((player.global_position - me).normalized(), delta, 8.0)
+	return true
+
+## Is a friend standing in the line from here to `to` (for shots)?
+func friend_in_line(to: Vector2) -> bool:
+	var a := global_position
+	var seg := to - a
+	var len2 := seg.length_squared()
+	if len2 < 1.0:
+		return false
+	for o in get_tree().get_nodes_in_group("enemy"):
+		if o == self or o.is_dying():
+			continue
+		var t := clampf((o.global_position - a).dot(seg) / len2, 0.0, 1.0)
+		if t <= 0.02:
+			continue
+		if (a + seg * t).distance_to(o.global_position) < o.radius + 4.0:
+			return true
+	return false
+
+func _sergeant_near() -> bool:
+	for o in get_tree().get_nodes_in_group("enemy"):
+		if o != self and not o.is_dying() and o.temperament == Temperament.SERGEANT and o.global_position.distance_to(global_position) < 280.0:
+			return true
+	return false

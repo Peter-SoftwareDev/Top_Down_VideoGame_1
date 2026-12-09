@@ -11,6 +11,7 @@ const PlayerScript = preload("res://scripts/Player.gd")
 const Fx = preload("res://scripts/Fx.gd")
 const Arsenal = preload("res://scripts/Arsenal.gd")
 const MusicScript = preload("res://scripts/Music.gd")
+const Temperament = preload("res://scripts/Temperament.gd")
 const Assets = preload("res://scripts/Assets.gd")
 var fails := 0
 var scene: Node
@@ -1248,6 +1249,10 @@ func _run() -> void:
 	await _upgrade_abilities()
 	await _floor_events()
 	await _music()
+	await _temperaments()
+	await _squad()
+	await _formations()
+	await _morale()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -2957,3 +2962,377 @@ func _music() -> void:
 		m.soundtrack == "celtic" and MusicScript.soundtrack_setting() == "celtic" and celtic == 4 and m.player.playing
 		and Assets.exists("res://assets/audio/music/celtic_lead.ogg"), [m.soundtrack, celtic])
 	MusicScript.set_soundtrack_setting(was, self)
+
+## Enemy temperaments: coward, bloodthirsty, sly, sergeant.
+func _temperaments() -> void:
+	await _floor_scene()
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	_check("no temperaments on wave 1; more as the waves go on", Temperament.chance(1) == 0.0 and Temperament.chance(10) > Temperament.chance(3))
+	scene.temper_rng.seed = 7
+	scene.debug_start_wave(8)
+	await _step(3)
+	var counts := {}
+	for e in get_nodes_in_group("enemy"):
+		if not e.is_dying():
+			counts[e.temperament] = counts.get(e.temperament, 0) + 1
+	_check("a wave's fighters get temperaments, and from wave 6 one is their sergeant",
+		counts.get("sergeant", 0) == 1 and counts.size() >= 3, counts)
+	scene.debug_panel.clear_wave()
+	await _step(5)
+	# Out on the Arena's sand, one at a time.
+	scene._load_floor(3)
+	await _step(8)
+	scene.wave_break = 1e9
+	scene.squad.wave_started(5)   # A fresh squad, steady (as a new wave would be).
+	p.global_position = scene.level.world(Vector2(1100, 760))
+	p.aim = Vector2.RIGHT
+	await _step(2)
+
+	# Looks: dressed for the part.
+	var g = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	g.set_temperament("coward")
+	var gear: Dictionary = g.sprite.gear
+	_check("a coward wears a hood, no cloak, and a mustard tabard", gear.get("head") == 1 and not gear.has("back")
+		and g.sprite.dyes.has("torso") and absf(float(g.sprite.dyes.torso[0]) - 0.125) < 0.01, [gear, g.sprite.dyes.keys()])
+	var img: Image = g.sprite._sprite.texture.diffuse_texture.get_image()
+	var yellowish := 0
+	for y in range(0, 44):
+		for x in range(0, 32):
+			var c := img.get_pixel(x, y)
+			if c.a > 0.5 and c.s > 0.3 and c.h > 0.08 and c.h < 0.17:
+				yellowish += 1
+	_check("...and the dye really shows on his sprite", yellowish > 15, yellowish)
+
+	# A coward alone runs from you and won't attack; with friends near he's brave.
+	var far = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(1)
+	far.set_physics_process(false)
+	far.global_position = p.global_position + Vector2(-520, 0)   # Friends exist, just not close.
+	g.global_position = p.global_position + Vector2(110, 0)
+	var d0: float = g.global_position.distance_to(p.global_position)
+	for i in 50:
+		await physics_frame
+	var fled: bool = g.global_position.distance_to(p.global_position) > d0 + 25.0
+	_check("a coward caught alone runs and doesn't attack", fled and g.state != g.State.WINDUP and not g.wants_token(),
+		[g.global_position.distance_to(p.global_position), g.state])
+	var friends := []
+	for k in 2:
+		var f = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+		friends.append(f)
+	await _step(2)
+	for k in 2:
+		friends[k].global_position = g.global_position + Vector2(0, -40 + 80 * k)
+	_check("...but with two friends beside him he'll take his turn", g.coward_brave() and g.wants_token())
+	for f in friends + [far]:
+		f.take_damage(999, "blade", false)
+	await _step(3)
+	g._coward_chase(1.0 / 60.0)
+	_check("left as the last one standing, a coward is cornered and fights", g.cornered and g.wants_token())
+	g.global_position = p.global_position + Vector2(-30, 0)
+	_check("a coward's stab in the back hits double", g.behind_player() and g.backstab_bonus() == g.lunge_damage)
+	g.take_damage(999, "blade", false)
+	await _step(3)
+
+	# Bloodthirsty: first in line, hits harder, frenzies when a friend falls.
+	var b = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	var v = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	var base_dmg: int = b.lunge_damage
+	b.set_temperament("bloodthirsty")
+	_check("a bloodthirsty man is first in line for an attack, hits for one more, bare-headed",
+		b.token_priority() > 0 and b.lunge_damage == base_dmg + 1 and not b.sprite.gear.has("head"), [b.lunge_damage, b.sprite.gear])
+	v.global_position = b.global_position + Vector2(30, 0)
+	v.died.connect(scene._on_enemy_died)
+	scene.wave_alive = 2
+	v.take_damage(999, "blade", false)
+	await _step(2)
+	_check("...and when a friend falls beside him he goes into a frenzy", b.frenzy_t > 0.0, b.frenzy_t)
+	b.take_damage(999, "blade", false)
+	await _step(3)
+
+	# Sly: works round behind you, strikes while you're busy, a wound more from behind.
+	var sly = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	var bait = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	sly.set_temperament("sly")
+	bait.set_physics_process(false)
+	bait.global_position = p.global_position + Vector2(60, 80)
+	sly.global_position = p.global_position + Vector2(160, 0)
+	p.aim = Vector2.RIGHT
+	_check("a sly man waits for his own chance instead of an attack slot", not sly.wants_token())
+	var behind := false
+	for i in 240:
+		p.aim = Vector2.RIGHT
+		await physics_frame
+		if sly.behind_player():
+			behind = true
+			break
+	_check("...works his way round behind you", behind, scene.level.to_local(sly.global_position))
+	sly.global_position = p.global_position + Vector2(-38, 0)
+	p.swing_time = 0.3
+	sly._sly_chase(1.0 / 60.0)
+	_check("...strikes while you're mid-swing, and a blow from behind hurts one more",
+		sly.state == sly.State.WINDUP and sly.backstab_bonus() == 1, [sly.state])
+	p.swing_time = 0.0
+	scene.debug_panel.clear_wave()
+	await _step(3)
+
+## The squad brain: attackers from different sides, flankers, safe spots, danger memory.
+func _squad() -> void:
+	await _floor_scene()
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	scene._load_floor(3)
+	await _step(8)
+	scene.wave_break = 1e9
+	var sq = scene.squad
+	var centre: Vector2 = scene.level.world(Vector2(1100, 1000))
+	p.global_position = centre
+	p.aim = Vector2.RIGHT
+	scene.wave = 1
+	var right := []
+	for k in 4:
+		var e = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+		right.append(e)
+	var left = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	for k in 4:
+		right[k].global_position = centre + Vector2(80 + 15 * k, -30 + 20 * k)
+		right[k].set_physics_process(false)
+	left.global_position = centre + Vector2(-150, 0)
+	left.set_physics_process(false)
+	sq.plan()
+	var holders: Array = get_nodes_in_group("enemy").filter(func(x): return x.has_token)
+	_check("attack slots go to men on different sides (the one behind you included), not just the nearest two",
+		holders.size() == 2 and left.has_token, holders.size())
+	var lead: Node = holders[0] if holders[0] != left else holders[1]
+	var flanker: Node = null
+	for e in get_nodes_in_group("enemy"):
+		if e.squad_role == "flank":
+			flanker = e
+	var lead_a: float = (lead.global_position - centre).angle()
+	_check("a waiting man is sent round to flank, opposite the attacker",
+		flanker != null and absf(angle_difference((flanker.squad_spot - centre).angle(), lead_a)) > 2.2, flanker.squad_spot - centre if flanker != null else null)
+	var roles := {}
+	for e in get_nodes_in_group("enemy"):
+		roles[e.squad_role] = roles.get(e.squad_role, 0) + 1
+	_check("the rest hold the ring round you", roles.get("ring", 0) >= 1, roles)
+	# They go to their spots.
+	for e in get_nodes_in_group("enemy"):
+		e.set_physics_process(true)
+	var w: Node = flanker
+	for i in 90:
+		await physics_frame
+	_check("...and go there", w.global_position.distance_to(w.squad_spot) < 40.0, w.global_position.distance_to(w.squad_spot))
+	scene.debug_panel.clear_wave()
+	await _step(3)
+	# Spots keep off the Drop's edge and away from where a friend just died.
+	var rim: Vector2 = scene.level.world(Vector2(800, 600))   # The north pit runs y 380-520.
+	var spot: Vector2 = sq.safe_spot(rim, -PI / 2, 118.0)
+	var edge_ok := true
+	for o in [Vector2.ZERO, Vector2(30, 0), Vector2(-30, 0), Vector2(0, 30), Vector2(0, -30)]:
+		if Fx.hazard_at(p, spot + o) != "":
+			edge_ok = false
+	var reckless: Vector2 = sq.safe_spot(rim, -PI / 2, 60.0, true)
+	_check("a squad spot that would be on the Drop's edge moves off it (the bloodthirsty don't mind)",
+		edge_ok and Fx.hazard_at(p, reckless) == "", [scene.level.to_local(spot)])
+	sq.remember(centre + Vector2(118, 0), "pit")
+	var avoid: Vector2 = sq.safe_spot(centre, 0.0, 118.0)
+	_check("...and away from where a friend has just gone in", avoid.distance_to(centre + Vector2(118, 0)) >= 80.0 and sq.is_dangerous(centre + Vector2(110, 0)),
+		avoid - centre)
+	sq.danger.clear()
+	# On the move, they feel for the edge.
+	var g = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	g.set_physics_process(false)
+	var rim_at: Vector2 = scene.level.world(Vector2(800, 450))
+	while Fx.hazard_at(p, rim_at) != "":
+		rim_at.y += 2.0
+	g.global_position = rim_at + Vector2(0, 18)   # Just below the pit's rim.
+	Engine.get_physics_frames()
+	var push := Vector2.ZERO
+	for i in 4:
+		await physics_frame
+		push = g._danger_push()
+	g.set_temperament("bloodthirsty")
+	var reckless_push: Vector2 = g._danger_push()
+	_check("on the move they shy away from a pit's edge; the bloodthirsty don't", push.y > 0.2 and reckless_push.length() < 0.05, [push, reckless_push])
+	scene.debug_panel.clear_wave()
+	await _step(3)
+
+## Formations: the shield wall (and clean shots), herding for the Gaoler, hounds harrying.
+func _formations() -> void:
+	await _floor_scene()
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	scene._load_floor(3)
+	await _step(8)
+	scene.wave_break = 1e9
+	var sq = scene.squad
+	var centre: Vector2 = scene.level.world(Vector2(1100, 1000))
+	p.global_position = centre
+	p.aim = Vector2.RIGHT
+	scene.wave = 6
+	var shields := []
+	for k in 2:
+		shields.append(scene.debug_panel.spawn("res://scenes/Shieldbearer.tscn"))
+	var xb = scene.debug_panel.spawn("res://scenes/Crossbowman.tscn")
+	await _step(2)
+	for k in 2:
+		shields[k].global_position = centre + Vector2(-60 + 120 * k, 120)
+	xb.global_position = centre + Vector2(0, 260)
+	sq.plan()
+	var line_ok := true
+	for sh in shields:
+		var v: Vector2 = sh.squad_spot - centre
+		if sh.squad_role != "wall" or v.dot(Vector2.DOWN) < 80.0:
+			line_ok = false
+	var xv: Vector2 = xb.squad_spot - centre
+	_check("shieldbearers and a crossbowman form a shield wall: the shields in a line towards him, the crossbow behind",
+		sq.formation == "shield_wall" and line_ok and xb.squad_role == "behind" and xv.dot(Vector2.DOWN) > 180.0,
+		[sq.formation, shields[0].squad_role, xb.squad_role, xv])
+	# Never through a friend: a shield straight in his line of fire, and he holds his shot.
+	for sh in shields:
+		sh.set_physics_process(false)
+	shields[0].global_position = (xb.global_position + p.global_position) * 0.5
+	xb.shot_cd = 0.0
+	_check("a crossbowman won't shoot with a friend in the line", xb.friend_in_line(p.global_position) and not xb._choose_attack())
+	shields[0].global_position = centre + Vector2(-200, 0)
+	shields[1].global_position = centre + Vector2(200, 0)
+	_check("...and shoots once the line is clear", not xb.friend_in_line(p.global_position) and xb._choose_attack())
+	scene.debug_panel.clear_wave()
+	await _step(3)
+	# Herding: with a Gaoler up, the others stand on your far side from him.
+	var gaoler = scene.debug_panel.spawn("res://scenes/Gaoler.tscn")
+	var men := []
+	for k in 4:
+		men.append(scene.debug_panel.spawn("res://scenes/Enemy.tscn"))
+	await _step(2)
+	gaoler.set_physics_process(false)
+	gaoler.global_position = centre + Vector2(-200, 0)
+	for k in 4:
+		men[k].set_physics_process(false)
+		men[k].global_position = centre + Vector2(0, -150 + 75 * k)
+	sq.plan()
+	var herders := 0
+	for m in men:
+		if m.squad_role == "herd" and (m.squad_spot - centre).x > 30.0:
+			herders += 1
+	_check("with a Gaoler up, the others herd you: they stand on your far side from him", sq.formation == "herd" and herders >= 1, [sq.formation, herders])
+	scene.debug_panel.clear_wave()
+	await _step(3)
+	# Hounds harry: in and out, in turns.
+	var hounds := []
+	for k in 3:
+		hounds.append(scene.debug_panel.spawn("res://scenes/Hound.tscn"))
+	var blocker := []
+	for k in 3:
+		blocker.append(scene.debug_panel.spawn("res://scenes/Enemy.tscn"))
+	await _step(2)
+	for h in hounds + blocker:
+		h.set_physics_process(false)
+	for k in 3:
+		blocker[k].global_position = centre + Vector2(50, -40 + 40 * k)   # They hold the slots.
+		hounds[k].global_position = centre + Vector2(-150, -60 + 60 * k)
+	var seen := {}
+	var most_in := 0
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 2800:
+		sq.plan()
+		var n_in := 0
+		for h in hounds:
+			if not h.has_token:
+				seen[h.squad_role] = true
+				if h.squad_role == "harry_in":
+					n_in += 1
+		most_in = maxi(most_in, n_in)
+		await process_frame
+	_check("hounds without a slot harry: darting in and back out, one at a time", seen.has("harry_in") and seen.has("harry_out") and most_in == 1, [seen.keys(), most_in])
+	scene.debug_panel.clear_wave()
+	await _step(3)
+
+## Morale and the sergeant; orders; the behind-you warning.
+func _morale() -> void:
+	await _floor_scene()
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	scene._load_floor(3)
+	await _step(8)
+	scene.wave_break = 1e9
+	var sq = scene.squad
+	var centre: Vector2 = scene.level.world(Vector2(1100, 1000))
+	p.global_position = centre
+	p.aim = Vector2.RIGHT
+	scene.wave = 9
+	var men := []
+	for k in 6:
+		men.append(scene.debug_panel.spawn("res://scenes/Enemy.tscn"))
+	var sarge = scene.debug_panel.spawn_temper("sergeant")
+	var coward = scene.debug_panel.spawn_temper("coward")
+	var brute = scene.debug_panel.spawn_temper("bloodthirsty")
+	await _step(2)
+	var all: Array = men + [sarge, coward, brute]
+	for k in all.size():
+		all[k].set_physics_process(false)
+		all[k].global_position = centre + Vector2.from_angle(TAU * k / all.size()) * 140.0
+	sq.wave_started(all.size())
+	var slots0: int = sq.slots()
+	_check("a fresh squad is steady", sq.mood() == "steady" and sq.morale == 1.0)
+	# Men near the sergeant wind up quicker under his eye.
+	men[0].global_position = sarge.global_position + Vector2(40, 0)
+	men[0].feint_chance = 0.0
+	men[0]._begin_windup(men[0].windup_time)
+	var quick: bool = is_equal_approx(men[0].windup_duration, men[0].windup_time * 0.9)
+	men[0]._set_state(men[0].State.ALERT)
+	# The sergeant falls: a heavy blow to their nerve.
+	sarge.died.connect(scene._on_enemy_died)
+	var before: float = sq.morale
+	sarge.take_damage(999, "blade", false)
+	await _step(2)
+	_check("the sergeant's men wind up quicker; when he falls their nerve takes a heavy blow",
+		quick and before - sq.morale > 0.4, [before, sq.morale])
+	for k in 3:
+		men[k].died.connect(scene._on_enemy_died)
+		men[k].take_damage(999, "blade", false)
+	await _step(2)
+	sq._update_mood()
+	sq.plan()
+	_check("as they fall the squad wavers: fewer attack at once, the coward runs, the bloodthirsty go berserk",
+		sq.mood() != "steady" and sq.slots() < slots0 and not coward.coward_brave() and brute.frenzy_t > 0.0,
+		[sq.mood(), sq.slots(), slots0, brute.frenzy_t])
+	sq.reinforced()
+	_check("reinforcements steady them a little", sq.morale > 0.0)
+	scene.debug_panel.clear_wave()
+	await _step(3)
+	# Orders: a living sergeant calls them.
+	var s2 = scene.debug_panel.spawn_temper("sergeant")
+	await _step(2)
+	sq._order_ms.clear()
+	Enemy_last_bark_reset()
+	sq.order("flank", "Flank him!", null)
+	_check("the sergeant barks the squad's orders", s2._bark_cd > 0.0, s2._bark_cd)
+	scene.debug_panel.clear_wave()
+	await _step(3)
+	# The behind-you warning: someone winding up at your back is drawn on a ring round you.
+	var back = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	back.set_physics_process(false)
+	back.global_position = centre + Vector2(-60, 0)
+	p.aim = Vector2.RIGHT
+	back._begin_windup(1.0)
+	var threats: Array = sq.behind_threats()
+	p.aim = Vector2.LEFT
+	var facing_him: Array = sq.behind_threats()
+	_check("a wind-up behind you gets a warning chevron (not one you're facing)", threats.size() == 1 and threats[0][0] == back and facing_him.is_empty(),
+		[threats.size(), facing_him.size()])
+	scene.debug_panel.clear_wave()
+	await _step(3)
+
+func Enemy_last_bark_reset() -> void:
+	EnemyScript._last_bark_ms = -100000

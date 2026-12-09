@@ -39,6 +39,10 @@ const OUTLINE := Color(0.051, 0.043, 0.078)
 @export var lift: float = 15.0
 
 var gear := {}
+## Cloth dyes per layer: slot -> [hue 0..1 (or < 0 to keep the hue), saturation x, value x].
+## Only coloured cloth changes: grey metal, leather browns and the outline are left alone.
+## A guard's temperament shows in his colours this way (see Temperament.gd).
+var dyes := {}
 ## Built sheets, shared between characters that look the same.
 static var _cache := {}
 var dir := "down"
@@ -71,7 +75,7 @@ func set_all_gear(new_gear: Dictionary) -> void:
 func rebuild() -> void:
 	if _sprite == null:
 		return
-	var key := sheet_path if sheet_path != "" else body + str(gear)
+	var key := sheet_path if sheet_path != "" else body + str(gear) + str(dyes)
 	if not _cache.has(key):
 		var img: Image = _load_image(sheet_path) if sheet_path != "" else _compose()
 		if img == null:
@@ -105,6 +109,8 @@ func _compose() -> Image:
 	var layers := {"body": body_img}
 	for slot in gear:
 		layers[slot] = _load_image(HUMAN_DIR + "%s_%d.png" % [slot, gear[slot]])
+		if dyes.has(slot) and layers[slot] != null:
+			layers[slot] = _dye(layers[slot], dyes[slot])
 	for di in DIRS.size():
 		var d: String = DIRS[di]
 		var band := Rect2i(0, di * ANIMS.size() * fh, COLS * fw, ANIMS.size() * fh)
@@ -114,6 +120,34 @@ func _compose() -> Image:
 				out.blend_rect(layer, band, band.position)
 	_outline(out, fw, fh)
 	return out
+
+## Recolour the cloth in a layer. d = [hue, saturation x, value x, from, width]:
+##   from >= 0   only pixels whose hue is within `width` of `from` (one cloth, not the belt)
+##   from = -1   any coloured pixel (near-greys, i.e. metal, are left alone)
+##   from = -2   grey cloth too (a hood, a tattered cloak): it takes on a little of the hue
+static func _dye(src: Image, d: Array) -> Image:
+	var img := src.duplicate() as Image
+	var hue: float = d[0]
+	var sat: float = d[1]
+	var val: float = d[2]
+	var from: float = d[3] if d.size() > 3 else -1.0
+	var width: float = d[4] if d.size() > 4 else 0.0
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			if c.a < 0.05 or c.v < 0.1:
+				continue
+			var s0 := c.s
+			if from == -2.0:
+				s0 = c.s + 0.22
+			elif c.s < 0.16:
+				continue
+			elif from >= 0.0:
+				var dh := absf(c.h - from)
+				if minf(dh, 1.0 - dh) > width:
+					continue
+			img.set_pixel(x, y, Color.from_hsv(hue, clampf(s0 * sat, 0.0, 1.0), clampf(c.v * val, 0.0, 1.0), c.a))
+	return img
 
 ## A selective 1px outline round each frame's silhouette (never across frame edges): each
 ## edge pixel is a dark shade of the colour it borders, lighter on the lit (top and left)

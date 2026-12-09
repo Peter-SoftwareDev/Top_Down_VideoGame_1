@@ -134,6 +134,8 @@ func _draw_status_and_help(vp: Vector2, light: Color) -> void:
 			"Points %d   Score %d   Best %d" % [main.purse, main.score, maxi(main.best_score, main.score)],
 			"Chain %d  (x%.2f)" % [main.chain, minf(1.0 + main.CHAIN_STEP * (main.chain - 1), main.CHAIN_MAX)] if main.chain > 1 else "Pit / water x2.5   crush / fire / shock x1.75",
 		]
+		if main.squad != null and main.wave_alive > 0 and main.squad.mood() != "steady":
+			lines.append("Their nerve: %s" % main.squad.mood().to_upper())
 		if main.events != null and main.events.active != "":
 			lines.append("Floor: %s" % main.events.display_name())
 		if not main.challenge.is_empty():
