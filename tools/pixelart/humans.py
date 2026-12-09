@@ -486,7 +486,7 @@ def draw_head_gear(F, J, tier):
     """1 a wool hood with a shoulder cape and a liripipe tail; 2 the Gaolwarden helm, an iron
     kettle hat (chapel de fer) over a mail coif; 3 an imperial bronze helm: bowl, brow ridge,
     hinged cheek pieces, a flared neck guard and a fore-and-aft crest of horsehair; 4 (guards
-    only) a sergeant's conical nasal helm over the coif."""
+    only) the Shieldbearer's conical nasal helm over the coif."""
     R = J["R"]
     d = J["dir"]
     hx, hy = J["head"]
@@ -527,7 +527,7 @@ def draw_head_gear(F, J, tier):
             F.ellipse((hx, brim_y), rx + 2.2 * k, 1.35 * k, "iron", 0.95, "brim", 1, shade=-0.04)
             F.ellipse((hx, brim_y - 0.25 * k), rx + 0.35 * k, 2.85 * k, "iron", 1.0, "dome", 1, max_y=brim_y + 0.1)
     elif tier == 4:
-        # The sergeant's nasal helm (Norman, 11th-12th century): a tall conical skull, its apex
+        # The Shieldbearer's nasal helm (Norman, 11th-12th century): a tall conical skull, its apex
         # tipped a little forward, a brow band, and a nasal bar down over the nose, worn over
         # the mail coif. The face stays open either side of the bar.
         brow = hy - 1.25 * k
@@ -612,7 +612,7 @@ def draw_torso_gear(F, J, tier):
     """1 a sleeveless leather jerkin laced up the front; 2 the Gaolwarden mail and tabard: a
     mail hauberk with elbow sleeves under a belted, open-sided red tabard; 3 an imperial bronze
     muscle cuirass with layered shoulder lames and a skirt of leather strips (pteruges);
-    4 (guards only) a sergeant's red brigandine, brass-riveted, over a mail hauberk."""
+    4 (guards only) the Shieldbearer's red brigandine, brass-riveted, over a mail hauberk."""
     d = J["dir"]
     R = J["R"]
     chx, shy = J["chest"]
@@ -639,7 +639,7 @@ def draw_torso_gear(F, J, tier):
                    (hx + w + 0.5, hem), (hx - w - 0.5, hem), (chx - w + 0.2, hy - 2.2)]
             F.polygon(swayed(J, pts, hy, hem, 0.5), "red", 0.72, "tabard", 1, round_px=1.1, curve=0.4)
     elif tier == 4:
-        # The sergeant's brigandine (15th century): small plates riveted inside a red cloth
+        # The Shieldbearer's brigandine (15th century): small plates riveted inside a red cloth
         # coat, the rivet heads showing in rows of brass; a short skirt, over a mail hauberk
         # whose sleeves and hem show.
         F.polygon(torso_points(J, widen=0.3, hem=4.6, flare=1.4), "mail", 0.6, "mail", 1, round_px=1.4, curve=0.5)

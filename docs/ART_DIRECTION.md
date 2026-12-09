@@ -143,13 +143,20 @@ older age, Rift glass, forge heat in the seams.
 | Gloves, gauntlets | gauntlet-cuffed gloves; hourglass gauntlets | a flared cuff wider than the wrist |
 | Leg wraps, boots, greaves | winingas; calf boots; greaves, poleyns, sabatons | cross-gartering; a turned-down boot top; a knee cop with a side wing |
 | Cloaks | a half-circle cloak pinned on the right shoulder | from the front it hangs *behind* you: only the drape over the shoulders and the brooch show (not a coat). From behind, folds fall from the shoulders |
-| Sergeant's helm (guards only, tier 4) | Norman nasal helm (11th-12th century) over the coif | a tall cone with a lit ridge, apex tipped forward, a brow band, a nasal bar between the eyes: a pointed silhouette beside the kettle hat's brim |
-| Sergeant's brigandine (guards only, tier 4) | 15th-century brigandine over a mail hauberk | red cloth studded with **rows of brass rivet heads** (staggered, one row per plate), the mail's sleeves and hem below, small iron spaulders. Worn by the Shieldbearer |
+| Shieldbearer's helm (guards only, tier 4) | Norman nasal helm (11th-12th century) over the coif | a tall cone with a lit ridge, apex tipped forward, a brow band, a nasal bar between the eyes: a pointed silhouette beside the kettle hat's brim |
+| Shieldbearer's brigandine (guards only, tier 4) | 15th-century brigandine over a mail hauberk | red cloth studded with **rows of brass rivet heads** (staggered, one row per plate), the mail's sleeves and hem below, small iron spaulders. Worn by the Shieldbearer |
 | Gaolwarden (boss) | 13th-century great helm | the flat top plate seen from above, a drum narrowing to the crown, a brass cross down the face with the sights either side |
 | Forgemaster (boss) | hounskull bascinet, plate harness | the snouted visor and mail aventail, a ridged breastplate, a fauld of lames at the hips, **laminated pauldrons** stepping down the arm and couters at the elbows. Round balls for shoulders and knees read as a toy soldier |
 
 Plate is metal (reflected horizon band, sharp glint); mail is a duller, matte grey (`mail`
 ramp) so the two read apart at a glance.
+
+**Temperament colours** (`scripts/Temperament.gd`, `CharacterSprite._dye`). A coward, a
+bloodthirsty or a sly guard, and the sergeant's cloak, are recoloured at runtime by hue: only
+saturated cloth near the target hue changes; grey metal, mail, leather and outlines don't.
+So when redrawing gear, keep the Gaolwarden cloth (tabard, brigandine, cloak) on the `red`
+ramp, keep trims, keys, brooches and rivets on `gold` (outside the dye's hue window), and keep
+iron and mail grey. A new cloth colour on a uniform piece will escape the dyes.
 
 **Paper-doll order.** Each gear layer keeps only the pixels where it lies in front of the body,
 so the stacking order in `CharacterSprite.ORDER` only settles gear against gear. The cloak

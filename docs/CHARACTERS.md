@@ -7,8 +7,8 @@ Every human uses the same rig: 32×44 frames, four directions (left is right mir
 |---|---|
 | **body** | `prisoner` (rags, bare feet); six guard faces `guard`, `guard_1`…`guard_5` (woad tunic; skin, hair, beard and a scar vary; each guard picks one at random) |
 | **back** | 1 tattered wool cloak · 2 Gaolwarden red cloak, pinned with a brooch on the right shoulder · 3 Rift-teal shoulder mantle with bronze trim and glowing runes |
-| **head** | 1 wool hood with a shoulder cape and a liripipe tail · 2 Gaolwarden helm: an iron kettle hat over a mail coif · 3 imperial bronze helm (brow ridge, hinged cheek pieces, neck guard, horsehair crest) · 4 *(guards only)* a sergeant's conical nasal helm over the coif |
-| **torso** | 1 sleeveless leather jerkin laced up the front · 2 mail hauberk with elbow sleeves under a belted Gaolwarden tabard bearing the key · 3 bronze muscle cuirass with shoulder lames, leather pteruges and a Rift-glass inset · 4 *(guards only)* a sergeant's red brigandine, brass-riveted, over the hauberk |
+| **head** | 1 wool hood with a shoulder cape and a liripipe tail · 2 Gaolwarden helm: an iron kettle hat over a mail coif · 3 imperial bronze helm (brow ridge, hinged cheek pieces, neck guard, horsehair crest) · 4 *(guards only)* the Shieldbearer's conical nasal helm over the coif |
+| **torso** | 1 sleeveless leather jerkin laced up the front · 2 mail hauberk with elbow sleeves under a belted Gaolwarden tabard bearing the key · 3 bronze muscle cuirass with shoulder lames, leather pteruges and a Rift-glass inset · 4 *(guards only)* the Shieldbearer's red brigandine, brass-riveted, over the hauberk |
 | **hands** | 0 broken shackles · 1 cloth wraps · 2 leather gloves with flared cuffs · 3 bronze hourglass gauntlets |
 | **feet** | 1 cross-gartered rag leg-wraps · 2 calf boots with turned-down tops · 3 iron greaves with winged knee cops and sabatons |
 
@@ -16,7 +16,7 @@ At runtime `scripts/CharacterSprite.gd` stacks the equipped layers in the right 
 
 The four test sets (press **G**): **Prisoner → Scavenger → Turncoat → Relic-bearer.** It's a visual story of the run: from rags and broken shackles, through scavenged leather and stolen guard gear, to relics of the fallen empire.
 
-Guards are the same rig in Gaolwarden gear, which is why the **Turncoat** set looks like a guard. Each guard has one of six faces. **Shieldbearers** are the Gaolwarden's sergeants: nasal helm and brigandine (tier 4, never dropped, so it never reaches the player or the disguise check). Crossbowmen wear a hood and jerkin. The Gaoler and the hounds have their own sheets.
+Guards are the same rig in Gaolwarden gear, which is why the **Turncoat** set looks like a guard. Each guard has one of six faces. **Shieldbearers**, the Gaolwarden's heavy men, wear a nasal helm and brigandine (tier 4, never dropped, so it never reaches the player or the disguise check). Crossbowmen wear a hood and jerkin. The Gaoler and the hounds have their own sheets.
 
 ## Gear that matters in play
 **Built:**

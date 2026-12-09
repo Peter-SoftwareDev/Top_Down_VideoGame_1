@@ -22,7 +22,7 @@ func _make_sprite() -> Node2D:
 	var s := CharacterSprite.new()
 	var face: String = GUARD_FACES.pick_random()
 	s.body = face
-	# A sergeant of the Gaolwarden: a conical nasal helm over the coif and a red brigandine,
+	# The Gaolwarden's heavy man: a conical nasal helm over the coif and a red brigandine,
 	# brass-riveted, over his mail (guard-only tier 4).
 	s.gear = {"head": 4, "torso": 4, "hands": 2, "feet": 3}
 	return s
