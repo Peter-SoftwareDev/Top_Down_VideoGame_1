@@ -13,6 +13,15 @@ extends Node2D
 ## Spots are kept off walls and away from pit edges, and away from where a friend has just
 ## died (a pit, fire, a crush...: "don't stand there"). Cowards without help, the sly and the
 ## ranged do their own thing (see Enemy.gd / Temperament.gd).
+##
+## Formations, by who's in the fight:
+##   SHIELD WALL  shieldbearers and crossbowmen together: the shields form a line between you
+##                and the crossbows, which shoot from behind it (and never through a friend:
+##                see Crossbowman.gd). Kick a shield aside or get round the end of the line.
+##   HERDING      a Gaoler is up: the others stand on your far side from him, pushing you into
+##                his charge lane. Sidestep the charge and he still hits the wall.
+##   HARRYING     hounds dart in for a bite and back out, in turns, to keep you busy.
+##   SUPPORT      furnace hands hang back behind the line, ready to blow fire at you.
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
@@ -28,6 +37,8 @@ const DANGER_RADIUS := 90.0
 const DANGER_CAUSES := ["pit", "water", "fire", "crush", "steam", "shock"]
 
 var main: Node
+## The formation this moment: "", "shield_wall" or "herd".
+var formation := ""
 ## Places to avoid: [{pos, t}] (a friend died there recently).
 var danger: Array = []
 var _plan_t := 0.0
@@ -77,10 +88,22 @@ func plan() -> void:
 	var aim: Vector2 = main.player.aim
 	var melee: Array = []
 	var holders: Array = []
+	var xbows: Array = []
+	var shields: Array = []
+	var gaoler: Node = null
 	for e in get_tree().get_nodes_in_group("enemy"):
-		if not e.hunting or e.ranged or e.is_dying() or e.is_in_group("boss"):
+		if not e.hunting or e.is_dying() or e.is_in_group("boss"):
 			continue
 		e.squad_role = ""
+		var kind := Temperament.kind_of(e)
+		if e.ranged:
+			if kind == "Crossbowman":
+				xbows.append(e)
+			continue
+		if kind == "Shieldbearer" and e.state != e.State.WINDUP and e.state != e.State.LUNGE:
+			shields.append(e)
+		if kind == "Gaoler" and e.state != e.State.CHARGE:
+			gaoler = e
 		if not e.wants_token():
 			e.has_token = false
 			continue
@@ -89,6 +112,16 @@ func plan() -> void:
 				holders.append(e)   # Mid-attack: he keeps his slot.
 				continue
 		melee.append(e)
+	# The shield wall: shields screen the crossbows (and hold the line instead of queueing).
+	formation = ""
+	if not shields.is_empty() and not xbows.is_empty():
+		formation = "shield_wall"
+		_shield_wall(me, shields, xbows)
+		for e in shields:
+			melee.erase(e)
+			e.has_token = false
+	elif gaoler != null:
+		formation = "herd"
 	# Hand out the rest of the slots: priority first, then spread round you, preferring behind.
 	var free := slots() - holders.size()
 	var chosen: Array = holders.duplicate()
@@ -115,9 +148,24 @@ func plan() -> void:
 		free -= 1
 	for e in melee + holders:
 		e.has_token = chosen.has(e)
-	# Roles for the ones waiting.
-	var waiting: Array = pool
+	# Roles for the ones waiting. Hounds harry, furnace hands support, whatever else.
+	var waiting: Array = []
+	for e in pool:
+		var kind := Temperament.kind_of(e)
+		if kind == "Hound":
+			_harry(e, me)
+		elif kind == "FurnaceHand":
+			_give(e, "support", me, _crowd_side(me), 165.0)
+		else:
+			waiting.append(e)
 	if waiting.is_empty():
+		return
+	if formation == "herd" and gaoler != null:
+		# Stand on the far side of you from the Gaoler: drive you into his lane.
+		var away: float = (me - gaoler.global_position).angle()
+		for i in waiting.size():
+			var ang: float = away + (float(i) - (waiting.size() - 1) * 0.5) * 0.45
+			_give(waiting[i], "herd", me, ang, 115.0)
 		return
 	var lead_angle: float = aim.angle()
 	if not chosen.is_empty():
@@ -149,6 +197,46 @@ func plan() -> void:
 		var ang: float = base + TAU * i / float(rest.size())
 		var r: float = RING_RADIUS * (0.8 if rest[i].temperament == Temperament.BLOODTHIRSTY else 1.0)
 		_give(rest[i], "ring", me, ang, r)
+
+## Shields in a line between you and the crossbows; the crossbows behind them.
+func _shield_wall(me: Vector2, shields: Array, xbows: Array) -> void:
+	var c := Vector2.ZERO
+	for x in xbows:
+		c += x.global_position
+	c /= xbows.size()
+	var dir := (c - me).normalized()
+	if dir == Vector2.ZERO:
+		dir = Vector2.RIGHT
+	var side := dir.orthogonal()
+	shields.sort_custom(func(a, b): return side.dot(a.global_position - me) < side.dot(b.global_position - me))
+	for i in shields.size():
+		var off: float = (float(i) - (shields.size() - 1) * 0.5) * 38.0
+		var e: Node = shields[i]
+		e.squad_role = "wall"
+		var p: Vector2 = me + dir * 105.0 + side * off
+		e.squad_spot = p if _clear(p, false) else safe_spot(me, (p - me).angle(), 105.0)
+		e.squad_spot_ms = Time.get_ticks_msec()
+	xbows.sort_custom(func(a, b): return side.dot(a.global_position - me) < side.dot(b.global_position - me))
+	for i in xbows.size():
+		var off: float = (float(i) - (xbows.size() - 1) * 0.5) * 55.0
+		var x: Node = xbows[i]
+		x.squad_role = "behind"
+		var p: Vector2 = me + dir * 225.0 + side * off
+		x.squad_spot = p if _clear(p, false) else safe_spot(me, (p - me).angle(), 225.0)
+		x.squad_spot_ms = Time.get_ticks_msec()
+
+## A hound darts in for a bite and back out; the pack takes turns (staggered by hound).
+func _harry(e: Node, me: Vector2) -> void:
+	var phase := fmod(Time.get_ticks_msec() * 0.001 + float(e.get_instance_id() % 97) * 0.37, 2.6)
+	var ang: float = (e.global_position - me).angle() + 0.25 * e._orbit_dir
+	if phase < 0.8:
+		_give(e, "harry_in", me, ang, 30.0)
+	else:
+		_give(e, "harry_out", me, ang, 150.0)
+
+## Which side of you the crowd is on (for those who hang back behind it).
+func _crowd_side(me: Vector2) -> float:
+	return _open_side(me) + PI
 
 func _nearest_to(list: Array, taken: Array, p: Vector2) -> Node:
 	var best: Node = null

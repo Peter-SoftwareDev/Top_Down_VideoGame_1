@@ -1600,3 +1600,20 @@ func _sly_chase(delta: float) -> bool:
 	_move_toward(spot, chase_speed * 1.05, delta)
 	_face_dir((player.global_position - me).normalized(), delta, 8.0)
 	return true
+
+## Is a friend standing in the line from here to `to` (for shots)?
+func friend_in_line(to: Vector2) -> bool:
+	var a := global_position
+	var seg := to - a
+	var len2 := seg.length_squared()
+	if len2 < 1.0:
+		return false
+	for o in get_tree().get_nodes_in_group("enemy"):
+		if o == self or o.is_dying():
+			continue
+		var t := clampf((o.global_position - a).dot(seg) / len2, 0.0, 1.0)
+		if t <= 0.02:
+			continue
+		if (a + seg * t).distance_to(o.global_position) < o.radius + 4.0:
+			return true
+	return false

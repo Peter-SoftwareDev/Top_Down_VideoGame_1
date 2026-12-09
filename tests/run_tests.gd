@@ -1251,6 +1251,7 @@ func _run() -> void:
 	await _music()
 	await _temperaments()
 	await _squad()
+	await _formations()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -3158,5 +3159,92 @@ func _squad() -> void:
 	g.set_temperament("bloodthirsty")
 	var reckless_push: Vector2 = g._danger_push()
 	_check("on the move they shy away from a pit's edge; the bloodthirsty don't", push.y > 0.2 and reckless_push.length() < 0.05, [push, reckless_push])
+	scene.debug_panel.clear_wave()
+	await _step(3)
+
+## Formations: the shield wall (and clean shots), herding for the Gaoler, hounds harrying.
+func _formations() -> void:
+	await _floor_scene()
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	scene._load_floor(3)
+	await _step(8)
+	scene.wave_break = 1e9
+	var sq = scene.squad
+	var centre: Vector2 = scene.level.world(Vector2(1100, 1000))
+	p.global_position = centre
+	p.aim = Vector2.RIGHT
+	scene.wave = 6
+	var shields := []
+	for k in 2:
+		shields.append(scene.debug_panel.spawn("res://scenes/Shieldbearer.tscn"))
+	var xb = scene.debug_panel.spawn("res://scenes/Crossbowman.tscn")
+	await _step(2)
+	for k in 2:
+		shields[k].global_position = centre + Vector2(-60 + 120 * k, 120)
+	xb.global_position = centre + Vector2(0, 260)
+	sq.plan()
+	var line_ok := true
+	for sh in shields:
+		var v: Vector2 = sh.squad_spot - centre
+		if sh.squad_role != "wall" or v.dot(Vector2.DOWN) < 80.0:
+			line_ok = false
+	var xv: Vector2 = xb.squad_spot - centre
+	_check("shieldbearers and a crossbowman form a shield wall: the shields in a line towards him, the crossbow behind",
+		sq.formation == "shield_wall" and line_ok and xb.squad_role == "behind" and xv.dot(Vector2.DOWN) > 180.0,
+		[sq.formation, shields[0].squad_role, xb.squad_role, xv])
+	# Never through a friend: a shield straight in his line of fire, and he holds his shot.
+	for sh in shields:
+		sh.set_physics_process(false)
+	shields[0].global_position = (xb.global_position + p.global_position) * 0.5
+	xb.shot_cd = 0.0
+	_check("a crossbowman won't shoot with a friend in the line", xb.friend_in_line(p.global_position) and not xb._choose_attack())
+	shields[0].global_position = centre + Vector2(-200, 0)
+	shields[1].global_position = centre + Vector2(200, 0)
+	_check("...and shoots once the line is clear", not xb.friend_in_line(p.global_position) and xb._choose_attack())
+	scene.debug_panel.clear_wave()
+	await _step(3)
+	# Herding: with a Gaoler up, the others stand on your far side from him.
+	var gaoler = scene.debug_panel.spawn("res://scenes/Gaoler.tscn")
+	var men := []
+	for k in 4:
+		men.append(scene.debug_panel.spawn("res://scenes/Enemy.tscn"))
+	await _step(2)
+	gaoler.set_physics_process(false)
+	gaoler.global_position = centre + Vector2(-200, 0)
+	for k in 4:
+		men[k].set_physics_process(false)
+		men[k].global_position = centre + Vector2(0, -150 + 75 * k)
+	sq.plan()
+	var herders := 0
+	for m in men:
+		if m.squad_role == "herd" and (m.squad_spot - centre).x > 30.0:
+			herders += 1
+	_check("with a Gaoler up, the others herd you: they stand on your far side from him", sq.formation == "herd" and herders >= 1, [sq.formation, herders])
+	scene.debug_panel.clear_wave()
+	await _step(3)
+	# Hounds harry: in and out, in turns.
+	var hounds := []
+	for k in 3:
+		hounds.append(scene.debug_panel.spawn("res://scenes/Hound.tscn"))
+	var blocker := []
+	for k in 3:
+		blocker.append(scene.debug_panel.spawn("res://scenes/Enemy.tscn"))
+	await _step(2)
+	for h in hounds + blocker:
+		h.set_physics_process(false)
+	for k in 3:
+		blocker[k].global_position = centre + Vector2(50, -40 + 40 * k)   # They hold the slots.
+		hounds[k].global_position = centre + Vector2(-150, -60 + 60 * k)
+	var seen := {}
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 2800:
+		sq.plan()
+		for h in hounds:
+			if not h.has_token:
+				seen[h.squad_role] = true
+		await process_frame
+	_check("hounds without a slot harry: darting in and back out", seen.has("harry_in") and seen.has("harry_out"), seen.keys())
 	scene.debug_panel.clear_wave()
 	await _step(3)
