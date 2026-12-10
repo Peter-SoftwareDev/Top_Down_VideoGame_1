@@ -136,34 +136,71 @@ B1 = part(B_PART, 96)
 B2 = part(B_PART, 144, B_END)
 
 
-def upper(m):
+def upper(m, scale=SCALE):
     """The cut's note: the scale note two steps up (a flick of the finger above)."""
     k = 0
     x = m
     while k < 2:
         x += 1
-        if x % 12 in SCALE:
+        if x % 12 in scale:
             k += 1
     return x
 
 
-def lower(m):
+def lower(m, scale=SCALE):
     x = m - 1
-    while x % 12 not in SCALE:
+    while x % 12 not in scale:
         x -= 1
     return x
 
 
+class Style:
+    """How a piece's tune is played: where its units fall in time (`at`: unit -> seconds, with
+    any lilt or swing), how its bar is grouped into beats (the jig: (3, 3) eighths; 7/8 as
+    (2, 2, 3)), its scale (for the ornaments' notes) and how many units a phrase lasts (the
+    whistle breathes at the end of each)."""
+
+    def __init__(self, at, groups, scale, phrase):
+        self.at = at
+        self.groups = tuple(groups)
+        self.bar = sum(groups)
+        self.starts = tuple(int(sum(groups[:i])) for i in range(len(groups)))
+        self.scale = scale
+        self.phrase = phrase
+
+    def _pos(self, e):
+        """(index of the beat group, how far into it) for unit e."""
+        x = e % self.bar
+        g = max(i for i, s0 in enumerate(self.starts) if s0 <= x + 1e-9)
+        return g, x - self.starts[g]
+
+    def onbeat(self, e):
+        return abs(self._pos(e)[1]) < 1e-9
+
+    def accent(self, e):
+        g, off = self._pos(e)
+        if off < 1e-9:
+            return 1.0 if g == 0 else 0.92
+        return 0.8 if off <= 1 + 1e-9 else 0.86
+
+    def breath(self, e):
+        q = e / self.phrase
+        return abs(q - round(q)) < 1e-9
+
+
+JIG = Style(lt, (3, 3), SCALE, 24)
+
+
 # --- Stereo plumbing -------------------------------------------------------------------------------
-def sbuf():
-    return np.zeros((N(T.loop + TAIL), 2))
+def sbuf(track=None):
+    return np.zeros((N((track or T).loop + TAIL), 2))
 
 
-def put(out, x, at, pan=0.0, gain=1.0):
+def put(out, x, at, pan=0.0, gain=1.0, loop=None):
     """Mix mono `x` into stereo `out` at time `at`, panned (-1 left .. 1 right, equal power)."""
     i = N(at)
     if i < 0:
-        i += N(T.loop)          # just before the top of the loop: it belongs at the end
+        i += N(loop or T.loop)  # just before the top of the loop: it belongs at the end
     m = min(len(x), len(out) - i)
     if m <= 0:
         return
@@ -192,17 +229,22 @@ def stereo_hall(x, rt60=2.4, wet=0.3, seed=7, bright=4200.0, pre=0.018):
     return out + w * wet
 
 
-def loop_bed(x, cross=1.5):
+def loop_bed(x, cross=1.5, loop=None):
     """A sustained sound rendered past the loop: crossfade its overrun into its start."""
-    nl, c = N(T.loop), N(cross)
+    nl, c = N(loop or T.loop), N(cross)
     y = x[:nl].copy()
     f = np.linspace(0, 1, c)
     y[:c] = y[:c] * np.sqrt(f) + x[nl:nl + c] * np.sqrt(1 - f)
     return y
 
 
-def write_ogg(path, x, rms_db):
-    x = hp(np.nan_to_num(x), 30, 2) if x.ndim == 1 else np.stack([hp(x[:, c], 30) for c in range(2)], axis=1)
+def rumble_cut(x):
+    """Take out anything below 30 Hz."""
+    return hp(np.nan_to_num(x), 30, 2) if x.ndim == 1 else np.stack([hp(x[:, c], 30) for c in range(2)], axis=1)
+
+
+def write_ogg(path, x, rms_db, filtered=False):
+    x = x if filtered else rumble_cut(x)
     rms = np.sqrt(np.mean(x ** 2)) + 1e-9
     x = x * (10 ** (rms_db / 20) / rms)
     peak = np.max(np.abs(x))
@@ -232,19 +274,19 @@ def _pitch_line(steps, n, tau):
     return 440.0 * 2 ** ((m - 69) / 12.0)
 
 
-def _performance(rng, notes, n, kind):
+def _performance(rng, notes, n, kind, st=JIG):
     """Turn (eighth, length, MIDI, ornament) into pitch steps, a level curve and articulation
     events, the way a whistler, a fiddler or a piper plays them."""
     steps, level, events = [], np.zeros(n), []
     notes = sorted(notes)
     jit = {"whistle": 0.006, "fiddle": 0.009, "pipes": 0.004}[kind]
-    starts = [max(0.0, lt(e) + rng.normal(0, jit)) for e, _, _, _ in notes]
+    starts = [max(0.0, st.at(e) + rng.normal(0, jit)) for e, _, _, _ in notes]
     for i, (e, length, m, orn) in enumerate(notes):
         t0 = starts[i]
         nxt = notes[i + 1] if i + 1 < len(notes) else None
         joined = nxt is not None and abs(nxt[0] - (e + length)) < 1e-6
-        t1 = starts[i + 1] if joined else lt(e + length) - 0.03
-        if kind == "whistle" and (e + length) % 24 == 0:
+        t1 = starts[i + 1] if joined else st.at(e + length) - 0.03
+        if kind == "whistle" and st.breath(e + length):
             t1 -= 0.09                          # a breath at the end of each phrase
         s, s1 = N(t0), N(t1)
         if s1 <= s:
@@ -253,18 +295,18 @@ def _performance(rng, notes, n, kind):
         steps.append((s, m))
         # Ornaments are always grace notes: in time, not stealing the beat.
         cut = 0.022 if kind != "fiddle" else 0.03
-        if orn == "c" or (kind == "pipes" and e % 3 == 0 and orn == ""):
-            steps += [(s, upper(round(m))), (s + N(cut), m)]
+        if orn == "c" or (kind == "pipes" and st.onbeat(e) and orn == ""):
+            steps += [(s, upper(round(m), st.scale)), (s + N(cut), m)]
         if orn == "r" and length >= 3:
-            for k, o in ((1, upper(round(m))), (2, lower(round(m)))):
-                g = N(lt(e + k) - t0) + s
+            for k, o in ((1, upper(round(m), st.scale)), (2, lower(round(m), st.scale))):
+                g = N(st.at(e + k * length / 3.0) - t0) + s
                 steps += [(g, o), (g + N(cut), m)]
                 events.append(("finger", g))
         if orn == "s":
             for j in range(1, 7):
                 steps.append((s + N(0.012 * (j - 1)), m - 1.6 * (1 - j / 6)))
         # How strongly each note is played: the lilt's accents on 1 and 4.
-        acc = 1.0 if e % 6 == 0 else 0.92 if e % 3 == 0 else 0.8 if e % 3 == 1 else 0.86
+        acc = st.accent(e)
         if kind == "pipes":
             acc = 1.0                           # the bag gives no dynamics
         reg = 1.0 + 0.012 * (m - 81) if kind == "whistle" else 1.0
@@ -277,11 +319,12 @@ def _performance(rng, notes, n, kind):
         follows = prev is not None and abs(prev[0] + prev[1] - e) < 1e-6
         same = follows and prev[2] == notes[i][2]
         if kind == "whistle":
-            sep = (not follows) or (e % 3 == 0 and orn != "c" and rng.random() < 0.85) or (same and orn != "c")
+            sep = (not follows) or (st.onbeat(e) and orn != "c" and rng.random() < 0.85) or (same and orn != "c")
         elif kind == "fiddle":
-            sep = (not follows) or not (prev[0] % 3 == 2 and prev[1] == 1) or same and orn != "c"
+            into = prev is not None and prev[1] == 1 and st.onbeat(prev[0] + prev[1]) and not st.onbeat(prev[0])
+            sep = (not follows) or not into or same and orn != "c"
         else:
-            sep = (not follows) or (e % 3 != 0 and rng.random() < 0.35)
+            sep = (not follows) or (not st.onbeat(e) and rng.random() < 0.35)
         events.append(("sep" if sep else "slur", s, s1))
     if not steps:
         steps = [(0, 74)]
@@ -316,24 +359,38 @@ def _articulate(rng, level, events, kind):
     return y, noise_at
 
 
-def whistle(rng, notes, total):
-    """A tin whistle in D playing `notes` (see _performance)."""
+def whistle(rng, notes, total, st=JIG, low=False):
+    """A tin whistle in D playing `notes` (see _performance). low: the low whistle, an octave
+    down: a wide bore, hollow and breathy, with a slow singer's vibrato on long notes."""
     n = N(total)
-    steps, level, events = _performance(rng, notes, n, "whistle")
+    steps, level, events = _performance(rng, notes, n, "whistle", st)
     f0 = _pitch_line(steps, n, 0.0025)
     amp, tongued = _articulate(rng, level, events, "whistle")
     amp *= 1 + 0.035 * sfx.smooth_noise(rng, n, 2.5)              # the breath is never quite steady
     t = tt(n)
     # A breath vibrato on long notes only (traditional players use very little).
+    if low:
+        held = np.zeros(n)
+        for ev in events:
+            if ev[0] != "finger" and (ev[2] - ev[1]) / SR > 0.5:
+                seg = np.arange(ev[2] - ev[1]) / SR
+                held[ev[1]:ev[2]] = np.clip((seg - 0.35) / 0.5, 0, 1)
+        f0 = f0 * (1 + 0.0045 * held * np.sin(2 * np.pi * 5.0 * t + 0.4 * sfx.smooth_noise(rng, n, 1)))
+        amp = amp * (1 + 0.06 * held * np.sin(2 * np.pi * 5.0 * t + 1.2))
     ph = 2 * np.pi * np.cumsum(f0) / SR
     high = np.clip((f0 - hz(84)) / (hz(96) - hz(84)), 0, 1)       # second octave: purer
     tilt = 1.45 + 0.45 * high - 0.25 * np.clip(amp, 0, 1.2)       # ~8 dB/octave roll-off
+    if low:
+        tilt = tilt + 0.35
     tone = np.zeros(n)
     for k in range(1, 7):
         tone += np.where(f0 * k < SR * 0.45, 1.0, 0.0) * np.sin(k * ph + 0.3 * k) / np.power(k, tilt * 1.33)
     # Breath: noise tuned to the note (the jet's turbulence in the bore) and a wider hiss.
     hiss = bp(white(rng, n), 1800, 9000) * 0.035
     tuned = sfx.tv_bandpass(white(rng, n), f0, 9.0) * 0.11 + sfx.tv_bandpass(white(rng, n), f0 * 2, 9.0) * 0.04
+    if low:
+        tuned *= 1.7
+        hiss *= 0.6
     y = (tone + tuned + hiss) * amp
     # The tongue's "chiff": a short noisy burst and a flash of the octave as the note speaks.
     chiff = np.zeros(n)
@@ -342,15 +399,15 @@ def whistle(rng, notes, total):
         burst = bp(white(rng, k_), 1500, 8000) * env(k_, 0.001, 0.007) * 0.22
         octv = np.sin(2 * ph[s:s + k_]) * env(len(ph[s:s + k_]), 0.002, 0.012) * 0.25
         chiff[s:s + len(octv)] += (burst[:len(octv)] + octv) * level[s]
-    y += chiff
-    return hp(y, 350)
+    y += chiff * (0.6 if low else 1.0)
+    return hp(y, 160 if low else 350)
 
 
-def fiddle(rng, notes, total, drone=None, vib=0.0035):
+def fiddle(rng, notes, total, drone=None, vib=0.0035, st=JIG, bright=0.0):
     """An Irish fiddle. drone: an optional (eighth, length, MIDI) list of open-string notes bowed
     with the tune (double stops)."""
     n = N(total)
-    steps, level, events = _performance(rng, notes, n, "fiddle")
+    steps, level, events = _performance(rng, notes, n, "fiddle", st)
     f0 = _pitch_line(steps, n, 0.005)
     amp, bows = _articulate(rng, level, events, "fiddle")
     t = tt(n)
@@ -365,7 +422,7 @@ def fiddle(rng, notes, total, drone=None, vib=0.0035):
 
     def bowed_src(f, a):
         ph = 2 * np.pi * np.cumsum(f) / SR
-        tilt = 1.2 - 0.38 * np.clip(a, 0, 1.2)
+        tilt = 1.2 - 0.38 * np.clip(a, 0, 1.2) - bright      # bright: sul ponticello, by the bridge
         s_ = np.zeros(n)
         for k in range(1, 36):
             s_ += np.where(f * k < 9500, 1.0, 0.0) * np.sin(k * ph) / np.power(k, tilt)
@@ -373,7 +430,7 @@ def fiddle(rng, notes, total, drone=None, vib=0.0035):
 
     src = bowed_src(f0, amp)
     if drone:
-        dsteps, dlev, devs = _performance(rng, [(e, l, m, "") for e, l, m in drone], n, "fiddle")
+        dsteps, dlev, devs = _performance(rng, [(e, l, m, "") for e, l, m in drone], n, "fiddle", st)
         damp, _ = _articulate(rng, dlev, devs, "fiddle")
         src += bowed_src(_pitch_line(dsteps, n, 0.005), damp * amp * 0.16)
     src += bp(white(rng, n), 2500, 7500) * amp * 0.03                 # rosin and bow hair
@@ -384,10 +441,10 @@ def fiddle(rng, notes, total, drone=None, vib=0.0035):
     return hp(y, 190) * 0.107          # calibrated: the same loudness as the whistle, note for note
 
 
-def pipes(rng, notes, total):
+def pipes(rng, notes, total, st=JIG):
     """The uilleann pipes' chanter: a double reed in a conical bore."""
     n = N(total)
-    steps, level, events = _performance(rng, notes, n, "pipes")
+    steps, level, events = _performance(rng, notes, n, "pipes", st)
     f0 = _pitch_line(steps, n, 0.0015)
     amp, _ = _articulate(rng, level, events, "pipes")
     amp *= 1 + 0.006 * sfx.smooth_noise(rng, n, 4)                 # the arm on the bag

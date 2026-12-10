@@ -69,7 +69,7 @@ func cycle_music() -> void:
 func _soundtrack_text() -> String:
 	return "Soundtrack: " + MusicScript.SOUNDTRACKS[MusicScript.soundtrack_setting()][1]
 
-## Switch the wave soundtrack (Dungeon / The High Road), saved; the music swaps over at once.
+## Switch to the next wave soundtrack (Music.SOUNDTRACKS), saved; the music swaps over at once.
 func cycle_soundtrack() -> void:
 	var names: Array = MusicScript.SOUNDTRACKS.keys()
 	var i := names.find(MusicScript.soundtrack_setting())
