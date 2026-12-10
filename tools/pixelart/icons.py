@@ -54,11 +54,24 @@ def _blade(F, tip, length, w, mat, guard, grip, pommel, rusty=False):
 
 @icon("rusty")
 def _rusty():
+    # Pitted grey iron, not black: it must still read on the HUD's dark strip. A worn bright
+    # edge, rust in warm clusters (not specks), a nick out of the blade, a frayed leather grip.
     F = Frame(SIZE, SIZE)
-    _blade(F, (19.5, 4.5), 15, 1.5, "dark_iron", "leather", "dark_leather", "dark_iron")
+    # Shorter than the good sword (a cheap sidearm), so the two differ in shape, not only colour.
+    _blade(F, (18.0, 6.0), 12.5, 1.5, "iron", "ochre", "leather", "ochre")    # a rusted guard and pommel
     img = F.resolve().image()
-    for x, y in ((14, 10), (16, 8), (12, 12), (17, 6)):
-        px(img, x, y, "ochre", 2)    # rust
+    for x, y in ((10, 14), (12, 12), (14, 10), (16, 8), (17, 7)):
+        px(img, x, y, "iron", 5)                                    # the honed edge
+    # Rust in two patches on the blade's lower (shadow) side: the blade pixels whose x + y is
+    # largest at two points along it.
+    iron = {tuple(c) for c in [col("iron", i) for i in range(7)]}
+    for cx_, n in ((12, 3), (15, 2)):
+        cells = [(x, y) for x in range(cx_ - 1, cx_ + 2) for y in range(24) if tuple(int(v) for v in img[y, x, :3]) in iron and img[y, x, 3]]
+        cells.sort(key=lambda c: -(c[0] + c[1]))
+        for k, (x, y) in enumerate(cells[:n]):
+            px(img, x, y, "ochre", 3 if k == 0 else 2)
+    img[7, 17, 3] = 0                                               # a nick near the point
+    return img
     return img
 
 
