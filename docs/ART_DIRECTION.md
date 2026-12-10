@@ -207,3 +207,11 @@ The HUD and the racks speak in pictures first, words second (`tools/pixelart/ico
 - **Signs read in the dark**: a rack's icon, price and glow are drawn unshaded; the rack itself
   is lit like everything else.
 - **At most one short line of text** on a prompt (an item's name, what armour changes).
+- **Draw the feature that names the thing, big.** A flail is its chain (three fat links with
+  holes, the ball hanging free), a skillet its rim (a lit oval round a dark inside), a cloak
+  its gathered collar, brooch and folds, a bucket its staves, hoops and bail. Without that
+  feature a flail is a mace, a skillet a ball, a cloak a tent.
+- **Only real objects.** No parts from two things at once (a nasal bar under a kettle hat's
+  brim reads as a mushroom stem). Gear icons show the pieces the guards actually wear.
+- **Shade contrast inside the icon**, not just against the background: a rim lighter than the
+  inside, a cuff darker than the glove; two dark irons side by side read as one blob.

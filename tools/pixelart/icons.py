@@ -89,26 +89,36 @@ def _maul():
 
 @icon("skillet")
 def _skillet():
+    # A frying pan seen from above at three-quarters: a wide oval with a rim and a dark, greasy
+    # inside, the handle down to the bottom left like every hilt in the set.
     F = Frame(SIZE, SIZE)
-    F.capsule((13.5, 13.5), (21, 21), 1.3, 1.1, "wood", 0.0, "handle")
-    F.ellipse((9, 9), 7.0, 7.0, "dark_iron", 0.2, "pan")
-    F.ellipse((8.6, 8.6), 5.0, 5.0, "iron", 0.25, "inside", shade=-0.25)
-    return F.resolve().image()
+    F.capsule((9.0, 14.5), (2.5, 21.0), 1.4, 1.1, "wood", 0.0, "handle")
+    F.capsule((9.6, 13.9), (8.0, 15.5), 1.2, 1.2, "dark_iron", 0.1, "socket")
+    F.ellipse((14.5, 9.5), 8.4, 6.6, "iron", 0.2, "pan")              # the rim catches the light
+    F.ellipse((14.8, 10.2), 6.5, 4.7, "dark_iron", 0.25, "inside", flat=True, shade=-0.12)
+    img = F.resolve().image()
+    px(img, 12, 9, "dark_iron", 4); px(img, 13, 9, "dark_iron", 3)   # a gleam of fat in the pan
+    return img
 
 
 @icon("flail")
 def _flail():
+    # The chain is what makes it a flail: a haft, three big links sagging between, the ball free.
     F = Frame(SIZE, SIZE)
-    F.capsule((2.5, 21.5), (8.5, 15.5), 1.2, 1.1, "wood", 0.0, "handle")
-    for k in range(4):
-        t = (k + 0.5) / 4
-        F.ellipse((8.5 + 5 * t, 15.5 - 5.5 * t), 0.9, 0.9, "iron", 0.1 + 0.01 * k, "link%d" % k)
-    F.ellipse((16.5, 7.5), 4.3, 4.3, "dark_iron", 0.3, "ball")
+    F.capsule((2.5, 21.5), (8.5, 15.5), 1.3, 1.1, "wood", 0.0, "handle")
+    F.ellipse((8.8, 15.2), 1.4, 1.4, "iron", 0.1, "cap")
+    links = [(10.8, 14.2), (12.3, 12.0), (13.4, 9.6)]
+    for k, c in enumerate(links):
+        F.ellipse(c, 1.25, 0.9, "iron", 0.15 + 0.01 * k, "link%d" % k, angle=(-0.9 if k % 2 else 0.6))
+    F.ellipse((17.0, 6.5), 3.6, 3.6, "dark_iron", 0.3, "ball")
     for a in range(6):
-        ang = a * math.pi / 3
-        c = (16.5 + math.cos(ang) * 4.6, 7.5 + math.sin(ang) * 4.6)
-        F.polygon(rot([(c[0] - 1, c[1]), (c[0] + 1.8, c[1]), (c[0] - 1, c[1] + 0.01)], c, ang), "iron", 0.35, "spike%d" % a, round_px=0.3)
-    return F.resolve().image()
+        ang = a * math.pi / 3 + 0.3
+        c = (17.0 + math.cos(ang) * 3.9, 6.5 + math.sin(ang) * 3.9)
+        F.polygon(rot([(c[0] - 0.9, c[1] - 0.7), (c[0] + 1.6, c[1]), (c[0] - 0.9, c[1] + 0.7)], c, ang), "iron", 0.35, "spike%d" % a, round_px=0.3)
+    img = F.resolve().image()
+    for k, (x, y) in enumerate(links):
+        px(img, x, y, "dark_iron", 0)                              # the hole through each link
+    return img
 
 
 @icon("crossbow")
@@ -159,11 +169,23 @@ def _wasps():
 
 @icon("grease")
 def _grease():
+    # A bucket of grease: staves and iron hoops, a rope bail over the top, the grease black and
+    # glossy at the brim with a run of it down the side.
     F = Frame(SIZE, SIZE)
-    F.polygon([(4, 7), (20, 7), (18, 21), (6, 21)], "old_wood", 0.0, "bucket", round_px=1.2, curve=0.6)
-    F.ellipse((12, 7.5), 8.0, 2.4, "dark_leather", 0.2, "grease", flat=True, shade=0.15)
-    F.capsule((4.6, 12), (19.4, 12), 0.7, 0.7, "dark_iron", 0.3, "band")
-    return F.resolve().image()
+    F.capsule((5.0, 9.0), (12, 2.5), 0.55, 0.55, "linen", -0.2, "bail_l")
+    F.capsule((12, 2.5), (19.0, 9.0), 0.55, 0.55, "linen", -0.2, "bail_r")
+    F.polygon([(4.5, 9), (19.5, 9), (17.5, 22), (6.5, 22)], "old_wood", 0.0, "bucket", round_px=1.0, curve=0.7)
+    F.ellipse((12, 9.2), 7.6, 2.4, "old_wood", 0.1, "rim", shade=0.08)
+    F.ellipse((12, 9.6), 6.6, 1.8, "soot", 0.2, "grease", shade=0.1)
+    F.capsule((5.3, 13), (18.7, 13), 0.7, 0.7, "dark_iron", 0.3, "hoop1")
+    F.capsule((6.1, 19), (17.9, 19), 0.7, 0.7, "dark_iron", 0.3, "hoop2")
+    F.capsule((15.2, 10.0), (15.4, 16.0), 0.7, 0.5, "soot", 0.4, "drip")
+    img = F.resolve().image()
+    for x in (8, 11, 14):
+        for y in range(15, 18):
+            px(img, x, y, "old_wood", 1)                            # the joins between staves
+    px(img, 10, 9, "soot", 5); px(img, 11, 9, "soot", 4)             # the shine on the grease
+    return img
 
 
 @icon("firepot")
@@ -186,11 +208,15 @@ def _riftshard():
 # --- Gear -----------------------------------------------------------------------------------------------
 @icon("head")
 def _head():
+    # The kettle hat, as worn by the guards: a domed crown with a raised ridge and a broad brim,
+    # seen from a little above so the front of the brim shows below the dome.
     F = Frame(SIZE, SIZE)
-    F.ellipse((12, 13), 8.0, 8.5, "iron", 0.0, "dome", max_y=14.0)
-    F.ellipse((12, 14.2), 10.5, 2.2, "dark_iron", 0.2, "brim")
-    F.capsule((12, 14), (12, 20), 1.0, 0.9, "iron", 0.3, "nasal")
-    return F.resolve().image()
+    F.ellipse((12, 15.0), 10.8, 3.6, "iron", 0.0, "brim", shade=-0.06)
+    F.ellipse((12, 12.5), 6.8, 8.0, "iron", 0.2, "dome", max_y=15.2)
+    img = F.resolve().image()
+    for y in range(6, 14):
+        px(img, 11, y, "iron", 6)                                   # the ridge catching the light
+    return img
 
 
 @icon("torso")
@@ -206,10 +232,19 @@ def _torso():
 
 @icon("hands")
 def _hands():
+    # A leather glove with a short gauntlet cuff: four fingers marked by seams, the thumb off to
+    # the side, the cuff only a little wider than the wrist.
     F = Frame(SIZE, SIZE)
-    F.polygon([(6, 21), (15, 21), (16, 12), (18, 9), (16, 7), (13, 10), (13, 3), (7, 3), (6, 12)], "leather", 0.0, "glove", round_px=1.6, curve=0.4)
-    F.capsule((6.5, 18), (15.5, 18), 0.9, 0.9, "iron", 0.2, "cuff")
-    return F.resolve().image()
+    F.polygon([(6.5, 15), (16, 15), (16.5, 10.5), (20, 7.5), (18, 5.5), (15.5, 7.5), (15.5, 2.5), (6.5, 2.5), (6, 9)],
+              "leather", 0.1, "glove", round_px=1.5, curve=0.5)
+    F.polygon([(6.2, 14), (16.3, 14), (18, 21.5), (4.5, 21.5)], "dark_leather", 0.2, "cuff", round_px=1.0, curve=0.5)
+    img = F.resolve().image()
+    for x in (9, 11, 13):
+        for y in range(3, 7):
+            px(img, x, y, "leather", 2)                              # the seams between fingers
+    for x in range(6, 18):
+        px(img, x, 15, "dark_leather", 1)                            # the cuff's edge
+    return img
 
 
 @icon("feet")
@@ -222,10 +257,18 @@ def _feet():
 
 @icon("back")
 def _back():
+    # A cloak hung up: a gathered collar and a brooch, round shoulders, folds falling to the hem.
     F = Frame(SIZE, SIZE)
-    F.polygon([(8, 3), (16, 3), (21, 21), (3, 21)], "madder", 0.0, "cloak", round_px=2.0, curve=0.3)
-    F.ellipse((12, 4.5), 2.2, 1.6, "gold", 0.3, "brooch")
-    return F.resolve().image()
+    F.polygon([(8.5, 3), (15.5, 3), (19.5, 6.5), (21.5, 21), (17, 22), (12, 21), (7, 22), (2.5, 21), (4.5, 6.5)],
+              "madder", 0.0, "cloak", round_px=2.0, curve=0.6)
+    F.ellipse((12, 4.6), 5.2, 2.3, "madder", 0.2, "collar", shade=-0.08)
+    F.ellipse((9.2, 6.2), 1.7, 1.5, "gold", 0.4, "brooch")
+    img = F.resolve().image()
+    for x0, x1 in ((8, 6), (12, 12), (16, 18)):
+        for y in range(9, 21):
+            t = (y - 9) / 12
+            px(img, x0 + (x1 - x0) * t, y, "madder", 1)               # folds spreading to the hem
+    return img
 
 
 # --- Supplies ---------------------------------------------------------------------------------------------
@@ -241,13 +284,22 @@ def _ammo():
 
 @icon("heal")
 def _heal():
+    # A roll of linen bandage: the coiled end facing you, a strip trailing off, and a red cross
+    # big enough to read at a glance.
     F = Frame(SIZE, SIZE)
-    F.ellipse((10, 12), 7.0, 7.0, "white_cloth", 0.0, "roll")
-    F.ellipse((10, 12), 2.2, 2.2, "linen", 0.1, "core", shade=-0.3)
-    F.polygon([(14, 16), (22, 18), (21, 21), (13, 19)], "white_cloth", -0.1, "tail", round_px=0.8)
+    F.capsule((9, 14), (15, 11), 5.6, 5.6, "white_cloth", 0.0, "roll")
+    F.ellipse((8.5, 14.3), 4.4, 5.4, "linen", 0.3, "end", shade=0.05)
+    F.polygon([(14, 17.5), (21.5, 19), (21, 21.6), (13.2, 20)], "white_cloth", 0.1, "tail", round_px=0.8)
     img = F.resolve().image()
-    for x, y in ((15, 5), (16, 5), (17, 5), (16, 4), (16, 6)):
-        px(img, x + 3, y - 1, "red", 5)   # a red cross
+    for a in range(0, 360, 12):
+        px(img, 8.5 + math.cos(math.radians(a)) * 2.4, 14.3 + math.sin(math.radians(a)) * 3.0, "linen", 3)   # one turn of the coil
+    px(img, 8, 14, "linen", 1); px(img, 9, 14, "linen", 1); px(img, 8, 15, "linen", 1); px(img, 9, 15, "linen", 1)   # the hole
+    for x in range(16, 23):
+        for y in range(3, 5):
+            px(img, x, y, "red", 5 if y == 3 else 4)
+    for y in range(0, 8):
+        for x in range(18, 20):
+            px(img, x, y, "red", 5 if x == 18 else 4)
     return img
 
 
