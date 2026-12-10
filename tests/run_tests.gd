@@ -1254,6 +1254,7 @@ func _run() -> void:
 	await _formations()
 	await _morale()
 	await _visuals()
+	await _combat_footsteps()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -3387,3 +3388,31 @@ func _visuals() -> void:
 		if r._ping > 0.0:
 			pinged += 1
 	_check("when a wave is cleared, the racks ping (here's what's on offer)", pinged >= 10, pinged)
+
+## The wave game draws no footstep noise rings (a stealth cue); the steps still sound.
+func _combat_footsteps() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	var Ring = load("res://scripts/fx/Ring.gd")
+	var rings_before := _count_script(root, Ring)
+	p.velocity = Vector2(200, 0)
+	p.equip("feet", 3)   # Iron greaves: loud enough to ring in the stealth game.
+	var loud: float = p.footstep_noise()
+	for i in 6:
+		p._step_timer = 0.0
+		p._footsteps(0.05)
+	var rings_after := _count_script(root, Ring)
+	_check("in the wave game, footsteps draw no noise rings (but still sound)", loud >= p.STEP_RING_MIN and rings_after == rings_before and p._step_player.playing,
+		[loud, rings_before, rings_after])
+	p.velocity = Vector2.ZERO
+
+func _count_script(n: Node, sc: Script) -> int:
+	var c := 1 if n.get_script() == sc else 0
+	for ch in n.get_children():
+		c += _count_script(ch, sc)
+	return c

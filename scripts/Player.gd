@@ -481,7 +481,9 @@ func _footsteps(delta: float) -> void:
 	var radius: float = footstep_noise() * (1.5 if dodge_time > 0.0 else 1.0)
 	if radius <= 0.0:
 		return
-	if radius >= STEP_RING_MIN:
+	# The yellow noise ring is a stealth cue (it shows guards hearing you); in the wave game
+	# every hunter already knows where you are, so footsteps draw nothing.
+	if radius >= STEP_RING_MIN and not brawler_kit:
 		Fx.noise(self, global_position, radius)
 	else:
 		get_tree().call_group("enemy", "hear_noise", global_position, radius)
