@@ -1,6 +1,8 @@
 extends CanvasLayer
 
 const Player = preload("res://scripts/Player.gd")
+const Icons = preload("res://scripts/Icons.gd")
+const Arsenal = preload("res://scripts/Arsenal.gd")
 ## Health, loadout, cooldowns, room status, kill tally and controls.
 
 var main: Node
@@ -88,92 +90,231 @@ func _draw_offscreen_pickups(vp: Vector2) -> void:
 		var side := dir.orthogonal() * 7.0
 		canvas.draw_colored_polygon(PackedVector2Array([at + dir * 10.0, at - dir * 4.0 + side, at - dir * 4.0 - side]), c)
 
-## "[F] Put on bronze cuirass" / "[F] Buy Iron maul - 400" over the player.
+## Bubbles at the screen's edge for racks out of view, each with its item's icon and an arrow.
+## Between waves: every rack you can afford, and the nearest weapon racks even if you can't yet
+## (dim) so you learn where they are. Mid-wave: bandages, when you're hurt and can pay.
+func _draw_offscreen_racks(vp: Vector2) -> void:
+	if main.mode != "combat" or player.is_dead or main.get("descending"):
+		return
+	var between: bool = main.wave_alive <= 0
+	var xf := canvas.get_viewport().get_canvas_transform()
+	# Keep clear of the panels: the top boxes, the hotbar and the controls along the bottom.
+	var inner := Rect2(Vector2(44, 140), vp - Vector2(88, 140 + 150))
+	var centre := vp * 0.5
+	var shown: Array = []
+	var weapons: Array = []
+	for r in get_tree().get_nodes_in_group("rack"):
+		var st: String = r.state()
+		if st == "sold" or st == "have":
+			continue
+		var sp: Vector2 = xf * r.global_position
+		if Rect2(Vector2.ZERO, vp).grow(-12.0).has_point(sp):
+			continue   # On screen: you can see the rack itself.
+		if between and st == "buy":
+			shown.append([r, st])
+		elif between and r.kind == "weapon":
+			weapons.append([r, st])
+		elif not between and st == "buy" and r.kind == "heal" and player.health <= 2:
+			shown.append([r, st])
+	weapons.sort_custom(func(a, b): return a[0].global_position.distance_to(player.global_position) < b[0].global_position.distance_to(player.global_position))
+	shown.append_array(weapons.slice(0, 3))
+	shown.sort_custom(func(a, b): return a[0].global_position.distance_to(player.global_position) < b[0].global_position.distance_to(player.global_position))
+	var placed: Array = []
+	for e in shown.slice(0, 7):
+		var r: Node = e[0]
+		var sp: Vector2 = xf * r.global_position
+		var dir := (sp - centre).normalized()
+		var tx := (inner.size.x * 0.5) / maxf(absf(dir.x), 0.001)
+		var ty := (inner.size.y * 0.5) / maxf(absf(dir.y), 0.001)
+		var at := centre + Vector2(0, -20) + dir * minf(tx, ty)
+		for q in placed:   # Don't stack bubbles on top of each other.
+			if at.distance_to(q) < 54.0:
+				at += dir.orthogonal() * 54.0
+		placed.append(at)
+		var buy: bool = e[1] == "buy"
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
+		var ring := Color(1.0, 0.85, 0.4, 0.65 + 0.35 * pulse) if buy else Color(0.75, 0.72, 0.68, 0.8)
+		canvas.draw_circle(at, 23.0, Color(0.05, 0.04, 0.05, 0.85))
+		canvas.draw_arc(at, 23.0, 0.0, TAU, 32, ring, 2.5)
+		Icons.draw(canvas, Icons.for_item(r.kind, r.item, r.slot), at, 1.3)
+		var tip := at + dir * 31.0
+		var side := dir.orthogonal() * 7.0
+		canvas.draw_colored_polygon(PackedVector2Array([tip + dir * 9.0, tip + side, tip - side]), ring)
+		# Its price under the bubble (red if you can't pay yet).
+		var tag := "%d" % r.cost()
+		var tw := _text_width(tag, 12) + 14.0
+		canvas.draw_rect(Rect2(at.x - tw * 0.5, at.y + 18, tw, 15), Color(0.05, 0.04, 0.05, 0.85))
+		Icons.draw(canvas, "coin", Vector2(at.x - tw * 0.5 + 6, at.y + 25.5), 0.42)
+		_text(Vector2(at.x - tw * 0.5 + 12, at.y + 30), tag, 12, Color(1.0, 0.85, 0.4) if buy else Color(1.0, 0.5, 0.45))
+
+## Over the player at a rack or a piece of gear: a picture card. The thing's icon, the button,
+## and the price in coin (red if you can't pay; a tick if it's yours already). A weapon that
+## would replace one you carry shows the swap: old icon -> new. One short line of text at most.
 func _draw_pickup_prompt() -> void:
 	if player.is_dead:
 		return
-	var line1 := ""
-	var line2 := ""
+	var xf := canvas.get_viewport().get_canvas_transform()
+	var at: Vector2 = xf * player.global_position + Vector2(0, -78)
+	var pad: bool = Player.using_pad
 	var g: Node = player.gear_at_feet()
+	var icon := ""
+	var st := "buy"
+	var price := -1
+	var note := ""
+	var swap_from := ""
 	if g != null:
-		line1 = "[%s]  Put on " % key("F", "X") + g.item_name()
-		line2 = player.gear_change_text(g.slot, g.tier)
+		icon = g.slot
+		note = player.gear_change_text(g.slot, g.tier)
 	else:
 		var r: Node = player.rack_at_feet()
 		if r == null:
 			return
-		var why: String = r.blocked_reason(player)
-		if r.sold_out:
-			line1 = r.title() + "  (sold)"
+		icon = Icons.for_item(r.kind, r.item, r.slot)
+		st = r.state()
+		price = r.cost()
+		if st == "have":
+			note = r.blocked_reason(player)
+		elif r.kind == "armour":
+			note = player.gear_change_text(r.slot, r.tier)
+		elif r.kind == "weapon":
+			var old: String = player.carried_in_class(Arsenal.weapon_class(r.item))
+			if old != "" and old != r.item:
+				swap_from = old
+			note = Arsenal.WEAPONS[r.item].name
 		else:
-			line1 = ("[%s]  Buy " % key("F", "X") if why == "" else "") + r.title() + "  -  %d points" % r.price
-		line2 = why if why != "" else r.detail(player)
-	var xf := canvas.get_viewport().get_canvas_transform()
-	var at: Vector2 = xf * player.global_position + Vector2(0, -62)
-	var w := maxf(_text_width(line1, 15), _text_width(line2, 12)) + 20.0
-	var h := 44.0 if line2 != "" else 26.0
-	canvas.draw_rect(Rect2(at.x - w * 0.5, at.y - 18, w, h), Color(0, 0, 0, 0.65))
-	_text(Vector2(at.x - _text_width(line1, 15) * 0.5, at.y), line1, 15, Color(0.75, 1.0, 0.85))
-	if line2 != "":
-		var good: bool = line2.begins_with("armour +")
-		var bad: bool = line2.begins_with("armour -") or line2.begins_with("need") or line2.ends_with("(max)") or line2 == "sold out" or line2 == "already yours"
-		var c := Color(0.6, 1.0, 0.6) if good else (Color(1.0, 0.6, 0.5) if bad else Color(0.78, 0.76, 0.7))
-		_text(Vector2(at.x - _text_width(line2, 12) * 0.5, at.y + 18), line2, 12, c)
+			note = r.title()
+	if st == "sold":
+		return
+	var w := 150.0 if swap_from == "" else 196.0
+	var box := Rect2(at.x - w * 0.5, at.y - 30, w, 64 if note != "" else 48)
+	canvas.draw_rect(box, Color(0.04, 0.035, 0.04, 0.78))
+	canvas.draw_rect(box, Color(1.0, 0.85, 0.4, 0.55) if st == "buy" else Color(0.4, 0.38, 0.36, 0.6), false, 1.5)
+	var x := box.position.x + 26.0
+	if swap_from != "":
+		Icons.draw(canvas, swap_from, Vector2(x, at.y - 6), 1.4, Color(0.6, 0.6, 0.62))
+		canvas.draw_colored_polygon(PackedVector2Array([Vector2(x + 22, at.y - 12), Vector2(x + 32, at.y - 6), Vector2(x + 22, at.y)]), Color(0.9, 0.85, 0.7))
+		x += 46.0
+	Icons.draw(canvas, icon, Vector2(x, at.y - 6), 1.6, Color.WHITE if st == "buy" else Color(0.6, 0.6, 0.62))
+	x += 34.0
+	var kw := Icons.control(canvas, "F", "X", pad, Vector2(x + 11, at.y - 6), 22.0, Color.WHITE if st == "buy" else Color(1, 1, 1, 0.35))
+	x += kw + 10.0
+	if st == "have":
+		canvas.draw_polyline(PackedVector2Array([Vector2(x, at.y - 6), Vector2(x + 5, at.y), Vector2(x + 14, at.y - 13)]), Color(0.55, 0.95, 0.5), 3.0)
+	elif price >= 0:
+		Icons.draw(canvas, "coin", Vector2(x + 8, at.y - 6), 0.75)
+		_text(Vector2(x + 19, at.y), "%d" % price, 17, Color(1.0, 0.85, 0.4) if st == "buy" else Color(1.0, 0.45, 0.4))
+	if note != "":
+		var good: bool = note.begins_with("armour +")
+		var bad: bool = note.begins_with("armour -") or st == "poor"
+		var c := Color(0.6, 1.0, 0.6) if good else (Color(1.0, 0.6, 0.5) if bad else Color(0.82, 0.8, 0.74))
+		_text(Vector2(at.x - _text_width(note, 12) * 0.5, at.y + 28), note, 12, c)
 
 ## Kill tally or wave box, pickup prompts, controls and the centre message.
 func _draw_status_and_help(vp: Vector2, light: Color) -> void:
+	if main.mode == "combat":
+		_draw_combat_hud(vp, light)
+		return
+	# The stealth room: the kill tally, prompts and controls.
 	var k: Dictionary = main.kills
 	var lines := [
 		"Guards left: %d / %d" % [main.enemies_left, main.enemies_total],
 		"Bolt %d   Blade %d   Sneak %d" % [k.bolt, k.blade, k.sneak],
 		"Pit %d   Water %d   Crush %d" % [k.pit, k.water, k.crush],
 	]
-	if main.mode == "combat":
-		lines = [
-			"Wave %d   (%d left)" % [main.wave, maxi(main.wave_alive, 0)],
-			"Points %d   Score %d   Best %d" % [main.purse, main.score, maxi(main.best_score, main.score)],
-			"Chain %d  (x%.2f)" % [main.chain, minf(1.0 + main.CHAIN_STEP * (main.chain - 1), main.CHAIN_MAX)] if main.chain > 1 else "Pit / water x2.5   crush / fire / shock x1.75",
-		]
-		if main.squad != null and main.wave_alive > 0 and main.squad.mood() != "steady":
-			lines.append("Their nerve: %s" % main.squad.mood().to_upper())
-		if main.events != null and main.events.active != "":
-			lines.append("Floor: %s" % main.events.display_name())
-		if not main.challenge.is_empty():
-			var ch: Dictionary = main.challenge
-			var st := "DONE" if ch.done else ("failed" if ch.failed else "%d/%d" % [ch.have, ch.need])
-			lines.append("Crowd: %s  (%s, +%d)" % [main.challenge_text(), st, ch.reward])
-	var box_w := 300.0 if lines.size() <= 3 else 380.0
-	canvas.draw_rect(Rect2(vp.x - box_w - 12, 12, box_w, 14 + lines.size() * 20), Color(0, 0, 0, 0.5))
+	canvas.draw_rect(Rect2(vp.x - 312, 12, 300, 14 + lines.size() * 20), Color(0, 0, 0, 0.5))
 	for i in lines.size():
-		_text(Vector2(vp.x - box_w, 34 + i * 20), lines[i], 14, light)
-	if main.mode == "combat" and main.chain_timer > 0.0:
-		canvas.draw_rect(Rect2(vp.x - box_w, 22 + lines.size() * 20, (box_w - 24) * main.chain_timer / (main.CHAIN_TIME + main.chain_bonus), 3), Color(1.0, 0.75, 0.3))
-	if player.crit_ready:
-		_text(Vector2(24, 160), "CRITICAL READY: next hit counts double", 14, Color(0.7, 0.95, 1.0))
-
+		_text(Vector2(vp.x - 300, 34 + i * 20), lines[i], 14, light)
 	_draw_offscreen_pickups(vp)
 	_draw_pickup_prompt()
-	if main.mode == "combat":
-		_draw_hotbar(vp)
-		_draw_break(vp)
-
-	var help := [
-		"WASD move  |  Mouse aim  |  LMB attack (hold to draw a bow)  |  RMB kick  |  hit a wind-up to PARRY",
-		"1-9 / wheel switch weapon  |  Space dodge (rolls out fire)  |  F buy / pick up  |  Tab upgrades  |  R ready  |  Esc pause",
-	]
+	var help := ["WASD move  |  Mouse aim  |  LMB attack  |  RMB kick  |  Space dodge  |  C crouch  |  G try on gear  |  Esc pause"]
 	if Player.using_pad:
-		help = [
-			"Left stick move  |  Right stick aim  |  RT attack (hold to draw a bow)  |  LT kick  |  hit a wind-up to PARRY",
-			"LB / RB switch weapon  |  A dodge  |  X buy / pick up  |  B crouch  |  Back upgrades  |  Y ready  |  Start pause",
-		]
-	if main.get("drafting"):
-		help = []   # The upgrade trees have their own footer.
+		help = ["Left stick move  |  Right stick aim  |  RT attack  |  LT kick  |  A dodge  |  B crouch  |  Start pause"]
 	for i in help.size():
-		_text(Vector2(16, vp.y - 34 + i * 18), help[i], 13, Color(0.8, 0.78, 0.72, 0.8))
-
+		_text(Vector2(16, vp.y - 18 + i * 18), help[i], 13, Color(0.8, 0.78, 0.72, 0.8))
 	_draw_boss(vp)
 	_draw_hint(vp)
 	_draw_message(vp, light)
+
+## The wave game's HUD (fewer words, more pictures).
+func _draw_combat_hud(vp: Vector2, light: Color) -> void:
+	_draw_wave_box(vp, light)
+	if player.crit_ready:
+		_text(Vector2(24, 160), "CRITICAL READY", 14, Color(0.7, 0.95, 1.0))
+	_draw_offscreen_pickups(vp)
+	_draw_offscreen_racks(vp)
+	_draw_pickup_prompt()
+	_draw_hotbar(vp)
+	_draw_break(vp)
+	if not main.get("drafting") and (main.wave <= 3 or main.wave_alive <= 0):
+		_draw_controls_strip(vp)
+	_draw_boss(vp)
+	_draw_hint(vp)
+	_draw_message(vp, light)
+
+## Top right: the wave in pictures. Skull and how many are left, coin and your points, the
+## chain, their nerve, the floor's event, and the crowd's demand under a horn.
+func _draw_wave_box(vp: Vector2, light: Color) -> void:
+	var extra: Array = []
+	if main.squad != null and main.wave_alive > 0 and main.squad.mood() != "steady":
+		extra.append(["nerve", "Their nerve: %s" % main.squad.mood().to_upper()])
+	if main.events != null and main.events.active != "":
+		extra.append(["event", main.events.display_name()])
+	if not main.challenge.is_empty():
+		extra.append(["crowd", ""])
+	var h := 14.0 + (2 + extra.size()) * 26.0
+	var w := 270.0
+	var x0 := vp.x - w - 12.0
+	canvas.draw_rect(Rect2(x0, 12, w, h), Color(0, 0, 0, 0.5))
+	var y := 32.0
+	Icons.draw(canvas, "skull", Vector2(x0 + 20, y - 5), 0.9)
+	_text(Vector2(x0 + 36, y + 2), "%d" % maxi(main.wave_alive, 0), 20, light)
+	_text(Vector2(x0 + 76, y), "WAVE %d" % main.wave, 13, Color(0.7, 0.68, 0.62))
+	if main.chain > 1:
+		var mult := minf(1.0 + main.CHAIN_STEP * (main.chain - 1), main.CHAIN_MAX)
+		_text(Vector2(x0 + 150, y + 1), "CHAIN %d  x%.2f" % [main.chain, mult], 13, Color(1.0, 0.75, 0.3))
+		if main.chain_timer > 0.0:
+			canvas.draw_rect(Rect2(x0 + 150, y + 5, 100.0 * main.chain_timer / (main.CHAIN_TIME + main.chain_bonus), 3), Color(1.0, 0.75, 0.3))
+	y += 26.0
+	Icons.draw(canvas, "coin", Vector2(x0 + 20, y - 5), 0.9)
+	_text(Vector2(x0 + 36, y + 2), "%d" % main.purse, 20, Color(1.0, 0.85, 0.4))
+	_text(Vector2(x0 + 110, y), "%d  /  best %d" % [main.score, maxi(main.best_score, main.score)], 12, Color(0.65, 0.63, 0.58))
+	for e in extra:
+		y += 26.0
+		if e[0] == "crowd":
+			var ch: Dictionary = main.challenge
+			Icons.draw(canvas, "crowd", Vector2(x0 + 20, y - 5), 0.9)
+			var st := "DONE" if ch.done else ("failed" if ch.failed else "%d/%d" % [ch.have, ch.need])
+			var c := Color(0.6, 1.0, 0.6) if ch.done else (Color(0.7, 0.55, 0.5) if ch.failed else light)
+			_text(Vector2(x0 + 36, y), "%s  %s" % [main.challenge_text(), st], 13, c)
+		else:
+			_text(Vector2(x0 + 14, y), e[1], 13, Color(1.0, 0.7, 0.5))
+
+## The controls as pictures along the bottom (the first waves, and between waves): each button
+## beside what it does.
+func _draw_controls_strip(vp: Vector2) -> void:
+	var pad: bool = Player.using_pad
+	var y := vp.y - 22.0
+	var x := 12.0
+	var pairs := [["LMB", "RT", "weapon"], ["RMB", "LT", "boot"], ["Space", "A", "roll"], ["F", "X", "coin"], ["Tab", "Back", "tree"], ["R", "Y", "flag"]]
+	for pr in pairs:
+		# Measure the button first, so each pair sits in its own box with a gap between.
+		var font := ThemeDB.fallback_font
+		var kw := 24.0
+		if pad or (pr[0] != "LMB" and pr[0] != "RMB"):
+			var label: String = pr[1] if pad else pr[0]
+			kw = maxf(22.0, font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 13.0)
+		var bw := kw + 38.0
+		canvas.draw_rect(Rect2(x, y - 17, bw, 34), Color(0, 0, 0, 0.5))
+		Icons.control(canvas, pr[0], pr[1], pad, Vector2(x + 6 + kw * 0.5, y), 22.0)
+		var ic := Vector2(x + kw + 22, y)
+		match pr[2]:
+			"weapon":
+				Icons.draw(canvas, player.weapon, ic, 1.0)
+			"roll":
+				Icons.roll(canvas, ic)
+			_:
+				Icons.draw(canvas, pr[2], ic, 1.0)
+		x += bw + 8.0
 
 ## Top centre while a boss is up: name, title, its bar (health, or the Pit Master's poise),
 ## act pips and what state it's in. Plus the name card when it first walks in.
@@ -253,7 +394,7 @@ func _draw_hotbar(vp: Vector2) -> void:
 		canvas.draw_rect(r, Color(0.08, 0.07, 0.06, 0.85))
 		canvas.draw_rect(r, Color(1.0, 0.85, 0.4) if current else Color(0.3, 0.28, 0.25), false, 2.0 if current else 1.0)
 		_text(r.position + Vector2(4, 12), str(i + 1), 11, Color(0.6, 0.58, 0.54))
-		_text(r.position + Vector2(16, 14), info.short, 13, Color(0.95, 0.92, 0.85) if current else Color(0.75, 0.73, 0.68))
+		Icons.draw(canvas, id, r.position + Vector2(w * 0.5, 19), 1.25, Color.WHITE if current else Color(0.7, 0.7, 0.72))
 		var cls: String = A.weapon_class(id)
 		var tag: String = {"sidearm": "1H", "heavy": "2H", "ranged": "RNG"}.get(cls, "")
 		if tag != "":
@@ -268,7 +409,7 @@ func _draw_hotbar(vp: Vector2) -> void:
 				sub = "IV " + A.WEAPONS[id].forks[player.forks.get(id, "a")].name
 			if A.uses_bolts(id):
 				sub += "  %d bolts" % player.bolts
-		_text(r.position + Vector2(5, 32), sub, 11, Color(1.0, 0.85, 0.45))
+		_text(r.position + Vector2(w - 5 - _text_width(sub, 11), h - 13), sub, 11, Color(1.0, 0.85, 0.45))
 		# Mastery towards the next level.
 		var lv2: int = player.levels.get(id, 1)
 		if not A.is_throwable(id) and lv2 < A.max_level(id):
@@ -276,7 +417,8 @@ func _draw_hotbar(vp: Vector2) -> void:
 			var k := clampf(float(player.mastery.get(id, 0)) / need, 0.0, 1.0)
 			canvas.draw_rect(Rect2(r.position + Vector2(4, h - 9), Vector2(w - 8, 4)), Color(0.2, 0.2, 0.2))
 			canvas.draw_rect(Rect2(r.position + Vector2(4, h - 9), Vector2((w - 8) * k, 4)), Color(0.5, 0.9, 0.5) if k >= 1.0 else Color(0.7, 0.65, 0.5))
-	_text(Vector2(x0, y0 - 6), "Points %d" % main.purse, 13, Color(1.0, 0.85, 0.4))
+	Icons.draw(canvas, "coin", Vector2(x0 + 8, y0 - 10), 0.6)
+	_text(Vector2(x0 + 18, y0 - 5), "%d" % main.purse, 13, Color(1.0, 0.85, 0.4))
 
 func _draw_hud() -> void:
 	if player == null or main == null:
@@ -284,25 +426,10 @@ func _draw_hud() -> void:
 	var vp := canvas.size
 	var light := Color(0.95, 0.92, 0.85)
 
-	canvas.draw_rect(Rect2(12, 12, 412, 96), Color(0, 0, 0, 0.5))
-	for i in player.max_health:
-		var hc := Color(0.85, 0.2, 0.2) if i < player.health else Color(0.25, 0.2, 0.2)
-		canvas.draw_rect(Rect2(24 + i * 22, 24, 18, 18), hc)
-	var ax: int = 24 + player.max_health * 22 + 10
-	for i in player.armor_max:
-		var ac := Color(0.7, 0.75, 0.82) if i < player.armor else Color(0.22, 0.23, 0.26)
-		canvas.draw_rect(Rect2(ax + i * 16, 27, 12, 12), ac)
-	var gs: String = player.gear_summary()
-	if gs != "":
-		_text(Vector2(ax + player.armor_max * 16 + 8, 38), gs, 13, Color(0.78, 0.82, 0.9))
-	_text(Vector2(24, 62), player.loadout_name(), 16, light)
-	_bar(Vector2(24, 72), key("LMB", "RT") + "  " + player.primary_name(), player.primary_ready())
-	_bar(Vector2(160, 72), key("RMB", "LT") + "  " + player.secondary_name(), player.secondary_ready())
-	_bar(Vector2(296, 72), "Dodge", player.dodge_ready())
-	# Charge pips for the kick / rock.
-	for i in player.secondary_max_charges:
-		var cc := Color(0.9, 0.85, 0.6) if i < player.charges else Color(0.3, 0.3, 0.28)
-		canvas.draw_rect(Rect2(250 - i * 10, 76, 7, 7), cc)
+	if main.mode == "combat":
+		_draw_vitals()
+	else:
+		_draw_vitals_text(light)
 
 	# Light meter: how visible you are right now (stealth only).
 	if main.mode == "combat":
@@ -324,6 +451,54 @@ func _draw_hud() -> void:
 
 	_draw_status_and_help(vp, light)
 
+## Top left, in pictures: hearts for health, shields for armour, then each action as its icon,
+## its button and a bar that fills as it comes ready (the kick's charges as pips).
+func _draw_vitals() -> void:
+	var pad: bool = Player.using_pad
+	canvas.draw_rect(Rect2(12, 12, 300, 92), Color(0, 0, 0, 0.5))
+	for i in player.max_health:
+		Icons.draw(canvas, "heart", Vector2(30 + i * 24, 30), 0.85, Color.WHITE if i < player.health else Color(0.25, 0.22, 0.24, 0.9))
+	var ax: float = 30.0 + player.max_health * 24.0 + 6.0
+	for i in player.armor_max:
+		Icons.draw(canvas, "shield", Vector2(ax + i * 20, 30), 0.7, Color.WHITE if i < player.armor else Color(0.25, 0.25, 0.28, 0.9))
+	var rows := [[player.weapon, "LMB", "RT", player.primary_ready()], ["boot", "RMB", "LT", player.secondary_ready()], ["roll", "Space", "A", player.dodge_ready()]]
+	for k in rows.size():
+		var x := 24.0 + k * 96.0
+		var y := 64.0
+		var row: Array = rows[k]
+		if row[0] == "roll":
+			Icons.roll(canvas, Vector2(x + 10, y), 8.0)
+		else:
+			Icons.draw(canvas, row[0], Vector2(x + 10, y), 0.95)
+		Icons.control(canvas, row[1], row[2], pad, Vector2(x + 40, y), 18.0, Color(1, 1, 1, 0.85))
+		var ratio: float = row[3]
+		canvas.draw_rect(Rect2(x, y + 16, 80, 5), Color(0.15, 0.15, 0.15))
+		canvas.draw_rect(Rect2(x, y + 16, 80 * ratio, 5), Color(0.9, 0.85, 0.6) if ratio >= 1.0 else Color(0.5, 0.48, 0.4))
+		if row[0] == "boot":
+			for i in player.secondary_max_charges:
+				canvas.draw_rect(Rect2(x + 74 - i * 9, y - 6, 6, 6), Color(0.9, 0.85, 0.6) if i < player.charges else Color(0.3, 0.3, 0.28))
+
+## The stealth room's top-left panel (words; the wave game draws pictures).
+func _draw_vitals_text(light: Color) -> void:
+	canvas.draw_rect(Rect2(12, 12, 412, 96), Color(0, 0, 0, 0.5))
+	for i in player.max_health:
+		var hc := Color(0.85, 0.2, 0.2) if i < player.health else Color(0.25, 0.2, 0.2)
+		canvas.draw_rect(Rect2(24 + i * 22, 24, 18, 18), hc)
+	var ax: int = 24 + player.max_health * 22 + 10
+	for i in player.armor_max:
+		var ac := Color(0.7, 0.75, 0.82) if i < player.armor else Color(0.22, 0.23, 0.26)
+		canvas.draw_rect(Rect2(ax + i * 16, 27, 12, 12), ac)
+	var gs: String = player.gear_summary()
+	if gs != "":
+		_text(Vector2(ax + player.armor_max * 16 + 8, 38), gs, 13, Color(0.78, 0.82, 0.9))
+	_text(Vector2(24, 62), player.loadout_name(), 16, light)
+	_bar(Vector2(24, 72), key("LMB", "RT") + "  " + player.primary_name(), player.primary_ready())
+	_bar(Vector2(160, 72), key("RMB", "LT") + "  " + player.secondary_name(), player.secondary_ready())
+	_bar(Vector2(296, 72), "Dodge", player.dodge_ready())
+	for i in player.secondary_max_charges:
+		var cc := Color(0.9, 0.85, 0.6) if i < player.charges else Color(0.3, 0.3, 0.28)
+		canvas.draw_rect(Rect2(250 - i * 10, 76, 7, 7), cc)
+
 func _draw_message(vp: Vector2, light: Color) -> void:
 	if message != "":
 		var parts := message.split("\n")
@@ -334,18 +509,32 @@ func _draw_message(vp: Vector2, light: Color) -> void:
 			var w := _text_width(parts[i], fs)
 			_text(Vector2((vp.x - w) * 0.5, vp.y * 0.5 - h * 0.5 + 44 + i * 34), parts[i], fs, light)
 
-## Between waves: how long until the next one, and how to skip ahead or open the trees.
+## Between waves: a big countdown under an hourglass, and the three things you can do, as
+## buttons with pictures: ready (flag), upgrades (tree), buy (coin). The cage when it's waiting.
 func _draw_break(vp: Vector2) -> void:
 	if main.wave_alive > 0 or main.won or player.is_dead or main.get("descending") or main.wave_break > 999.0:
 		return
 	if main.drafting:
 		return   # The trees show their own countdown.
-	var pad: bool = player.using_pad
-	var head := "THE CAGE IS WAITING" if main.get("cage_due") else ("WAVE %d IN %d" % [main.wave + 1, ceili(maxf(main.wave_break, 0.0))])
-	var sub := ("%s upgrades" % ("Back" if pad else "Tab")) if main.get("cage_due") else ("%s ready    %s upgrades    %s buy at a rack" % ["Y" if pad else "R", "Back" if pad else "Tab", "X" if pad else "F"])
-	var w := maxf(_text_width(head, 22), _text_width(sub, 13)) + 40.0
+	var pad: bool = Player.using_pad
+	var cx := vp.x * 0.5
 	var top := 14.0
-	canvas.draw_rect(Rect2((vp.x - w) * 0.5, top, w, 54), Color(0, 0, 0, 0.55))
-	var hurry: bool = main.wave_break < 5.0 and not main.get("cage_due")
-	_text(Vector2((vp.x - _text_width(head, 22)) * 0.5, top + 25), head, 22, Color(1.0, 0.55, 0.4) if hurry else Color(1.0, 0.88, 0.6))
-	_text(Vector2((vp.x - _text_width(sub, 13)) * 0.5, top + 45), sub, 13, Color(0.8, 0.78, 0.72))
+	canvas.draw_rect(Rect2(cx - 150, top, 300, 72), Color(0, 0, 0, 0.55))
+	if main.get("cage_due"):
+		Icons.draw(canvas, "cage", Vector2(cx - 60, top + 26), 1.6)
+		_text(Vector2(cx - 30, top + 34), "DOWN", 22, Color(1.0, 0.88, 0.6))
+		Icons.control(canvas, "F", "X", pad, Vector2(cx + 70, top + 26), 24.0)
+		Icons.control(canvas, "Tab", "Back", pad, Vector2(cx - 30, top + 56), 18.0)
+		Icons.draw(canvas, "tree", Vector2(cx - 2, top + 56), 0.8)
+		return
+	var n := ceili(maxf(main.wave_break, 0.0))
+	var hurry: bool = main.wave_break < 5.0
+	Icons.draw(canvas, "hourglass", Vector2(cx - 92, top + 24), 1.4)
+	_text(Vector2(cx - 62, top + 38), "%d" % n, 32, Color(1.0, 0.55, 0.4) if hurry else Color(1.0, 0.88, 0.6))
+	Icons.draw(canvas, "skull", Vector2(cx + 50, top + 22), 1.0)
+	_text(Vector2(cx + 66, top + 30), "%d" % (main.wave + 1), 18, Color(0.9, 0.86, 0.78))
+	var x := cx - 120.0
+	for pr in [["R", "Y", "flag"], ["Tab", "Back", "tree"], ["F", "X", "coin"]]:
+		var kw := Icons.control(canvas, pr[0], pr[1], pad, Vector2(x + 12, top + 58), 18.0)
+		Icons.draw(canvas, pr[2], Vector2(x + kw + 16, top + 58), 0.8)
+		x += kw + 52.0

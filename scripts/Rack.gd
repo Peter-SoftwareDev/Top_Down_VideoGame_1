@@ -13,6 +13,12 @@ const Arsenal = preload("res://scripts/Arsenal.gd")
 const Fx = preload("res://scripts/Fx.gd")
 const Sfx = preload("res://scripts/Sfx.gd")
 const GearPickup = preload("res://scripts/GearPickup.gd")
+const Icons = preload("res://scripts/Icons.gd")
+
+## The rack's category, by its pennant: weapons red, armour steel, throwables green,
+## supplies (bandages, bolts) bone.
+const PENNANT := {"weapon": Color(0.62, 0.16, 0.14), "armour": Color(0.45, 0.52, 0.62), "item": Color(0.3, 0.5, 0.28),
+	"heal": Color(0.85, 0.82, 0.74), "ammo": Color(0.78, 0.64, 0.42)}
 
 const REACH := 26.0
 const AMMO_BUNDLE := 8
@@ -28,6 +34,11 @@ const HEAL_AMOUNT := 2
 
 var sold_out := false
 var _t := 0.0
+## Rings going out from the rack, so you notice it (the start of a break, a new floor).
+var _ping := 0.0
+var _lamp: PointLight2D
+## The icon, price and glow: drawn unshaded, so they read even in the dark.
+var _sign: Node2D
 
 func _ready() -> void:
 	add_to_group("rack")
@@ -42,6 +53,13 @@ func _ready() -> void:
 	lamp.color = Color(1.0, 0.85, 0.6)
 	lamp.position = Vector2(0, -10)
 	add_child(lamp)
+	_lamp = lamp
+	_sign = Node2D.new()
+	var mat := CanvasItemMaterial.new()
+	mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	_sign.material = mat
+	_sign.draw.connect(_draw_sign)
+	add_child(_sign)
 
 ## What it costs you right now (Patron takes 10% off per rank).
 func cost() -> int:
@@ -164,67 +182,68 @@ func buy(player: Node) -> bool:
 
 func _process(delta: float) -> void:
 	_t += delta
+	_ping = maxf(_ping - delta, 0.0)
+	if _lamp != null:
+		_lamp.energy = 1.0 if state() == "buy" else 0.55
 	queue_redraw()
+	if _sign != null:
+		_sign.queue_redraw()
 
+## "buy" (you can, now), "poor" (not enough points), "have" (yours already, or full), "sold".
+func state() -> String:
+	if sold_out:
+		return "sold"
+	var p := get_tree().get_first_node_in_group("player") if is_inside_tree() else null
+	if p == null:
+		return "poor"
+	var why := blocked_reason(p)
+	if why == "":
+		return "buy"
+	return "poor" if why.begins_with("need") else "have"
+
+## Send rings out from the rack for a moment (it's worth a look).
+func ping() -> void:
+	_ping = 1.6
+
+## The rack itself: two posts, a beam, a base, and the pennant of its kind.
 func _draw() -> void:
-	# A plank frame on two posts, with what's on offer hung on it.
 	var wood := Color(0.36, 0.25, 0.16)
-	draw_rect(Rect2(-16, -22, 3, 26), wood.darkened(0.2))
-	draw_rect(Rect2(13, -22, 3, 26), wood.darkened(0.2))
-	draw_rect(Rect2(-18, -22, 36, 4), wood)
-	draw_rect(Rect2(-18, -2, 36, 3), wood.darkened(0.1))
-	if not sold_out:
-		_draw_goods()
-		var glow := 0.3 + sin(_t * 3.0) * 0.12
-		draw_arc(Vector2(0, -8), 22.0, 0.0, TAU, 24, Color(1.0, 0.85, 0.4, glow), 1.5)
-	# Price tag (or SOLD).
-	var font := ThemeDB.fallback_font
-	var tag := "SOLD" if sold_out else "%d" % cost()
-	var w := font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-	draw_rect(Rect2(-w * 0.5 - 3, 6, w + 6, 13), Color(0.1, 0.08, 0.06, 0.85))
-	draw_string(font, Vector2(-w * 0.5, 16), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.85, 0.4) if not sold_out else Color(0.6, 0.55, 0.5))
+	draw_rect(Rect2(-19, -34, 4, 36), wood.darkened(0.25))
+	draw_rect(Rect2(15, -34, 4, 36), wood.darkened(0.25))
+	draw_rect(Rect2(-22, -36, 44, 5), wood)
+	draw_rect(Rect2(-22, -1, 44, 4), wood.darkened(0.1))
+	var pc: Color = PENNANT.get(kind, Color(0.6, 0.5, 0.4))
+	var wave := sin(_t * 2.4) * 1.2
+	draw_colored_polygon(PackedVector2Array([Vector2(-19, -34), Vector2(-9 + wave, -31), Vector2(-19, -26)]), pc)
 
-func _draw_goods() -> void:
-	var steel := Color(0.8, 0.82, 0.86)
-	var iron := Color(0.5, 0.52, 0.58)
-	var wood := Color(0.5, 0.36, 0.22)
-	match item if kind == "weapon" or kind == "item" else kind:
-		"sword":
-			draw_line(Vector2(0, -18), Vector2(0, 2), steel, 3.0); draw_line(Vector2(-5, -14), Vector2(5, -14), wood, 2.0)
-		"pike":
-			draw_line(Vector2(-14, -4), Vector2(12, -18), wood, 2.0); draw_line(Vector2(12, -18), Vector2(17, -21), steel, 3.0)
-		"maul":
-			draw_line(Vector2(0, -16), Vector2(0, 2), wood, 3.0); draw_rect(Rect2(-7, -19, 14, 6), iron)
-		"skillet":
-			draw_circle(Vector2(-2, -10), 7.0, Color(0.16, 0.15, 0.15)); draw_line(Vector2(5, -10), Vector2(14, -10), wood, 3.0)
-		"flail":
-			draw_line(Vector2(-8, -18), Vector2(-8, -8), wood, 3.0)
-			for i in 4:
-				draw_circle(Vector2(-8 + i * 3, -7 + i * 2), 1.2, Color(0.6, 0.6, 0.62))
-			draw_circle(Vector2(6, 0), 5.0, iron)
-		"crossbow":
-			draw_line(Vector2(0, -18), Vector2(0, 0), wood, 3.0); draw_line(Vector2(-9, -14), Vector2(9, -14), wood.lightened(0.2), 2.0)
-		"bow":
-			draw_arc(Vector2(4, -9), 11.0, PI * 0.6, PI * 1.4, 10, wood, 2.0); draw_line(Vector2(-1, -19), Vector2(-1, 1), Color(0.9, 0.88, 0.8), 1.0)
-		"sling":
-			draw_line(Vector2(-6, -18), Vector2(0, -6), Color(0.7, 0.6, 0.45), 1.0); draw_line(Vector2(6, -18), Vector2(0, -6), Color(0.7, 0.6, 0.45), 1.0); draw_circle(Vector2(0, -5), 3.0, Color(0.62, 0.6, 0.56))
-		"wasps":
-			draw_circle(Vector2(0, -9), 7.0, Color(0.75, 0.6, 0.3)); draw_rect(Rect2(-4, -18, 8, 3), Color(0.5, 0.4, 0.3))
-			for k in 4:
-				draw_circle(Vector2(-6, -10) + Vector2.from_angle(_t * 7.0 + k * 1.6) * 9.0, 1.0, Color(0.95, 0.8, 0.15))
-		"grease":
-			draw_rect(Rect2(-7, -16, 14, 14), Color(0.42, 0.34, 0.22)); draw_rect(Rect2(-6, -15, 12, 4), Color(0.7, 0.66, 0.4))
-		"firepot":
-			draw_circle(Vector2(0, -9), 7.0, Color(0.55, 0.3, 0.18)); draw_rect(Rect2(-3, -18, 6, 3), Color(0.85, 0.8, 0.7))
-			draw_circle(Vector2(1, -21), 2.0 + sin(_t * 18.0) * 0.6, Color(1.0, 0.6, 0.2))
-		"riftshard":
-			draw_colored_polygon(PackedVector2Array([Vector2(0, -20), Vector2(6, -10), Vector2(0, 0), Vector2(-6, -10)]), Color(0.25, 0.6, 0.53))
-			draw_line(Vector2(0, -18), Vector2(0, -2), Color(0.56, 0.88, 0.78, 0.6 + 0.4 * sin(_t * 9.0)), 1.5)
-		"armour":
-			var c: Color = GearPickup.TIER_COLORS[clampi(tier, 0, 3)]
-			draw_rect(Rect2(-8, -18, 16, 15), c.darkened(0.25)); draw_rect(Rect2(-8, -18, 16, 4), c)
-		"ammo":
-			for i in 4:
-				draw_line(Vector2(-8 + i * 5, -18), Vector2(-8 + i * 5, -3), Color(0.85, 0.7, 0.45), 2.0)
-		"heal":
-			draw_rect(Rect2(-7, -17, 14, 12), Color(0.85, 0.82, 0.75)); draw_rect(Rect2(-2, -15, 4, 8), Color(0.8, 0.2, 0.2)); draw_rect(Rect2(-5, -12, 10, 2), Color(0.8, 0.2, 0.2))
+## The sign: what's on offer (its icon, large), its price with a coin, and how it stands.
+func _draw_sign() -> void:
+	var st := state()
+	var at := Vector2(0, -17)
+	if _ping > 0.0:
+		for k in 2:
+			var f := fmod(1.6 - _ping + k * 0.5, 1.0)
+			_sign.draw_arc(at, 16.0 + f * 30.0, 0.0, TAU, 32, Color(1.0, 0.85, 0.4, (1.0 - f) * 0.8), 2.5)
+	if st == "sold":
+		return
+	if st == "buy":
+		var glow := 0.45 + sin(_t * 3.5) * 0.2
+		_sign.draw_circle(at, 15.0, Color(1.0, 0.82, 0.4, 0.16 + 0.08 * sin(_t * 3.5)))
+		_sign.draw_arc(at, 16.0, 0.0, TAU, 28, Color(1.0, 0.85, 0.4, glow), 2.0)
+	var tint := Color.WHITE if st == "buy" else Color(0.55, 0.55, 0.58, 0.9)
+	Icons.draw(_sign, Icons.for_item(kind, item, slot), at, 1.0, tint)
+	if kind == "armour":
+		for k in clampi(tier, 1, 3):   # Pips for how good it is.
+			_sign.draw_rect(Rect2(-6 + k * 5, -5, 3, 3), Color(1.0, 0.85, 0.45) if st == "buy" else Color(0.5, 0.48, 0.45))
+	# The price: a coin and the number (red if you can't pay, a tick if it's yours).
+	var font := ThemeDB.fallback_font
+	if st == "have":
+		_sign.draw_circle(Vector2(0, 11), 6.0, Color(0.1, 0.08, 0.06, 0.85))
+		_sign.draw_polyline(PackedVector2Array([Vector2(-3, 11), Vector2(-1, 13.5), Vector2(3.5, 8)]), Color(0.55, 0.95, 0.5), 2.0)
+		return
+	var tag := "%d" % cost()
+	var w := font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 14.0
+	_sign.draw_rect(Rect2(-w * 0.5 - 2, 5, w + 4, 13), Color(0.1, 0.08, 0.06, 0.88))
+	Icons.draw(_sign, "coin", Vector2(-w * 0.5 + 5, 11.5), 0.42)
+	_sign.draw_string(font, Vector2(-w * 0.5 + 11, 16), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11,
+		Color(1.0, 0.85, 0.4) if st == "buy" else Color(0.95, 0.45, 0.4))

@@ -1253,6 +1253,7 @@ func _run() -> void:
 	await _squad()
 	await _formations()
 	await _morale()
+	await _visuals()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -3336,3 +3337,53 @@ func _morale() -> void:
 
 func Enemy_last_bark_reset() -> void:
 	EnemyScript._last_bark_ms = -100000
+
+## The picture language: icons for everything, racks that show their state, pings.
+func _visuals() -> void:
+	var Icons = load("res://scripts/Icons.gd")
+	var missing := []
+	for id in Arsenal.WEAPONS:
+		if not Icons.has(id):
+			missing.append(id)
+	for n in ["head", "torso", "hands", "feet", "back", "ammo", "heal", "coin", "skull", "heart", "shield", "crowd", "hourglass", "tree", "flag", "boot", "cage"]:
+		if not Icons.has(n):
+			missing.append(n)
+	_check("every weapon, throwable, piece of gear, supply and HUD symbol has an icon", missing.is_empty(), missing)
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	var rack: Node = null
+	for r in get_nodes_in_group("rack"):
+		if r.kind == "weapon" and r.item == "sword":
+			rack = r
+	scene.purse = 0
+	var poor: String = rack.state()
+	scene.purse = rack.cost()
+	var can: String = rack.state()
+	p.global_position = rack.global_position
+	await _step(2)
+	rack.buy(p)
+	var after: String = rack.state()
+	_check("a rack shows what you can do: can't afford, can buy, then sold", poor == "poor" and can == "buy" and after == "sold", [poor, can, after])
+	var heal: Node = null
+	for r in get_nodes_in_group("rack"):
+		if r.kind == "heal":
+			heal = r
+	p.health = p.max_health
+	scene.purse = 9999
+	_check("...and a tick when there's nothing it can do for you (full health here)", heal.state() == "have", heal.state())
+	for r in get_nodes_in_group("rack"):
+		r._ping = 0.0
+	scene.debug_start_wave(1)
+	await _step(3)
+	scene.debug_panel.clear_wave()
+	await _step(3)
+	var pinged := 0
+	for r in get_nodes_in_group("rack"):
+		if r._ping > 0.0:
+			pinged += 1
+	_check("when a wave is cleared, the racks ping (here's what's on offer)", pinged >= 10, pinged)

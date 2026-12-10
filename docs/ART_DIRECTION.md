@@ -191,3 +191,19 @@ selective outline as the people, so a room and the people in it look painted by 
 - **Theme each room.** The cells get straw, buckets and chains; the hall gets a runner and
   hangings; working rooms get their tools. Keep saturated colour for hangings and rugs, the
   places a room's owner would have spent money.
+
+## Icons and the HUD
+
+The HUD and the racks speak in pictures first, words second (`tools/pixelart/icons.py`,
+`scripts/Icons.gd`).
+
+- **One icon per thing**, 24x24, drawn with the character renderer (same light, ramps and
+  selective outline), so an icon on a rack belongs to the same world as the people. Weapons lie
+  on the diagonal, hilt at bottom left, point at top right.
+- **Show the button, not its name**: keycaps and a mouse with the right button lit, beside the
+  picture of what it does.
+- **State by colour, not text**: gold and pulsing = you can, now; dimmed with a red price = not
+  yet; a green tick = nothing it can do for you.
+- **Signs read in the dark**: a rack's icon, price and glow are drawn unshaded; the rack itself
+  is lit like everything else.
+- **At most one short line of text** on a prompt (an item's name, what armour changes).

@@ -652,6 +652,7 @@ func _wave_cleared() -> void:
 		events.end_event()
 	if music != null:
 		music.wave_cleared()
+	get_tree().call_group("rack", "ping")   # The break: here's what's on offer.
 	if challenge.get("kind", "") == "untouched" and not challenge.failed:
 		_challenge_progress(1)
 	wave_break = WAVE_BREAK
@@ -822,6 +823,7 @@ func _load_floor(i: int) -> void:
 		player.camera.reset_smoothing()
 	if level.cage() != null:
 		level.cage().arrived()
+	get_tree().call_group("rack", "ping")   # A new floor: here's where the racks are.
 
 ## Bodies, dropped ammo and gear, grease, steam, fire, floods: none of it comes down with you.
 func _clear_leftovers() -> void:
