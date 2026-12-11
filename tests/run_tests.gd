@@ -2956,20 +2956,19 @@ func _music() -> void:
 	_check("the pause menu switches to The High Road: its four Celtic layers load, loop and play (saved)",
 		m.soundtrack == "celtic" and MusicScript.soundtrack_setting() == "celtic" and celtic == 4 and m.player.playing
 		and Assets.exists("res://assets/audio/music/celtic_lead.ogg"), [m.soundtrack, celtic])
-	# Every soundtrack in the menu: its four layers are there, load and loop together.
+	# Every soundtrack in the menu: its four layers are there, load, and are the same length (so
+	# they stay locked together when they loop). Loaded directly, not swapped into the live player.
 	var broken: Array = []
 	for name: String in MusicScript.SOUNDTRACKS.keys():
-		MusicScript.set_soundtrack_setting(name, self)
-		await process_frame
-		var ok := 0
-		for i in m.LAYERS.size():
-			var st: AudioStream = m.stream.get_sync_stream(i)
-			if st != null and st.get("loop") == true and st.get_length() > 10.0:
-				ok += 1
-		if m.soundtrack != name or ok != 4 or not m.player.playing:
-			broken.append([name, ok])
-	_check("every soundtrack (Dungeon, High Road, Last Banner, Wolf Road, Lament) loads its four looping layers",
-		broken.is_empty() and MusicScript.SOUNDTRACKS.size() == 5, broken)
+		var prefix: String = MusicScript.SOUNDTRACKS[name][0]
+		var lengths: Array = []
+		for layer: String in m.LAYERS:
+			var st: AudioStream = Assets.sound(MusicScript.DIR + prefix + layer + ".ogg")
+			if st != null:
+				lengths.append(st.get_length())
+		var same: bool = lengths.size() == 4 and float(lengths.max()) - float(lengths.min()) < 0.01 and float(lengths.min()) > 10.0
+		if not same:
+			broken.append([name, lengths])
+	_check("every soundtrack (Dungeon, High Road, Last Banner, Wolf Road, Lament, Wild Hunt, Reivers, Creeping Dark) has four layers of one length",
+		broken.is_empty() and MusicScript.SOUNDTRACKS.size() == 8, broken)
 	MusicScript.set_soundtrack_setting(was, self)
-	for i in 5:
-		await process_frame   # let the swapped-out streams' playbacks be freed before the end

@@ -259,11 +259,11 @@ def highland(rng, notes, total, st):
     return hp(y * amp, 280) * 0.42
 
 
-def highland_drones(rng, n):
-    """Two tenor drones on A and a bass drone an octave below: buzzing cane reeds on cylindrical
-    bores (odd harmonics strong), beating slowly against each other."""
+def highland_drones(rng, n, root=45):
+    """Two tenor drones and a bass drone an octave below (on A unless `root` says otherwise):
+    buzzing cane reeds on cylindrical bores (odd harmonics strong), beating slowly together."""
     y = np.zeros(n)
-    for m, a, beat in ((45, 1.0, 0.0), (57, 0.8, 0.13), (57, 0.8, -0.09)):
+    for m, a, beat in ((root, 1.0, 0.0), (root + 12, 0.8, 0.13), (root + 12, 0.8, -0.09)):
         f = hz(m) * (1 + beat / hz(m) + 0.0003 * sfx.smooth_noise(rng, n, 0.4))
         ph = 2 * np.pi * np.cumsum(f) / SR + rng.uniform(0, 6.28)
         for k in range(1, 40):
