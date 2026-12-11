@@ -124,15 +124,16 @@ func break_up(text: String = "CRACK!") -> void:
 	_rebuild_nav.call_deferred()
 
 func _drop_everyone() -> void:
+	# Anyone with a foot on the boards goes in, not just those standing square on them.
 	var r := area()
 	for e in get_tree().get_nodes_in_group("enemy"):
-		if not e.is_dying() and r.has_point(e.global_position):
+		if not e.is_dying() and r.grow(e.radius - 2.0).has_point(e.global_position):
 			e._die("water")
 	for c in get_tree().get_nodes_in_group("crate"):
-		if not c.is_dying() and r.has_point(c.global_position):
+		if not c.is_dying() and r.grow(8.0).has_point(c.global_position):
 			c._sink("water")
 	var p := get_tree().get_first_node_in_group("player")
-	if p != null and not p.is_dead and r.has_point(p.global_position):
+	if p != null and not p.is_dead and r.grow(8.0).has_point(p.global_position):
 		p._fall("water")
 
 func _rebuild_nav() -> void:

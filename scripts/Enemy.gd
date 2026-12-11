@@ -112,6 +112,9 @@ var squad_role := ""
 var squad_spot := Vector2.INF
 var squad_spot_ms := 0
 var _edge_push := Vector2.ZERO
+## How long he's been stuck inside a hazard's rim (see _check_hazards).
+var _rim_t := 0.0
+const RIM_STUCK_TIME := 0.5
 var _orbit_angle := 0.0
 var _orbit_dir := 1.0
 # Pathfinding: follow a grid path when a straight line to the target is blocked.
@@ -1184,6 +1187,15 @@ func _check_hazards() -> void:
 		if hazard != null and hazard.is_in_group("hazard"):
 			_die(hazard.kill_cause())
 			return
+	# Standing inside a hazard's rim, where nobody can stand: the floor gave way under him
+	# (a catwalk breaking, a rim crumbling). He goes in. (Not while being knocked about: a man
+	# sent skidding to the edge still gets to teeter there.) Checked every few frames.
+	# Only once he's been stuck there a moment: a momentary teeter is pushed back out by the rim.
+	if state != State.KNOCKED and (Engine.get_physics_frames() + get_instance_id()) % 4 == 0:
+		var cause := Fx.inside_hazard_rim(self, global_position)
+		_rim_t = _rim_t + 4.0 / 60.0 if cause != "" else 0.0
+		if _rim_t >= RIM_STUCK_TIME:
+			_die(cause)
 
 func _die(cause: String) -> void:
 	_death_cause = cause

@@ -97,6 +97,20 @@ func _ready() -> void:
 	add_child(zone)
 	_apply_shapes()
 
+## Is `world_pos` inside this hazard's rim (its solid outline)? Nobody can stand there: a
+## body found inside it (the floor gave way under him) falls in.
+func inside_rim(world_pos: Vector2) -> bool:
+	var p := to_local(world_pos)
+	var o := _get_outline()
+	if o.size() < 3:
+		return false
+	var b := Rect2(o[0], Vector2.ZERO)
+	for v in o:
+		b = b.expand(v)
+	if not b.has_point(p):
+		return false
+	return Geometry2D.is_point_in_polygon(p, o)
+
 func is_collapsed() -> bool:
 	return kind == Kind.PIT and style == Style.COLLAPSED
 
