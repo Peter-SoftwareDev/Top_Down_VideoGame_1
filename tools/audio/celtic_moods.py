@@ -15,8 +15,9 @@ They use the same four layers (drone, drums, pulse, lead), so the game mixes the
                         the bridge (sul ponticello: glassy, nervous), the low whistle in the
                         dark, uilleann pipes; cellos and basses hammering a spiccato ostinato;
                         the bodhran in sixteenths with a big drum limping on the 2+2+3, bones;
-                        tremolo strings underneath; a Phrygian F major chord (the flat second)
-                        for dread; horns stabbing in the last part.
+                        tremolo strings underneath; horns stabbing in the last part. Every note
+                        is in E natural minor: the chords are Em, D and C, and each phrase ends
+                        on the old modal cadence C - D - Em.
 
   "Lament for the Fallen"  SLOW and SAD. E minor, 3/4 at 60 BPM, played with rubato (it slows
                         into the end of each phrase and moves on through the middle), 24 bars =
@@ -59,8 +60,9 @@ TONES = {"D": (2, 6, 9), "C": (0, 4, 7), "G": (7, 11, 2), "A": (9, 1, 4), "Bm": 
 
 
 class Piece:
-    def __init__(self, unit, bar_units, groups, bars, chords, scale, phrase, at=None):
+    def __init__(self, unit, bar_units, groups, bars, chords, scale, phrase, at=None, split=None):
         self.unit = unit                     # seconds per unit (an eighth note)
+        self.split = split                   # where a bar of two chords changes (default: halfway)
         self.bar = bar_units
         self.T = Track(60.0 / unit, bars, per_bar=bar_units)
         self.chords = chords
@@ -72,7 +74,28 @@ class Piece:
         c = self.chords[int(e // self.bar) % self.T.bars]
         if isinstance(c, str):
             return c
+        if self.split is not None and len(c) == 2:
+            return c[0] if e % self.bar < self.split - 1e-9 else c[1]
         return c[min(len(c) - 1, int((e % self.bar) / (self.bar / len(c))))]
+
+    def segments(self, bar):
+        """The chords in a bar: (first unit, last unit, chord name), in units from the top."""
+        c = self.chords[bar % self.T.bars]
+        e0 = bar * self.bar
+        if isinstance(c, str):
+            return [(e0, e0 + self.bar, c)]
+        cuts = [self.split] if self.split is not None and len(c) == 2 else [self.bar * k / len(c) for k in range(1, len(c))]
+        edges = [0] + list(cuts) + [self.bar]
+        return [(e0 + edges[k], e0 + edges[k + 1], c[k]) for k in range(len(c))]
+
+    def degree_above(self, m, steps):
+        """The note `steps` steps up the piece's scale from `m` (m in the scale)."""
+        x, k = m, 0
+        while k < steps:
+            x += 1
+            if x % 12 in self.st.scale:
+                k += 1
+        return x
 
     def buf(self):
         return sbuf(self.T)
@@ -436,17 +459,19 @@ def epic_lead(rng):
 # =================================================================================================
 # 2. DANGER: "The Wolf Road" (7/8)
 # =================================================================================================
+# Every chord is in E natural minor: i, the flat VII (D) and flat VI (C). The phrase ends on the
+# old modal cadence C - D - Em (flat VI, flat VII, i) with no chord from outside the key.
 DG = Piece(0.16, 7, (2, 2, 3), 32,
-           (["Em", "Em", "Em", "D", "C", "D", "F", "Em"] * 4),
-           (4, 6, 7, 9, 11, 0, 2), 28)
+           (["Em", "Em", "Em", "D", "C", "D", ("C", "D"), "Em"] * 4),
+           (4, 6, 7, 9, 11, 0, 2), 28, split=4)
 
 DG_A = [(0, 1, 76, ""), (1, 1, 76, ""), (2, 1, 71, ""), (3, 1, 74, ""), (4, 1, 76, ""), (5, 1, 78, ""), (6, 1, 79, ""),
-        (7, 2, 78, "c"), (9, 1, 76, ""), (10, 1, 74, ""), (11, 3, 71, "r"),
+        (7, 2, 78, "c"), (9, 1, 76, ""), (10, 1, 74, ""), (11, 3, 71, "c"),
         (14, 1, 76, ""), (15, 1, 76, ""), (16, 1, 71, ""), (17, 1, 74, ""), (18, 1, 76, ""), (19, 1, 79, ""), (20, 1, 81, ""),
         (21, 2, 83, "c"), (23, 1, 81, ""), (24, 1, 79, ""), (25, 3, 78, "r"),
         (28, 1, 79, ""), (29, 1, 76, ""), (30, 1, 72, ""), (31, 1, 76, ""), (32, 1, 79, ""), (33, 1, 81, ""), (34, 1, 79, ""),
         (35, 1, 78, ""), (36, 1, 74, ""), (37, 1, 69, ""), (38, 1, 74, ""), (39, 3, 78, "r"),
-        (42, 1, 77, ""), (43, 1, 76, ""), (44, 1, 77, ""), (45, 1, 81, ""), (46, 1, 79, ""), (47, 1, 77, ""), (48, 1, 76, ""),
+        (42, 1, 76, ""), (43, 1, 74, ""), (44, 1, 76, ""), (45, 1, 79, ""), (46, 1, 78, ""), (47, 1, 76, ""), (48, 1, 74, ""),
         (49, 2, 76, "c"), (51, 2, 71, ""), (53, 3, 76, "r")]
 
 
@@ -456,10 +481,10 @@ def danger_drone(rng):
     # Cellos and basses in a hushed tremolo on the chord's root and fifth (no third: open, cold).
     lo, hi = [], []
     for bar in range(p.T.bars):
-        name = p.chords[bar]
-        t0, d = p.at(bar * 7), p.at(7)
-        lo.append((t0, d, root(p, name, 28), 0.5))
-        hi.append((t0, d, tone(p, name, 2, 40) if name != "F" else 41 + 7, 0.42))
+        for e0, e1, name in p.segments(bar):
+            t0, d = p.at(e0), p.at(e1) - p.at(e0)
+            lo.append((t0, d, root(p, name, 28), 0.5))
+            hi.append((t0, d, tone(p, name, 2, 40), 0.42))
     p.put(out, section(rng, tremolo(lo), p.total, "cello", 2, 0.0, 0.01, 0.004) * 0.9, 0, -0.25)
     p.put(out, section(rng, tremolo(hi), p.total, "cello", 2, 0.0, 0.01, 0.004) * 0.8, 0, 0.25)
     # High violins, barely there, holding a cold E and B (from the second half, higher).
@@ -474,10 +499,9 @@ def danger_drone(rng):
     p.put(out, loop_bed(wind, 2.0, p.T.loop) * 0.012, 0, 0.5)
     # The harp, low and sparse: a dull pluck on each bar's limping 3.
     for bar in range(p.T.bars):
-        name = p.chords[bar]
-        p.put(out, C.harp(rng, root(p, name, 40), 1.4, 0.6), p.at(bar * 7 + 4), -0.4)
+        p.put(out, C.harp(rng, root(p, p.chord(bar * 7 + 4), 40), 1.4, 0.6), p.at(bar * 7 + 4), -0.4)
         if bar % 2:
-            p.put(out, C.harp(rng, tone(p, name, 2, 52), 1.2, 0.4), p.at(bar * 7 + 6), 0.3)
+            p.put(out, C.harp(rng, tone(p, p.chord(bar * 7 + 6), 2, 52), 1.2, 0.4), p.at(bar * 7 + 6), 0.3)
     return p.fold(out, 2.6, 0.32, 31)
 
 
@@ -525,26 +549,28 @@ def danger_pulse(rng):
     # Cellos and basses hammering a spiccato ostinato in 7/8.
     cel, cb = [], []
     for bar in range(p.T.bars):
-        name = p.chords[bar]
-        r = root(p, name, 40)
-        for k, iv in enumerate((0, 0, 12, 0, 7, 0, 10 if name != "F" else 11)):
+        # root, root, octave, root, fifth, root, and the seventh *of the scale* above the root
+        # (D over E, C over D, B over C): never a note from outside the key.
+        for k, steps in enumerate((0, 0, 7, 0, 4, 0, 6)):
+            e = bar * 7 + k
+            r = root(p, p.chord(e), 40)
             v = 1.0 if k in (0, 2, 4) else 0.6
-            cel.append((p.at(bar * 7 + k), p.unit * 0.6, r + iv, v))
+            cel.append((p.at(e), p.unit * 0.6, p.degree_above(r, steps), v))
         for k in (0, 4):
-            cb.append((p.at(bar * 7 + k), p.unit * 1.2, r - 12, 0.9))
+            cb.append((p.at(bar * 7 + k), p.unit * 1.2, root(p, p.chord(bar * 7 + k), 40) - 12, 0.9))
     p.put(out, section(rng, cel, p.total, "cello", 3, 0.0, 0.01, 0.004) * 0.75, 0, -0.3)
     p.put(out, section(rng, cb, p.total, "cello", 2, 0.0, 0.01, 0.004) * 0.3, 0, 0.0)
     # The bouzouki chopping the group starts (from the second part).
     for bar in range(8, p.T.bars):
-        name = p.chords[bar]
-        v = [root(p, name, 40), root(p, name, 40) + 7, root(p, name, 40) + 12, tone(p, name, 1, 55)]
         for k in (0, 2, 4):
+            name = p.chord(bar * 7 + k)
+            v = [root(p, name, 40), tone(p, name, 2, 40), root(p, name, 40) + 12, tone(p, name, 1, 55)]
             p.put(out, lp(C.bouzouki(rng, v, True, 0.8 if k == 0 else 0.6, 0.08), 2200) * 0.22, p.at(bar * 7 + k), 0.4)
     # A violin tremolo that rises with each phrase in the B parts.
     tr = []
     for bar in range(16, 32):
-        name = p.chords[bar]
-        tr.append((p.at(bar * 7), p.at(7), tone(p, name, 0, 64 + 2 * (bar % 4)), 0.35 + 0.1 * (bar % 4)))
+        for e0, e1, name in p.segments(bar):
+            tr.append((p.at(e0), p.at(e1) - p.at(e0), tone(p, name, 0, 64 + 2 * (bar % 4)), 0.35 + 0.1 * (bar % 4)))
     p.put(out, section(rng, tremolo(tr), p.total, "violin", 3, 0.0, 0.01, 0.004) * 0.45, 0, 0.35)
     return p.fold(out, 2.0, 0.22, 33)
 
@@ -562,8 +588,8 @@ def danger_lead(rng):
     p.put(out, C.pipes(rng, B1 + B2, p.total, p.st) * 0.5, 0, 0.05)
     stabs = []
     for bar in range(24, 32):
-        name = p.chords[bar]
         for k in (0, 4):
+            name = p.chord(bar * 7 + k)
             stabs.append((p.at(bar * 7 + k), p.unit * 1.3, root(p, name, 50), 0.95))
             stabs.append((p.at(bar * 7 + k), p.unit * 1.3, tone(p, name, 2, 50), 0.85))
     p.put(out, horns(rng, stabs, p.total, 2) * 0.6, 0, -0.35)
