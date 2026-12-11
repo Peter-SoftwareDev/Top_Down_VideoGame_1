@@ -114,6 +114,7 @@ var invuln := 0.0
 var hurt_velocity := Vector2.ZERO
 var knocked := false
 var last_safe := Vector2.ZERO
+var _rim_t := 0.0
 var swing_time := 0.0
 var swing_kind := ""
 ## How long the current swing animation lasts, which body animation it plays,
@@ -445,7 +446,14 @@ func _update_knocked() -> void:
 		# The ground can go from under you: a crumbling rim bites into the floor you stand on.
 		# (A direct query: the feet's overlap list lags a frame behind a respawn.)
 		var under := Fx.hazard_at(self, global_position)
+		if under == "":
+			# Stuck inside a hazard's rim (the floor broke away round you) for a moment: in you go.
+			var rim := Fx.inside_hazard_rim(self, global_position)
+			_rim_t = _rim_t + get_physics_process_delta_time() if rim != "" else 0.0
+			if _rim_t >= 0.5:
+				under = rim
 		if under != "":
+			_rim_t = 0.0
 			_fall(under)
 			return
 		last_safe = global_position
@@ -919,6 +927,13 @@ func _throw_item() -> void:
 	t.stats = wstats()
 	t.setup(global_position + aim * (RADIUS + 4.0), _rock_target())
 	get_parent().add_child(t)
+	if items[weapon] <= 0:
+		# The last one's gone: off the hotbar, and back to your main weapon. (Buying or
+		# picking one up puts it back.)
+		var spent := weapon
+		owned.erase(spent)
+		if not owned.is_empty():
+			switch_to(owned[0])
 
 func use_secondary() -> void:
 	if charges <= 0 or is_dead:

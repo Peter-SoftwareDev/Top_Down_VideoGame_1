@@ -1255,6 +1255,7 @@ func _run() -> void:
 	await _morale()
 	await _visuals()
 	await _combat_footsteps()
+	await _feedback_fixes()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -3416,3 +3417,38 @@ func _count_script(n: Node, sc: Script) -> int:
 	for ch in n.get_children():
 		c += _count_script(ch, sc)
 	return c
+
+## Player feedback: spent throwables leave the hotbar; nobody gets stuck where a floor broke.
+func _feedback_fixes() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	p.give_weapon("wasps", false)
+	p.give_weapon("wasps", false)
+	p.switch_to("wasps")
+	for k in 2:
+		p.primary_cd = 0.0
+		p._throw_item()
+	_check("the last throwable thrown leaves the hotbar, and you're back on your weapon",
+		not p.owned.has("wasps") and p.weapon == p.owned[0] and p.items.get("wasps", 0) == 0, [p.owned, p.weapon])
+	p.give_weapon("wasps", false)
+	_check("...and picking one up puts it back", p.owned.has("wasps") and p.items.wasps == 1, p.owned)
+	await _step(30)
+	# The Cistern: a catwalk breaks; a guard left in the strip between the new water's rim and
+	# the water (where nobody can stand) goes in rather than standing there forever.
+	scene._load_floor(1)
+	await _step(8)
+	var plank: Node = get_nodes_in_group("plank")[0]
+	plank.break_up("TEST")
+	await _step(4)
+	var c: Vector2 = plank.area().get_center()
+	var g = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(1)
+	g.global_position = c + Vector2(plank.area().size.x * 0.5 - 4.0, 0)
+	var in_rim: bool = Fx.inside_hazard_rim(g, g.global_position) != "" and Fx.hazard_at(g, g.global_position) == ""
+	await _step(60)
+	_check("a guard trapped where a catwalk broke away goes into the water", in_rim and g.is_dying(), [in_rim, g.is_dying(), g.global_position - c])

@@ -31,6 +31,14 @@ static func noise(node: Node, pos: Vector2, radius: float) -> void:
 	ring(node, pos, radius, Color(1.0, 0.9, 0.5, 0.45))
 	node.get_tree().call_group("enemy", "hear_noise", pos, radius)
 
+## Is `pos` inside any hazard's rim (where nobody can stand)? Returns how they'd die there
+## ("pit", "water", "fire") or "".
+static func inside_hazard_rim(node: Node, pos: Vector2) -> String:
+	for h in node.get_tree().get_nodes_in_group("hazard"):
+		if h.has_method("inside_rim") and h.inside_rim(pos):
+			return h.kill_cause()
+	return ""
+
 ## A guard raising the alarm. Unaware guards in range run to `target`.
 static func alarm(node: Node, pos: Vector2, radius: float, target: Vector2) -> void:
 	ring(node, pos, radius, Color(1.0, 0.3, 0.25, 0.6))
