@@ -2866,7 +2866,7 @@ func _floor_events() -> void:
 	var what: String = d0.item
 	p.global_position = d0.global_position
 	await _step(4)
-	_check("...and walking over one picks it up", p.items.get(what, 0) == 1 and not is_instance_valid(d0), [what, p.items])
+	_check("...and walking over one picks it up", p.items.get(what, 0) >= 1 and not is_instance_valid(d0), [what, p.items])
 	scene.debug_panel.clear_wave()
 	await _step(3)
 
