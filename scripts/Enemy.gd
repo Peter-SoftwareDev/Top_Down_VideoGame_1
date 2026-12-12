@@ -171,6 +171,9 @@ var can_brace := true
 var brace_t := 0.0
 var _sloppy_hits := 0
 var _sloppy_t := 0.0
+## Maul: for a moment after its blow, meeting a wall crushes him for crush_dmg more wounds.
+var crush_t := 0.0
+var crush_dmg := 0
 ## Flinch: the sprite jolts back along a blow for a moment (purely visual).
 const FLINCH_DECAY := 160.0
 var _flinch := Vector2.ZERO
@@ -431,6 +434,7 @@ func _physics_process(delta: float) -> void:
 	state_time += delta
 	hit_flash = maxf(hit_flash - delta, 0.0)
 	_flinch = _flinch.move_toward(Vector2.ZERO, FLINCH_DECAY * delta)
+	crush_t = maxf(crush_t - delta, 0.0)
 	_update_footing(delta)
 	frenzy_t = maxf(frenzy_t - delta, 0.0)
 	_mark_flash = maxf(_mark_flash - delta, 0.0)
@@ -1183,6 +1187,10 @@ func _do_special(_delta: float) -> void:
 	_set_state(State.ALERT)
 
 func _do_knocked(delta: float) -> void:
+	# The knocked mask (no pit rims) is set deferred when the push lands; make sure it's on
+	# before the first slide, or a man kicked from right at the edge bounces off the rim.
+	if collision_mask != L.ENEMY_KNOCK_MASK:
+		collision_mask = L.ENEMY_KNOCK_MASK
 	var speed_before := knock_velocity.length()
 	velocity = knock_velocity
 	move_and_slide()
@@ -1206,6 +1214,12 @@ func _do_knocked(delta: float) -> void:
 			slammed = true
 			pending_stun = maxf(pending_stun, WALL_SLAM_STUN)
 			_lose_footing(Vector2.ZERO, false, pending_stun)
+			if crush_t > 0.0 and crush_dmg > 0:
+				crush_t = 0.0
+				take_damage.call_deferred(crush_dmg, "crush", false)
+				Fx.popup(self, global_position + Vector2(0, -42), "CRUSHED", Color(1.0, 0.55, 0.4))
+				Fx.sparks(self, global_position + Vector2(0, -10), col.get_normal(), "blunt")
+				Sfx.play(self, "smash", Vector2.INF, -4.0, 0.9)
 			var pl := get_tree().get_first_node_in_group("player")
 			if pl != null and "upgrades" in pl and pl.upgrades.has("wallslam"):
 				pending_stun *= 2.0   # Wall slam: down for longer, and it hurts.
@@ -1548,6 +1562,15 @@ func launch(impulse: Vector2, stun: float) -> void:
 	footing = footing_max
 	_apply_push(impulse * LAUNCH_MULT * maxf(knock_scale, 1.0), stun)
 	Fx.ring(self, global_position, radius + 26.0, Color(1.0, 0.85, 0.4, 0.95))
+
+## A sling stone to the head in the middle of a wind-up: the attack (a charge too) is broken off.
+func interrupt(from_dir: Vector2) -> void:
+	if footing_max <= 0.0 or state != State.WINDUP:
+		return
+	if get("charge_pending") != null:
+		set("charge_pending", false)
+	_apply_push(from_dir.normalized() * 60.0, 0.45)
+	Fx.ring(self, global_position + Vector2(0, -_sprite_height() * 0.6), 18.0, Color(1.0, 1.0, 1.0, 0.9))
 
 func _brace() -> void:
 	brace_t = BRACE_TIME

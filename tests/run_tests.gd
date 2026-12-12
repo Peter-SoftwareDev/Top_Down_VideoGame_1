@@ -1258,6 +1258,7 @@ func _run() -> void:
 	await _feedback_fixes()
 	await _hit_feel()
 	await _committed_attacks()
+	await _weapon_jobs()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -3674,4 +3675,171 @@ func _committed_attacks() -> void:
 	for e in [g, g2, b, gz, sb]:
 		if is_instance_valid(e):
 			e.queue_free()
+	await _step(2)
+
+## A fresh guard (or other) for a job test: tough enough not to die of the blow itself.
+func _job_dummy(path: String, at: Vector2, face: Vector2) -> Node:
+	var e = scene.debug_panel.spawn(path)
+	await _step(2)
+	e.health = 99
+	e.max_health = 99
+	e.global_position = at
+	e.facing = face
+	e.velocity = Vector2.ZERO
+	e._set_state(e.State.ALERT)
+	return e
+
+func _arm(p: Node, id: String) -> void:
+	p.give_weapon(id, true)
+	p.switch_to(id)
+	p.primary_cd = 0.0
+	p.combo_step = 0
+	p.open_t = 0.0
+
+## Every weapon's job (Arsenal.gd): what only it does.
+func _weapon_jobs() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	p.mouse_aim = false
+	scene.wave_break = 1e9
+	var space: PhysicsDirectSpaceState2D = p.get_world_2d().direct_space_state
+	var home: Vector2 = p.global_position
+	# PIKE: a guard with a drop behind him goes over the edge.
+	var hz: Node2D = null
+	for h in get_nodes_in_group("hazard"):
+		if Fx.hazard_at(p, h.global_position) == "pit":
+			hz = h
+			break
+	var out := Vector2.ZERO
+	var edge := Vector2.ZERO
+	for d in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP]:
+		var q: Vector2 = hz.global_position
+		while Fx.hazard_at(p, q) != "" and q.distance_to(hz.global_position) < 1500.0:
+			q += d * 4.0
+		var clear: bool = space.intersect_ray(PhysicsRayQueryParameters2D.create(q, q + d * 110.0, 1 | 64)).is_empty()
+		if clear:
+			out = d
+			edge = q
+			break
+	p.global_position = edge + out * 80.0
+	var g = await _job_dummy("res://scenes/Enemy.tscn", edge + out * 22.0, out)
+	p.global_position = edge + out * 80.0
+	p.aim = -out
+	await _arm(p, "pike")
+	p.use_primary()
+	for i in 90:
+		await physics_frame
+		if g.is_dying():
+			break
+	_check("pike: a thrust at a man with a drop behind him drives him over the edge", g.is_dying() and g._death_cause == "pit", [g.is_dying(), g._death_cause, out])
+	await _step(10)
+	# A man standing right at the rim, kicked, goes in (he used to bounce off the rim the
+	# first frame, as if it were a wall, before the knocked collision mask took effect).
+	var rg = await _job_dummy("res://scenes/Enemy.tscn", edge + out * 20.0, out)
+	rg.footing = rg.footing_max
+	p.global_position = edge + out * 62.0
+	p.aim = -out
+	p.charges = 1
+	p._shove()
+	for i in 60:
+		await physics_frame
+		if rg.is_dying():
+			break
+	_check("a kick at a man standing right at a pit's rim sends him in", rg.is_dying() and rg._death_cause == "pit", [rg.is_dying(), rg.global_position - edge])
+	await _step(10)
+	# FLAIL: goes round a shield, and the held whirl hooks men on every side.
+	p.global_position = home
+	var sb = await _job_dummy("res://scenes/Shieldbearer.tscn", p.global_position + Vector2(90, 0), Vector2.LEFT)
+	p.aim = Vector2.RIGHT
+	await _arm(p, "flail")
+	var hp: int = sb.health
+	p.use_primary()
+	_check("flail: the chain goes round a raised shield", sb.health < hp and sb.guard_up, [hp, sb.health])
+	sb.queue_free()
+	await _step(30)
+	var l = await _job_dummy("res://scenes/Enemy.tscn", p.global_position + Vector2(-90, 0), Vector2.RIGHT)
+	var r = await _job_dummy("res://scenes/Enemy.tscn", p.global_position + Vector2(90, 0), Vector2.LEFT)
+	p.aim = Vector2.RIGHT
+	p.primary_cd = 0.0
+	p.heavy_blow(1.0)
+	_check("flail: a held blow whirls round and hooks men on both sides", l.knock_velocity.x > 50.0 and r.knock_velocity.x < -50.0, [l.knock_velocity, r.knock_velocity])
+	l.queue_free()
+	r.queue_free()
+	await _step(30)
+	# MAUL: a man it sends into a wall is crushed.
+	var wall_dir := Vector2.ZERO
+	var wall_at := Vector2.ZERO
+	for d in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP]:
+		var hit = space.intersect_ray(PhysicsRayQueryParameters2D.create(p.global_position, p.global_position + d * 1500.0, 1))
+		if not hit.is_empty() and Fx.hazard_at(p, hit.position - d * 60.0) == "":
+			wall_dir = d
+			wall_at = hit.position
+			break
+	var m = await _job_dummy("res://scenes/Enemy.tscn", wall_at - wall_dir * 60.0, -wall_dir)
+	p.global_position = wall_at - wall_dir * 110.0
+	p.aim = wall_dir
+	await _arm(p, "maul")
+	var mh: int = m.health
+	p.use_primary()
+	await _step(40)
+	_check("maul: a man it sends into a wall is crushed (2 wounds more)", mh - m.health >= 3, [mh, m.health, wall_dir])
+	m.queue_free()
+	p.global_position = home
+	await _step(10)
+	# SWORD: a clean chain's last cut takes his footing outright.
+	var sw = await _job_dummy("res://scenes/Enemy.tscn", p.global_position + p.aim * 45.0, -p.aim)
+	sw.footing_max = 8.0
+	sw.footing = 8.0
+	await _arm(p, "sword")
+	p.press_light()
+	while p.primary_cd > 0.0:
+		await physics_frame
+	sw.global_position = p.global_position + p.aim * 45.0
+	sw._set_state(sw.State.ALERT)
+	p.press_light()
+	_check("sword: a clean chain's last cut takes even a steady man's footing", sw.off_balance(), [sw.footing, p.combo_step])
+	sw.queue_free()
+	await _step(30)
+	# SKILLET: a held blow rings every head around.
+	var a1 = await _job_dummy("res://scenes/Enemy.tscn", p.global_position + p.aim * 40.0, -p.aim)
+	var a2 = await _job_dummy("res://scenes/Enemy.tscn", p.global_position + p.aim * 40.0 + p.aim.orthogonal() * 70.0, -p.aim)
+	await _arm(p, "skillet")
+	for e in [a1, a2]:
+		e._set_state(e.State.ALERT)   # Not mid wind-up: the skillet would parry instead.
+	p.heavy_blow(1.0)
+	_check("skillet: a held BONG rings the heads of the men around", a2.state == a2.State.KNOCKED or a2.state == a2.State.STUNNED, a2.state)
+	a1.queue_free()
+	a2.queue_free()
+	await _step(30)
+	# SLING: a stone breaks a wind-up (even a Gaoler's charge) and knocks footing off from afar.
+	var gz = await _job_dummy("res://scenes/Gaoler.tscn", p.global_position + p.aim * 200.0, -p.aim)
+	gz.charge_pending = true
+	gz.windup_duration = 5.0
+	gz._set_state(gz.State.WINDUP)
+	await _arm(p, "sling")
+	var f0: float = gz.footing
+	p.use_primary()
+	for i in 40:
+		await physics_frame
+		if gz.state != gz.State.WINDUP:
+			break
+	_check("sling: a stone breaks off a wind-up, even the Gaoler's charge, and shakes his footing", gz.state != gz.State.WINDUP and not gz.charge_pending and gz.footing < f0, [gz.state, gz.footing, f0])
+	gz.queue_free()
+	await _step(10)
+	# BOW: an arrow hits a man off his feet twice as hard.
+	var bw = await _job_dummy("res://scenes/Enemy.tscn", p.global_position + p.aim * 120.0, -p.aim)
+	bw._lose_footing(Vector2.ZERO, false)
+	await _arm(p, "bow")
+	var bh: int = bw.health
+	p._spawn_bolt(p.aim, 1, 0.0, 0, true, 2)
+	for i in 20:
+		await physics_frame
+		if bw.health < bh:
+			break
+	_check("bow: an arrow into a man off his feet hits twice as hard", bh - bw.health == 2, [bh, bw.health])
+	bw.queue_free()
 	await _step(2)

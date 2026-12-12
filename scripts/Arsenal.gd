@@ -8,6 +8,20 @@ extends RefCounted
 ##
 ## Melee weapons are combos: one entry per hit in dmg / knock / arc / cd.
 ## A negative knock pulls the guard towards you (the flail).
+##
+## Every weapon has a JOB, the thing only it does (its "job" entry, merged into its stats at
+## every level). They all work through footing (see Enemy.gd): wear it down, then kick.
+##   skillet   "heavy_bong": a held blow rings every head around (stuns them all)
+##   sword     "finisher_breaks": a clean chain's last cut takes his footing outright
+##   pike      "edge_push": a thrust at a man with a drop, water or fire behind him takes his
+##             footing and drives him over the edge
+##   flail     "wraps": goes round shields and braced guards; "whirl": a held blow swings
+##             all the way round and hooks everyone in reach
+##   maul      "crush": a man it sends into a wall takes this many wounds more
+##   sling     "foot": each stone knocks this much footing off, from afar; "interrupts": a
+##             stone breaks a wind-up (even the Gaoler's charge)
+##   bow       "downed_mult": arrows hit a man off his feet (off balance or stunned) this many
+##             times as hard
 
 ## Kills with a weapon needed before each level can be bought, and its price.
 const MASTERY_NEED := {2: 4, 3: 9, 4: 15}
@@ -26,7 +40,8 @@ const WEAPONS := {
 	},
 	"sword": {
 		"name": "Gaolwarden's sword", "short": "Sword", "kind": "melee", "anim": "slash", "price": 300,
-		"desc": "A combo blade. Grows a finisher, then a whirlwind or a duellist's parry.",
+		"desc": "Keep the rhythm: a clean chain's last cut takes his footing.",
+		"job": {"finisher_breaks": true},
 		"levels": [
 			{"dmg": [1, 1], "knock": [120.0, 150.0], "arc": [100.0, 100.0], "cd": [0.28, 0.38], "reach": 54.0},
 			{"dmg": [1, 1, 1], "knock": [120.0, 120.0, 420.0], "arc": [105.0, 105.0, 140.0], "cd": [0.24, 0.24, 0.45], "reach": 56.0},
@@ -39,7 +54,8 @@ const WEAPONS := {
 	},
 	"pike": {
 		"name": "Pike", "short": "Pike", "kind": "melee", "anim": "thrust", "price": 300,
-		"desc": "Long reach in a narrow line. Keep them off you.",
+		"desc": "Long reach. Drives men back, and over any edge behind them.",
+		"job": {"edge_push": true},
 		"levels": [
 			{"dmg": [1], "knock": [220.0], "arc": [30.0], "cd": [0.45], "reach": 84.0, "lunge": 120.0},
 			{"dmg": [1, 1], "knock": [240.0, 240.0], "arc": [32.0, 32.0], "cd": [0.36, 0.36], "reach": 90.0, "lunge": 150.0},
@@ -52,7 +68,8 @@ const WEAPONS := {
 	},
 	"maul": {
 		"name": "Iron maul", "short": "Maul", "kind": "melee", "anim": "smash", "price": 400,
-		"desc": "Slow and brutal. Smashes through shields.",
+		"desc": "Smashes shields. A man it sends into a wall is crushed.",
+		"job": {"crush": 2},
 		"levels": [
 			{"dmg": [1], "knock": [520.0], "arc": [120.0], "cd": [0.85], "reach": 58.0, "breaks_shields": true, "delay": 0.24},
 			{"dmg": [2], "knock": [600.0], "arc": [130.0], "cd": [0.78], "reach": 60.0, "breaks_shields": true, "delay": 0.22},
@@ -65,7 +82,8 @@ const WEAPONS := {
 	},
 	"skillet": {
 		"name": "Cook's skillet", "short": "Skillet", "kind": "melee", "anim": "slash", "price": 200,
-		"desc": "BONG. Stuns what it hits, and it's very easy to parry with.",
+		"desc": "BONG. Easy to parry with. Hold it and every head around rings.",
+		"job": {"heavy_bong": 85.0},
 		"levels": [
 			{"dmg": [1], "knock": [200.0], "arc": [120.0], "cd": [0.42], "reach": 48.0, "stun": 0.5, "parry_bonus": 0.25},
 			{"dmg": [1], "knock": [220.0], "arc": [120.0], "cd": [0.4], "reach": 50.0, "stun": 0.6, "parry_bonus": 0.25, "reflect": true},
@@ -78,7 +96,8 @@ const WEAPONS := {
 	},
 	"flail": {
 		"name": "Chain flail", "short": "Flail", "kind": "melee", "anim": "thrust", "price": 350,
-		"desc": "Hooks a guard at range and yanks him to you. Set up your kicks.",
+		"desc": "Goes round shields. Hooks a man and yanks him to your boot.",
+		"job": {"wraps": true, "whirl": true},
 		"levels": [
 			{"dmg": [1], "knock": [-260.0], "arc": [50.0], "cd": [0.75], "reach": 110.0, "stun": 0.3},
 			{"dmg": [1], "knock": [-280.0], "arc": [55.0], "cd": [0.6], "reach": 115.0, "stun": 0.5},
@@ -104,7 +123,8 @@ const WEAPONS := {
 	},
 	"bow": {
 		"name": "Shortbow", "short": "Bow", "kind": "bow", "anim": "strike", "price": 300, "ammo": 8,
-		"desc": "Hold to draw. Tap for quick weak shots, full draw for a heavy one. Uses bolts as arrows.",
+		"desc": "Hold to draw. Hits a man off his feet twice as hard. Uses bolts as arrows.",
+		"job": {"downed_mult": 2},
 		"levels": [
 			{"dmg_quick": 1, "dmg_full": 1, "draw": 0.9, "knock_quick": 100.0, "knock_full": 300.0, "cd": 0.3},
 			{"dmg_quick": 1, "dmg_full": 2, "draw": 0.8, "knock_quick": 110.0, "knock_full": 340.0, "cd": 0.3},
@@ -117,7 +137,8 @@ const WEAPONS := {
 	},
 	"sling": {
 		"name": "Sling", "short": "Sling", "kind": "sling", "anim": "strike", "price": 150,
-		"desc": "Never runs out: there are always stones. Stuns, doesn't kill (at first).",
+		"desc": "Endless stones. Knocks men off their feet from afar, and breaks their wind-ups.",
+		"job": {"foot": 2.0, "interrupts": true},
 		"levels": [
 			{"dmg": 0, "knock": 260.0, "stun": 0.6, "cd": 0.9},
 			{"dmg": 0, "knock": 300.0, "stun": 1.0, "cd": 0.75},
@@ -189,6 +210,9 @@ static func stats(id: String, level: int = 1, fork: String = "") -> Dictionary:
 	var w: Dictionary = WEAPONS.get(id, WEAPONS["rusty"])
 	var levels: Array = w.levels
 	var s: Dictionary = (levels[clampi(level, 1, levels.size()) - 1] as Dictionary).duplicate(true)
+	var job: Dictionary = w.get("job", {})
+	for k in job:
+		s[k] = job[k]
 	if level >= 4 and w.has("forks") and w.forks.has(fork):
 		var over: Dictionary = w.forks[fork].set
 		for k in over:

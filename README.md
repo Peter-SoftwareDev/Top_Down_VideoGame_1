@@ -79,6 +79,15 @@
 >   - **Pike:** a thrust that steps you forward.
 >   - **Maul:** goes up overhead and lands **a beat later**, with a shockwave.
 >   - **Kick:** a four-frame kick with a dust puff.
+> - **Every weapon has a job** (`scripts/Arsenal.gd`, the `job` entries), all working through footing:
+>   - **Sword:** keep the rhythm. A clean chain's last cut takes a man's footing outright, so the kick that follows launches him.
+>   - **Skillet:** easy to parry with. A held blow is a BONG that rings every head around (they're all knocked back and stunned).
+>   - **Pike:** drives men back in a line. A thrust at a man with a drop, water or fire behind him takes his footing and carries him over the edge.
+>   - **Flail:** goes round shields and braced guards, and yanks a man to your boot. A held blow whirls right round and hooks everyone in reach.
+>   - **Maul:** smashes shields and takes footing fast. A man it sends into a wall is **crushed** (two wounds more).
+>   - **Sling:** knocks men off their feet from afar (each stone takes 2 footing), and a stone breaks off a wind-up, even the Gaoler's charge.
+>   - **Shortbow:** an arrow into a man off his feet (off balance or stunned) hits twice as hard.
+>   - **Crossbow:** unchanged: raw damage at range.
 > - **No loot hunting:** the stealth room's scattered gear, ammo and crate contents are cleared in the wave game. Instead, **one hunter per wave drops a piece of gear** when he dies (better gear in later waves; it's lost if he falls into the Drop).
 > - **Gear needs a button:** stand on it and press **F**. A prompt shows what it changes ("armour +2, replaces leather jerkin"). Walking over gear does nothing, and what you take off is set down beside you, not under your feet.
 > - **Esc pauses** (resume, quit, controls). **Restarting is a debug button in that menu** ("Restart run"): there's no restart key, so a long run can't be thrown away by accident. When you fall, open the menu to start again.

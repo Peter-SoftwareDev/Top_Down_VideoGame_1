@@ -23,6 +23,9 @@ var done := false
 var knock := KNOCK
 var stun := STUN
 var damage := 0
+## Sling: footing each stone knocks off (Enemy.gd), and whether it breaks a wind-up.
+var foot := 0.0
+var interrupts := false
 var drops := true
 var weapon_id := ""
 
@@ -82,7 +85,11 @@ func _on_body_entered(body: Node) -> void:
 			if body.is_dying():
 				_land(HIT_NOISE_RADIUS, global_position)
 				return
+		if interrupts and body.has_method("interrupt"):
+			body.interrupt(dir)
 		body.apply_knockback(dir * knock, stun)
+		if foot > 0.0 and body.has_method("unsettle") and not body.is_dying():
+			body.unsettle(foot, dir)
 		Sfx.play(body, "hit_blunt" if body.is_in_group("enemy") else "crate_hit", Vector2.INF, -2.0)
 		if body.is_in_group("enemy"):
 			Fx.popup(body, body.global_position + Vector2(0, -28), "STUNNED", Color(0.7, 0.75, 1.0))
