@@ -21,6 +21,7 @@ func _ready() -> void:
 	chase_speed = 112.0
 	conductive = true
 	max_health = 3
+	tell_color = Color(0.56, 0.88, 0.78)   # His lunge carries a shock.
 	super._ready()
 	_base_chase = chase_speed
 	_glow = PointLight2D.new()

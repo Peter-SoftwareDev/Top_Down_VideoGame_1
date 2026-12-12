@@ -1,7 +1,11 @@
 extends "res://tests/run_tests.gd"
 ## Playtest bot: plays waves and reports how long each took and how often it was hit.
 ## It has plenty of health (so hits are counted, not fatal) and fights simply: walk to the
-## nearest enemy, swing, dodge some wind-ups, kick now and then.
+## nearest enemy, mash attack, dodge some wind-ups, kick now and then. Since attacks commit
+## (no auto-repeat; rhythm chains, held heavy blows, guards that brace against mashing), this
+## dumb bot should struggle on late waves: if it doesn't, the fights are too shallow.
+## SKILL=1 plays properly instead (rhythm taps, heavy blows into braced guards, kicks men off
+## balance), to measure the gap between mashing and playing well.
 ##   FROM=3 TO=8 RUNS=2 godot --headless --path . -s tools/playtest/bot.gd
 
 const HEALTH := 80
@@ -38,6 +42,8 @@ func _run() -> void:
 	var from := int(OS.get_environment("FROM")) if OS.get_environment("FROM") != "" else 1
 	var to := int(OS.get_environment("TO")) if OS.get_environment("TO") != "" else 5
 	var runs := int(OS.get_environment("RUNS")) if OS.get_environment("RUNS") != "" else 1
+	var skill := OS.get_environment("SKILL") == "1"
+	var holding := false
 	var totals := {}
 	for r in runs:
 		seed(1000 + r)
@@ -51,12 +57,30 @@ func _run() -> void:
 		p.mouse_aim = false
 		p.light_override = -1.0
 		var hits := [0]
-		p.health_changed.connect(func(c, _m): if c < hits[1]: hits[0] += 1; hits[1] = c)
+		var tally := {}
+		p.health_changed.connect(func(c, _m):
+			if c < hits[1]:
+				hits[0] += 1
+				if p.burn_time > 0.0:
+					hits[2] += 1
+				# Where the hit came from, for waves that go badly.
+				var src := "burning" if p.burn_time > 0.0 else ("shocked" if p.shocked > 0.0 else "")
+				if src == "":
+					var nd := 1e9
+					for o in get_nodes_in_group("enemy"):
+						if not o.is_dying() and o.global_position.distance_to(p.global_position) < nd:
+							nd = o.global_position.distance_to(p.global_position)
+							src = "%s/%s" % [o.get_script().resource_path.get_file().get_basename(), o.State.keys()[o.state]]
+				tally[src] = tally.get(src, 0) + 1
+			hits[1] = c)
 		hits.append(p.health)
+		hits.append(0)   # [2]: hits taken while on fire
 		for w in range(from, to + 1):
 			scene.debug_start_wave(w)
 			await _step(3)
 			var h0: int = hits[0]
+			var b0: int = hits[2]
+			tally.clear()
 			var t := 0.0
 			var dodge_cd := 0.0
 			while scene.wave_alive > 0 and t < 150.0 and not p.is_dead:
@@ -83,7 +107,7 @@ func _run() -> void:
 				for o in get_nodes_in_group("enemy"):
 					if not o.is_dying() and "state" in o and o.state == o.State.WINDUP and o.global_position.distance_to(p.global_position) < 80.0:
 						threat = o
-				if threat != null and dodge_cd <= 0.0 and randf() < 0.5:
+				if threat != null and dodge_cd <= 0.0 and (skill or randf() < 0.5):
 					_press_dir((p.global_position - threat.global_position).normalized().rotated(randf_range(-1.2, 1.2)))
 					await _tap("dodge")
 					dodge_cd = 1.0
@@ -92,7 +116,33 @@ func _run() -> void:
 					_move_to(p, e.global_position)
 				else:
 					_press_dir(Vector2.ZERO)
-				if bd < 70.0:
+				# A button-masher: taps as fast as a hand can (about 8 a second) whenever
+				# anyone's close. No rhythm, no heavy blows: a depth check, not a good player.
+				var reach: float = float(p.wstats().get("reach", 52.0)) + float(e.radius) - 2.0
+				if skill:
+					# SKILL=1: taps in rhythm, a heavy blow into a braced guard, and kicks a
+					# man who's lost his footing.
+					if holding and p._press_t < 0.0:
+						Input.action_release("primary")   # A dodge cancelled the wind-up.
+						holding = false
+					var braced: bool = float(e.get("brace_t") if e.get("brace_t") != null else 0.0) > 0.0
+					if bd < 50.0 and e.has_method("off_balance") and e.off_balance() and p.charges > 0:
+						Input.action_release("primary")
+						await _tap("secondary")
+						continue
+					if bd < 70.0 and braced and p.primary_cd <= 0.0:
+						Input.action_press("primary")   # Hold: wind up a heavy blow...
+						holding = true
+					elif holding and (p.heavy_ratio() >= 1.0 or bd >= 80.0):
+						Input.action_release("primary")   # ...and let it go.
+						holding = false
+					elif not holding and bd < reach and p.primary_cd <= 0.05 and not p.is_open():
+						Input.action_press("primary")
+						await physics_frame
+						Input.action_release("primary")
+					elif not holding:
+						Input.action_release("primary")
+				elif bd < 70.0 and Engine.get_physics_frames() % 8 == 0:
 					Input.action_press("primary")
 				else:
 					Input.action_release("primary")
@@ -106,7 +156,9 @@ func _run() -> void:
 			row[2] += 1
 			row[3] += 1 if t >= 150.0 else 0
 			totals[w] = row
-			print("BOT run %d wave %d: %.0f s, %d hits%s" % [r, w, t, hits[0] - h0, "  (TIMED OUT)" if t >= 150.0 else ""])
+			if hits[0] - h0 >= 40:
+				print("BOT   where the hits came from: ", tally)
+			print("BOT run %d wave %d: %.0f s, %d hits (%d while burning)%s" % [r, w, t, hits[0] - h0, hits[2] - b0, "  (TIMED OUT)" if t >= 150.0 else ""])
 			if scene.wave_alive > 0:
 				scene.debug_panel.clear_wave()
 			await _step(5)

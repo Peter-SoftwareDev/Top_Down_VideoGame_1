@@ -476,6 +476,7 @@ func _spawn_wave() -> void:
 		e.position = spots[i % 4] + Vector2(randf_range(-30, 30), randf_range(-30, 30))
 		if roster[i] == GUARD_SCENE:
 			e.max_health = 3 + wave / 4
+			e.footing_max = 4.0 + floorf(wave / 8.0)   # Steadier men later on.
 		var boss := "boss_name" in e
 		parent.add_child(e)
 		if boss and level != null and level.boss_spot != Vector2.INF:

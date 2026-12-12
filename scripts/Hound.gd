@@ -31,6 +31,10 @@ func _ready() -> void:
 	shout_time = 0.2
 	shout_text = "BARK!"
 	voice = "hound"
+	tell = "pounce"
+	footing_max = 2.0   # Light on its feet, and lightly knocked off them.
+	can_brace = false
+	tell_color = Color(1.0, 0.35, 0.25)
 	alarm_radius = 400.0
 	knock_scale = 2.0
 	super._ready()
