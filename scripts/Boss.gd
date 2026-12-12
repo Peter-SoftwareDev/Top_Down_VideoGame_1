@@ -59,6 +59,8 @@ func _ready() -> void:
 		add_child(cs)
 	feint_chance = 0.0
 	tell = "ring"   # Each move draws its own tell on top.
+	footing_max = 0.0   # Bosses have their own stagger.
+	can_brace = false
 	vision_range = 1400.0
 	vision_angle_degrees = 160.0
 	close_sense = 500.0

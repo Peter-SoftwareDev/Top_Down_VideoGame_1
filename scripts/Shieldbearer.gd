@@ -16,6 +16,8 @@ func _ready() -> void:
 	conductive = true   # Iron shield and mail: Rift lightning loves him.
 	walk_speed = 55.0
 	chase_speed = 95.0
+	footing_max = 6.0
+	can_brace = false   # He has his shield.
 	super._ready()
 
 func _make_sprite() -> Node2D:
@@ -27,7 +29,21 @@ func _make_sprite() -> Node2D:
 	s.gear = {"head": 4, "torso": 4, "hands": 2, "feet": 3}
 	return s
 
+## Hit from the side or behind, he swings round to put the shield in your face a moment later.
+const TURN_DELAY := 0.3
+var _turn_t := 0.0
+
+func take_damage(amount: int, cause: String, allow_sneak: bool = true) -> void:
+	super.take_damage(amount, cause, allow_sneak)
+	if guard_up and hunting and state != State.DYING and _turn_t <= 0.0:
+		_turn_t = TURN_DELAY
+
 func _physics_process(delta: float) -> void:
+	if _turn_t > 0.0:
+		_turn_t -= delta
+		if _turn_t <= 0.0 and guard_up and _player_alive() and state != State.KNOCKED and state != State.STUNNED and state != State.DYING:
+			facing = (player.global_position - global_position).normalized()
+			Sfx.play(self, "shield_block", Vector2.INF, -10.0, 1.2)
 	if not guard_up:
 		_broken_t -= delta
 		if _broken_t <= 0.0:

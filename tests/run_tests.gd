@@ -1257,6 +1257,7 @@ func _run() -> void:
 	await _combat_footsteps()
 	await _feedback_fixes()
 	await _hit_feel()
+	await _committed_attacks()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -3515,4 +3516,162 @@ func _hit_feel() -> void:
 	_check("getting hit flashes the screen's edge and kicks the view away from the blow", p.hurt_flash > 0.2 and p._cam_kick.x < -2.0, [p.hurt_flash, p._cam_kick])
 	p.god = true
 	g.queue_free()
+	await _step(2)
+
+## Committed attacks, footing and the brace: holding doesn't auto-swing; taps in rhythm chain,
+## mashing breaks the chain; a full heavy blow knocks a guard off balance and a kick launches
+## him; mashing the same opener makes him brace and counter; openings get punished.
+func _committed_attacks() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	p.mouse_aim = false
+	scene.wave_break = 1e9
+	p.aim = Vector2.RIGHT
+	# Holding the button winds up a heavy blow; nothing swings until you let go.
+	Input.action_press("primary")
+	var swung := false
+	for i in 40:
+		await physics_frame
+		swung = swung or p.swing_time > 0.0
+	var full: float = p.heavy_ratio()
+	Input.action_release("primary")
+	await _step(1)
+	_check("holding attack winds up a heavy blow instead of swinging over and over", not swung and full >= 1.0, [swung, full])
+	_check("...letting go strikes once, and leaves you open", p.swing_time > 0.0 and p.is_open() and p.combo_step == 0, [p.swing_time, p.open_t])
+	await _step(60)
+	# Rhythm: tap as each blow finishes and the chain goes on to its end (rusty blade: 2 hits).
+	p.press_light()
+	var s1: int = p.combo_step
+	while p.primary_cd > 0.0:
+		await physics_frame
+	p.press_light()
+	_check("a tap in rhythm carries the chain on to its last hit, which leaves you open", s1 == 1 and p.combo_step == 0 and p.is_open(), [s1, p.combo_step, p.open_t])
+	await _step(60)
+	# Mashing: a tap in the middle of a swing breaks the chain: the next blow is the opener again.
+	p.press_light()
+	await _step(2)
+	p.press_light()   # Too early.
+	while p.primary_cd > 0.0:
+		await physics_frame
+	p.press_light()
+	_check("mashing breaks the chain: back to the opener", p.combo_step == 1, [p.combo_step, p.open_t])
+	await _step(60)
+	# A full heavy blow takes a guard's footing; a kick then launches him much further.
+	var g = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	var g2 = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	for e in [g, g2]:
+		e.health = 99
+		e.max_health = 99
+	g2.global_position = p.global_position + Vector2(0, 400)
+	g.global_position = p.global_position + Vector2(40, 0)
+	g.velocity = Vector2.ZERO
+	g._set_state(g.State.ALERT)
+	p.combo_step = 0
+	p.primary_cd = 0.0
+	p.heavy_blow(1.0)
+	var off: bool = g.off_balance()
+	await _step(40)
+	_check("a full heavy blow knocks a guard off balance", off and g.off_balance(), [g.footing, g.off_balance_t])
+	var attacked := false
+	for i in 20:
+		await physics_frame
+		attacked = attacked or g.state == g.State.WINDUP or g.state == g.State.LUNGE
+	_check("...and a man off balance can't attack", not attacked, g.state)
+	p.global_position = g.global_position - Vector2(40, 0)
+	p.aim = Vector2.RIGHT
+	p.charges = 1
+	p._shove()
+	var launch: float = g.knock_velocity.length()
+	await _step(90)
+	g2.global_position = p.global_position + Vector2(40, 0)
+	g2._set_state(g2.State.ALERT)
+	g2.velocity = Vector2.ZERO
+	p.aim = Vector2.RIGHT
+	p.charges = 1
+	p._shove()
+	var plain: float = g2.knock_velocity.length()
+	_check("a kick on a man off balance launches him (about twice as far)", launch > plain * 1.7, [launch, plain])
+	await _step(90)
+	# Mash the same opener at a guard and he braces: the next blow glances off and he counters.
+	var b = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	b.health = 99
+	b.max_health = 99
+	b.footing_max = 20.0
+	b.footing = 20.0
+	b.global_position = p.global_position + Vector2(40, 0)
+	p.aim = Vector2.RIGHT
+	for k in 2:
+		b._set_state(b.State.ALERT)
+		b.facing = Vector2.LEFT
+		p.primary_cd = 0.0
+		p._mashed = true
+		p._light_now()
+		await _step(3)
+		b.global_position = p.global_position + Vector2(40, 0)
+	_check("mashing the same opener makes a guard brace", b.brace_t > 0.0, [b.brace_t, b._sloppy_hits])
+	b._set_state(b.State.ALERT)
+	b.facing = Vector2.LEFT
+	b.global_position = p.global_position + Vector2(40, 0)
+	var hp: int = b.health
+	p.primary_cd = 0.0
+	p._light_now()
+	_check("...a light blow glances off his brace, and he answers at once", b.health == hp and b.state == b.State.WINDUP, [hp, b.health, b.state])
+	b._set_state(b.State.ALERT)
+	b._brace()
+	b.facing = Vector2.LEFT
+	p.primary_cd = 0.0
+	p.combo_step = 0
+	p.heavy_blow(1.0)
+	_check("...a heavy blow smashes through the brace", b.brace_t <= 0.0 and b.health < hp, [b.brace_t, b.health])
+	await _step(30)
+	# Openings: they wind up faster (and never feint) while you're open.
+	b._set_state(b.State.ALERT)
+	p.open_t = 0.5
+	b._begin_windup(0.45)
+	_check("while you're open they strike faster", b.windup_duration < 0.4, b.windup_duration)
+	p.open_t = 0.0
+	b._set_state(b.State.ALERT)
+	# The Gaoler can't be kicked about... unless he's off balance.
+	var gz = scene.debug_panel.spawn("res://scenes/Gaoler.tscn")
+	await _step(2)
+	gz.health = 99
+	gz.global_position = p.global_position + Vector2(40, 0)
+	p.aim = Vector2.RIGHT
+	p.charges = 1
+	p._shove()
+	var still: float = gz.knock_velocity.length()
+	await _step(20)
+	gz._lose_footing(Vector2.ZERO, false)
+	gz.global_position = p.global_position + Vector2(40, 0)
+	p.charges = 1
+	p._shove()
+	_check("the Gaoler shrugs off kicks, but off balance even he goes flying", still < 1.0 and gz.knock_velocity.length() > 300.0, [still, gz.knock_velocity.length()])
+	# A parry takes his footing too.
+	b.footing = b.footing_max
+	b.off_balance_t = 0.0
+	b.parry(Vector2.RIGHT)
+	_check("a parry knocks a man off balance", b.off_balance(), b.off_balance_t)
+	# A shieldbearer hit from behind turns his shield on you.
+	for e in [g, g2, b, gz]:
+		if is_instance_valid(e):
+			e.queue_free()
+	await _step(2)
+	var sb = scene.debug_panel.spawn("res://scenes/Shieldbearer.tscn")
+	await _step(2)
+	sb.health = 99
+	sb.global_position = p.global_position + Vector2(40, 0)
+	sb.facing = Vector2.RIGHT   # Back to you.
+	sb._set_state(sb.State.ALERT)
+	sb.take_damage(1, "blade")
+	await _step(30)
+	_check("a shieldbearer hit from behind turns his shield on you", sb.facing.dot(Vector2.LEFT) > 0.7, sb.facing)
+	for e in [g, g2, b, gz, sb]:
+		if is_instance_valid(e):
+			e.queue_free()
 	await _step(2)

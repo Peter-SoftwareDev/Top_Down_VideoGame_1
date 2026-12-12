@@ -148,6 +148,29 @@ var shout_text := "HEY!"
 var tell := "lunge"
 var tell_color := Color(1.0, 0.6, 0.2)
 var _glinted := false
+## FOOTING: how firmly he's standing. Blows wear it down (a light cut a little, a heavy blow,
+## a maul or a finisher a lot); a parry or a wall slam takes it all. It comes back once he's
+## been left alone a moment. At zero he's OFF BALANCE for a couple of seconds: his attack is
+## cut short, he stumbles about and can't strike, and a kick LAUNCHES him (much further, and
+## even a Gaoler goes). Shown on the floor round his feet; bosses use their own stagger.
+const FOOT_REGEN_DELAY := 1.4
+const FOOT_REGEN := 1.5          # Per second, once he's been left alone.
+const OFF_BALANCE_TIME := 2.2
+const LAUNCH_MULT := 2.0         # A kick on a man off balance goes this much further.
+var footing_max := 4.0
+var footing := 4.0
+var off_balance_t := 0.0
+var _foot_rest := 0.0
+## BRACE: hack at him with the same clumsy opener twice running and he sets his feet and
+## guards: light blows from the front glance off, and each one he stops he answers with a
+## quick counter. A heavy blow or a kick breaks it; so does a rhythm chain, or going round.
+const BRACE_AFTER := 2
+const BRACE_WINDOW := 1.6
+const BRACE_TIME := 1.0
+var can_brace := true
+var brace_t := 0.0
+var _sloppy_hits := 0
+var _sloppy_t := 0.0
 ## Flinch: the sprite jolts back along a blow for a moment (purely visual).
 const FLINCH_DECAY := 160.0
 var _flinch := Vector2.ZERO
@@ -246,6 +269,7 @@ func _ready() -> void:
 	collision_layer = L.ENEMY
 	collision_mask = L.ENEMY_WALK_MASK
 	health = max_health
+	footing = footing_max
 	home = global_position
 	var body_shape := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if body_shape != null and body_shape.shape is CircleShape2D:
@@ -309,6 +333,7 @@ func _update_sprite(delta: float) -> void:
 	sprite.animate(facing, velocity.length() > 10.0, state == State.STUNNED, action, phase, delta)
 	sprite.position += _flinch - _flinch_applied
 	_flinch_applied = _flinch
+	sprite.rotation = sin(Time.get_ticks_msec() * 0.018) * 0.16 if off_balance_t > 0.0 and state != State.KNOCKED else 0.0
 	var tint := Color.WHITE
 	if state == State.WINDUP:
 		tint = Color.WHITE.lerp(Color(1.0, 0.55, 0.25), clampf(state_time / windup_duration, 0.0, 1.0))
@@ -406,6 +431,7 @@ func _physics_process(delta: float) -> void:
 	state_time += delta
 	hit_flash = maxf(hit_flash - delta, 0.0)
 	_flinch = _flinch.move_toward(Vector2.ZERO, FLINCH_DECAY * delta)
+	_update_footing(delta)
 	frenzy_t = maxf(frenzy_t - delta, 0.0)
 	_mark_flash = maxf(_mark_flash - delta, 0.0)
 	_bark_cd = maxf(_bark_cd - delta, 0.0)
@@ -583,6 +609,7 @@ func parry(from_dir: Vector2, riposte: bool = false) -> void:
 			return
 	_apply_push(from_dir * (420.0 if riposte else 180.0), PARRY_STAGGER)
 	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 6), "STAGGERED", Color(0.75, 0.8, 1.0))
+	_lose_footing(from_dir, false, PARRY_STAGGER)
 
 ## Stung by wasps: for `t` seconds, attack whoever is nearest, friend or foe.
 func confuse(t: float) -> void:
@@ -870,6 +897,8 @@ func _move_toward(target: Vector2, speed: float, delta: float) -> void:
 		return
 	if frenzy_t > 0.0:
 		speed *= 1.3
+	if off_balance_t > 0.0:
+		speed *= 0.55   # Stumbling.
 	var dir := (_steer_point(target, delta) - global_position).normalized()
 	dir = (dir + _separation() * 0.8 + _danger_push() * 1.8).normalized()
 	if Fx.in_steam(self, global_position):
@@ -1048,7 +1077,7 @@ func _do_chase(delta: float) -> void:
 		if hunting and not ranged and not has_token and global_position.distance_to(player.global_position) > attack_range * 0.8:
 			_orbit(delta)
 			return
-		if _choose_attack():
+		if off_balance_t <= 0.0 and _choose_attack():
 			return
 	else:
 		unseen_time += delta
@@ -1081,7 +1110,7 @@ func _orbit(delta: float) -> void:
 
 ## After an attack: sometimes straight into a quick second strike.
 func _after_recover() -> void:
-	if hunting and has_token and _player_alive() and randf() < combo_chance \
+	if hunting and has_token and off_balance_t <= 0.0 and _player_alive() and randf() < combo_chance \
 			and global_position.distance_to(player.global_position) <= attack_range + 12.0:
 		velocity = Vector2.ZERO
 		windup_duration = windup_time * 0.6
@@ -1134,6 +1163,11 @@ func _begin_windup(base_time: float) -> void:
 	windup_duration = base_time * (0.75 if frenzy_t > 0.0 else 1.0)
 	if hunting and temperament != Temperament.SERGEANT and _sergeant_near():
 		windup_duration *= 0.9   # Under the sergeant's eye.
+	if hunting and _player_alive() and player.has_method("is_open") and player.is_open():
+		# You're open (a chain's last hit, a heavy blow, a whiff): they pounce, no feints.
+		windup_duration *= 0.6 if temperament == Temperament.SLY else 0.8
+		_set_state(State.WINDUP)
+		return
 	if randf() < feint_chance:
 		windup_duration += randf_range(FEINT_EXTRA_MIN, FEINT_EXTRA_MAX)
 	_set_state(State.WINDUP)
@@ -1171,6 +1205,7 @@ func _do_knocked(delta: float) -> void:
 		elif other is StaticBody2D and speed_before >= WALL_SLAM_SPEED and not slammed:
 			slammed = true
 			pending_stun = maxf(pending_stun, WALL_SLAM_STUN)
+			_lose_footing(Vector2.ZERO, false, pending_stun)
 			var pl := get_tree().get_first_node_in_group("player")
 			if pl != null and "upgrades" in pl and pl.upgrades.has("wallslam"):
 				pending_stun *= 2.0   # Wall slam: down for longer, and it hurts.
@@ -1378,6 +1413,7 @@ func _draw() -> void:
 		_draw_body(body)
 	if state == State.WINDUP:
 		_draw_tell(windup_tell(), clampf(state_time / maxf(windup_duration, 0.01), 0.0, 1.0))
+	_draw_footing()
 	_draw_extra()
 
 ## Drawn above the sprite: telegraphs, stun stars, health, suspicion and alert icons.
@@ -1392,6 +1428,8 @@ func _draw_overlay() -> void:
 			o.draw_arc(Vector2.ZERO, radius + 4.0 + 16.0 * (1.0 - windup_k), 0.0, TAU, 24, tell_color if not in_parry_window() else Color.WHITE, 2.0)
 		if kind != "" and in_parry_window():
 			_draw_glint(o, top)
+	if brace_t > 0.0 and state != State.DYING:
+		_draw_brace(o, top)
 	if state == State.SHOUT:
 		var sk := clampf(state_time / SHOUT_TIME, 0.0, 1.0)
 		for i in 2:
@@ -1442,6 +1480,106 @@ func _draw_overlay() -> void:
 		o.draw_string(font, Vector2(-4, top - 2), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.85, 0.3))
 
 # --- Telegraphs and hit feel ------------------------------------------------------------------------
+
+## --- Footing and the brace ---
+
+func _update_footing(delta: float) -> void:
+	if footing_max <= 0.0:
+		return
+	brace_t = maxf(brace_t - delta, 0.0)
+	_sloppy_t = maxf(_sloppy_t - delta, 0.0)
+	if _sloppy_t <= 0.0:
+		_sloppy_hits = 0
+	if off_balance_t > 0.0:
+		off_balance_t -= delta
+		if off_balance_t <= 0.0:
+			footing = footing_max * 0.5   # Back on his feet, still shaky.
+			_foot_rest = 0.0
+		return
+	_foot_rest += delta
+	if _foot_rest >= FOOT_REGEN_DELAY:
+		footing = minf(footing + FOOT_REGEN * delta, footing_max)
+
+func off_balance() -> bool:
+	return off_balance_t > 0.0 and state != State.DYING
+
+func footing_ratio() -> float:
+	return clampf(footing / footing_max, 0.0, 1.0) if footing_max > 0.0 else 1.0
+
+## A blow (or a kick) unsettles him by `amount`. `sloppy`: the same clumsy opener again (see BRACE).
+func unsettle(amount: float, from_dir: Vector2, sloppy: bool = false) -> void:
+	if footing_max <= 0.0 or state == State.DYING:
+		return
+	_foot_rest = 0.0
+	if off_balance_t > 0.0:
+		return
+	footing -= amount
+	if footing <= 0.0:
+		_lose_footing(from_dir)
+		return
+	if sloppy and can_brace and hunting:
+		_sloppy_hits += 1
+		_sloppy_t = BRACE_WINDOW
+		if _sloppy_hits >= BRACE_AFTER:
+			_brace()
+	elif not sloppy:
+		_sloppy_hits = 0
+
+## His feet go out from under him: the attack he was making is cut short, and for a moment a
+## kick will launch him. `stun`: how long he's already down for (a parry, a slam), added on.
+func _lose_footing(from_dir: Vector2, push: bool = true, stun: float = 0.0) -> void:
+	if footing_max <= 0.0 or state == State.DYING:
+		return
+	footing = 0.0
+	brace_t = 0.0
+	_sloppy_hits = 0
+	off_balance_t = OFF_BALANCE_TIME + stun
+	if push and (state == State.WINDUP or state == State.LUNGE or state == State.ALERT or state == State.RECOVER):
+		_apply_push(from_dir.normalized() * 90.0, 0.35)
+	Fx.ring(self, global_position, radius + 18.0, Color(1.0, 0.82, 0.35, 0.9))
+	Sfx.play(self, "slip", Vector2.INF, -4.0)
+
+## Kicked while off balance: he goes flying (nothing braces against it, not even a Gaoler's
+## bulk), and is back on his feet once he lands.
+func launch(impulse: Vector2, stun: float) -> void:
+	if state == State.DYING:
+		return
+	off_balance_t = 0.0
+	footing = footing_max
+	_apply_push(impulse * LAUNCH_MULT * maxf(knock_scale, 1.0), stun)
+	Fx.ring(self, global_position, radius + 26.0, Color(1.0, 0.85, 0.4, 0.95))
+
+func _brace() -> void:
+	brace_t = BRACE_TIME
+	_sloppy_hits = 0
+	if _player_alive():
+		facing = (player.global_position - global_position).normalized()
+	Sfx.play(self, "clang", Vector2.INF, -8.0, 0.8)
+
+## Does he stop a blow from `from_pos`? (Braced, facing it. Shieldbearers add their shield.)
+func blocks(from_pos: Vector2) -> bool:
+	if brace_t <= 0.0 or not (state == State.ALERT or state == State.RECOVER or state == State.WINDUP):
+		return false
+	return facing.dot((from_pos - global_position).normalized()) > 0.25
+
+## A heavy blow (or a haymaker) smashes through his guard.
+func break_guard(from_dir: Vector2) -> void:
+	if brace_t <= 0.0:
+		return
+	brace_t = 0.0
+	unsettle(2.0, from_dir)
+	Sfx.play(self, "clang", Vector2.INF, -2.0, 0.85)
+
+## He stopped one of your blows with his brace: he answers at once.
+func blocked_blow() -> void:
+	if brace_t <= 0.0 or not hunting or not _player_alive():
+		return
+	if (state == State.ALERT or state == State.RECOVER) and global_position.distance_to(player.global_position) <= attack_range + 24.0:
+		brace_t = 0.0
+		facing = (player.global_position - global_position).normalized()
+		velocity = Vector2.ZERO
+		windup_duration = windup_time * 0.6
+		_set_state(State.WINDUP)
 
 ## Which tell this wind-up shows (types with more than one attack override this).
 func windup_tell() -> String:
@@ -1519,6 +1657,31 @@ func _draw_tell(kind: String, k: float) -> void:
 				inner.append(Vector2.from_angle(a - half + 2.0 * half * i / 12.0) * reach * maxf(k, 0.05))
 			draw_colored_polygon(inner, fill)
 			draw_arc(Vector2.ZERO, reach, a - half, a + half, 16, edge, 2.5 if glint else 1.5)
+
+## Footing, on the floor round his feet: a pale arc that shrinks as he's unsettled (only once
+## he's been hit); off balance, a bright gold ring that wobbles.
+func _draw_footing() -> void:
+	if footing_max <= 0.0 or state == State.DYING or not hunting:
+		return
+	draw_set_transform(Vector2(0, 2), 0.0, Vector2(1.0, 0.45))
+	var r := radius + 12.0
+	if off_balance_t > 0.0:
+		var t := Time.get_ticks_msec() * 0.012
+		var pulse := 0.7 + 0.3 * sin(t * 1.7)
+		draw_arc(Vector2(sin(t) * 3.0, 0), r, 0.0, TAU, 28, Color(1.0, 0.95, 0.45, pulse), 4.0)
+		draw_arc(Vector2(-sin(t) * 3.0, 0), r + 6.0, 0.0, TAU, 28, Color(1.0, 0.95, 0.45, pulse * 0.45), 2.5)
+	elif footing < footing_max - 0.01:
+		var k := footing_ratio()
+		draw_arc(Vector2.ZERO, r, 0.0, TAU, 28, Color(0, 0, 0, 0.4), 4.0)
+		draw_arc(Vector2.ZERO, r, PI * 0.5 - PI * k, PI * 0.5 + PI * k, 24, Color(0.8, 0.88, 1.0, 0.6 + 0.35 * (1.0 - k)), 3.0)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+## A guard set to stop you: his weapon held crossways in front of him.
+func _draw_brace(o: Node2D, top: float) -> void:
+	var side := facing.orthogonal()
+	var at := facing * (radius + 4.0) + Vector2(0, top * 0.4)
+	o.draw_line(at + side * 11.0, at - side * 11.0, Color(0.15, 0.15, 0.18, 0.9), 5.0)
+	o.draw_line(at + side * 10.0, at - side * 10.0, Color(0.85, 0.88, 0.95), 2.5)
 
 ## A star of light on his weapon while the parry window is open.
 func _draw_glint(o: Node2D, top: float) -> void:
@@ -1726,7 +1889,7 @@ func _sly_chase(delta: float) -> bool:
 	if has_token:
 		return false
 	# Strike while you're busy and he's at your back.
-	if behind_player() and player_busy() and dist <= attack_range + 6.0 and _player_alive():
+	if behind_player() and player_busy() and dist <= attack_range + 6.0 and _player_alive() and off_balance_t <= 0.0:
 		_mark_flash = 1.0
 		_begin_windup(windup_time)
 		return true

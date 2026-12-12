@@ -24,6 +24,8 @@ func _ready() -> void:
 	chase_speed = 105.0
 	recover_time = 0.5
 	ranged = true
+	footing_max = 3.0
+	can_brace = false
 	super._ready()
 
 func _make_sprite() -> Node2D:
@@ -94,7 +96,7 @@ func _do_chase(delta: float) -> void:
 			velocity = Vector2.ZERO
 			_set_state(State.SHOUT)
 			return
-		if _choose_attack():
+		if off_balance_t <= 0.0 and _choose_attack():
 			return
 	if squad_role == "behind" and squad_spot != Vector2.INF and Time.get_ticks_msec() - squad_spot_ms < 800:
 		# Behind the shield wall.
