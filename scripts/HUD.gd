@@ -90,6 +90,63 @@ func _draw_offscreen_pickups(vp: Vector2) -> void:
 		var side := dir.orthogonal() * 7.0
 		canvas.draw_colored_polygon(PackedVector2Array([at + dir * 10.0, at - dir * 4.0 + side, at - dir * 4.0 - side]), c)
 
+## Hunters out of view, at the screen's edge: a faint tick for each one about, and a bright
+## arrow (in the colour of his tell) for anyone winding up, aiming or charging. A double arrow
+## means it comes from range (a bolt, a gust, a charge).
+func _draw_offscreen_threats(vp: Vector2) -> void:
+	if player.is_dead:
+		return
+	var xf := canvas.get_viewport().get_canvas_transform()
+	var margin := 18.0
+	var inner := Rect2(Vector2(margin, margin), vp - Vector2(margin, margin) * 2.0)
+	var centre := vp * 0.5
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.025)
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if e.is_dying() or not e.hunting:
+			continue
+		if player.global_position.distance_to(e.global_position) > 1100.0:
+			continue
+		var sp: Vector2 = xf * e.global_position
+		if Rect2(Vector2.ZERO, vp).has_point(sp):
+			continue
+		var dir := (sp - centre).normalized()
+		var tx := (inner.size.x * 0.5) / maxf(absf(dir.x), 0.001)
+		var ty := (inner.size.y * 0.5) / maxf(absf(dir.y), 0.001)
+		var at := centre + dir * minf(tx, ty)
+		var side := dir.orthogonal()
+		var winding: bool = e.state == e.State.WINDUP
+		if not winding and e.state != e.State.CHARGE:
+			canvas.draw_colored_polygon(PackedVector2Array([at + dir * 5.0, at - dir * 2.0 + side * 4.0, at - dir * 2.0 - side * 4.0]), Color(0.9, 0.85, 0.8, 0.35))
+			continue
+		var k: float = clampf(e.state_time / maxf(e.windup_duration, 0.01), 0.0, 1.0) if winding else 1.0
+		var c: Color = e.tell_color
+		c.a = 0.55 + 0.45 * maxf(k, pulse)
+		var size := 9.0 + 6.0 * k
+		var far: bool = e.ranged or (winding and e.windup_tell() == "") or e.state == e.State.CHARGE
+		var n := 2 if far else 1
+		for i in n:
+			var b := at - dir * (i * size * 0.8)
+			canvas.draw_colored_polygon(PackedVector2Array([b + dir * size, b - dir * size * 0.3 + side * size * 0.8, b - dir * size * 0.3 - side * size * 0.8]), c)
+			canvas.draw_polyline(PackedVector2Array([b + dir * size, b - dir * size * 0.3 + side * size * 0.8, b - dir * size * 0.3 - side * size * 0.8, b + dir * size]), Color(0, 0, 0, 0.6), 1.5)
+
+## A red flash round the screen's edge when you're hurt.
+func _draw_hurt_flash(vp: Vector2) -> void:
+	var f: float = player.hurt_flash
+	if f <= 0.0:
+		return
+	var a := clampf(f / 0.35, 0.0, 1.0) * 0.5
+	var c0 := Color(0.85, 0.05, 0.05, a)
+	var c1 := Color(0.85, 0.05, 0.05, 0.0)
+	var w := 70.0
+	var edges := [
+		[Vector2(0, 0), Vector2(vp.x, 0), Vector2(vp.x, w), Vector2(0, w)],
+		[Vector2(0, vp.y), Vector2(vp.x, vp.y), Vector2(vp.x, vp.y - w), Vector2(0, vp.y - w)],
+		[Vector2(0, 0), Vector2(0, vp.y), Vector2(w, vp.y), Vector2(w, 0)],
+		[Vector2(vp.x, 0), Vector2(vp.x, vp.y), Vector2(vp.x - w, vp.y), Vector2(vp.x - w, 0)],
+	]
+	for q: Array in edges:
+		canvas.draw_polygon(PackedVector2Array(q), PackedColorArray([c0, c0, c1, c1]))
+
 ## Bubbles at the screen's edge for racks out of view, each with its item's icon and an arrow.
 ## Between waves: every rack you can afford, and the nearest weapon racks even if you can't yet
 ## (dim) so you learn where they are. Mid-wave: bandages, when you're hurt and can pay.
@@ -427,6 +484,8 @@ func _draw_hud() -> void:
 	var light := Color(0.95, 0.92, 0.85)
 
 	if main.mode == "combat":
+		_draw_offscreen_threats(vp)
+		_draw_hurt_flash(vp)
 		_draw_vitals()
 	else:
 		_draw_vitals_text(light)

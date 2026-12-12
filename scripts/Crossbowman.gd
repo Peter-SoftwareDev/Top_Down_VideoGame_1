@@ -58,6 +58,10 @@ func _choose_attack() -> bool:
 	_set_state(State.WINDUP)
 	return true
 
+## The aim line is his tell.
+func windup_tell() -> String:
+	return ""
+
 func _start_attack() -> void:
 	# Someone stepped into the line while he aimed: hold fire (he won't shoot a friend).
 	if hunting and _player_alive() and friend_in_line(global_position + facing * (global_position.distance_to(player.global_position) + 10.0)):

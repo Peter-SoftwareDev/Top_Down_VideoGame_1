@@ -1256,6 +1256,7 @@ func _run() -> void:
 	await _visuals()
 	await _combat_footsteps()
 	await _feedback_fixes()
+	await _hit_feel()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -3452,3 +3453,66 @@ func _feedback_fixes() -> void:
 	var in_rim: bool = Fx.inside_hazard_rim(g, g.global_position) != "" and Fx.hazard_at(g, g.global_position) == ""
 	await _step(60)
 	_check("a guard trapped where a catwalk broke away goes into the water", in_rim and g.is_dying(), [in_rim, g.is_dying(), g.global_position - c])
+
+## Hit feel and readable wind-ups: each kind of attack has its own tell, the tell glints in the
+## parry window, blows flinch, spark, kick the camera and stop time by weight, and getting hit
+## flashes the screen's edge.
+func _hit_feel() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	p.mouse_aim = false
+	scene.wave_break = 1e9
+	var tells := {}
+	for path in ["res://scenes/Enemy.tscn", "res://scenes/Hound.tscn", "res://scenes/Gaoler.tscn", "res://scenes/Crossbowman.tscn", "res://scenes/RiftTouched.tscn"]:
+		var e = scene.debug_panel.spawn(path)
+		tells[e.get_script().resource_path.get_file()] = e.windup_tell()
+		e.queue_free()
+	_check("each kind of attack has its own tell (lunge, pounce, heavy fan; the crossbow keeps its aim line)",
+		tells == {"Enemy.gd": "lunge", "Hound.gd": "pounce", "Gaoler.gd": "heavy", "Crossbowman.gd": "", "RiftTouched.gd": "lunge"}, tells)
+	await _step(2)
+	var gz = scene.debug_panel.spawn("res://scenes/Gaoler.tscn")
+	gz.charge_pending = true
+	_check("the Gaoler's charge shows its lane instead", gz.windup_tell() == "", gz.windup_tell())
+	gz.queue_free()
+	# The glint matches the parry window exactly.
+	var g = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	g.global_position = p.global_position + Vector2(40, 0)
+	g.windup_duration = 0.45
+	g._set_state(g.State.WINDUP)
+	g.state_time = 0.1
+	var early: bool = g.in_parry_window() or g.can_be_parried()
+	g.state_time = 0.3
+	_check("the tell glints exactly when a slash would parry", not early and g.in_parry_window() and g.can_be_parried(), [early, g.in_parry_window()])
+	g.state_time = 0.0
+	g._set_state(g.State.ALERT)
+	# A landed blow: flinch, sparks, a camera kick and a hit-stop.
+	g.health = 99
+	g.max_health = 99
+	p.global_position = g.global_position - Vector2(40, 0)
+	p.aim = Vector2.RIGHT
+	p.swing_dir = Vector2.RIGHT
+	var sparks_before := _count_script(scene, Fx.Sparks)
+	p._cam_kick = Vector2.ZERO
+	p._swing_arc = 120.0
+	p._swing_reach = 60.0
+	p._resolve_blow(1, 0.0, false, {})
+	var kicked: Vector2 = p._cam_kick
+	var flinch: Vector2 = g._flinch
+	_check("a landed blow flinches him away from you, throws sparks and kicks the camera along the blow",
+		flinch.x > 3.0 and _count_script(scene, Fx.Sparks) > sparks_before and kicked.x > 2.0, [flinch, kicked])
+	await _step(20)
+	_check("...and the flinch and the camera kick settle back", g._flinch.length() < 0.5 and p._cam_kick.length() < 0.5, [g._flinch, p._cam_kick])
+	# Getting hit: the screen's edge flashes red.
+	p.god = false
+	p.invuln = 0.0
+	p.health = 4
+	p.take_damage(1, p.global_position + Vector2(30, 0))
+	_check("getting hit flashes the screen's edge and kicks the view away from the blow", p.hurt_flash > 0.2 and p._cam_kick.x < -2.0, [p.hurt_flash, p._cam_kick])
+	p.god = true
+	g.queue_free()
+	await _step(2)

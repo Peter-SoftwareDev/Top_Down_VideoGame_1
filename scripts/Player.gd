@@ -183,6 +183,15 @@ var combo_timer := 0.0
 var crit_ready := false
 var swing_dir := Vector2.RIGHT
 var shake := 0.0
+## Camera kick: a push of the view along a blow (yours or theirs) that springs back.
+var _cam_kick := Vector2.ZERO
+## A red flash round the screen's edge when you're hurt (the HUD draws it).
+var hurt_flash := 0.0
+## Hit-stop by weight (real seconds of near-freeze): a cut, a heavy blow, the blow that kills.
+const STOP_LIGHT := 0.06
+const STOP_HEAVY := 0.11
+const STOP_KILL := 0.05
+const STOP_PARRY := 0.16
 var feet: Area2D
 var sprite: Node2D
 var overlay: Node2D
@@ -685,11 +694,17 @@ func _update_sprite(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	if camera != null:
-		camera.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake
+		camera.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake + _cam_kick
 	shake = move_toward(shake, 0.0, 30.0 * delta)
+	_cam_kick = _cam_kick.lerp(Vector2.ZERO, 1.0 - exp(-16.0 * delta))
+	hurt_flash = maxf(hurt_flash - delta, 0.0)
 
 func add_shake(amount: float) -> void:
 	shake = maxf(shake, amount)
+
+## Push the view `px` pixels along `dir`; it springs back over about a fifth of a second.
+func kick_camera(dir: Vector2, px: float) -> void:
+	_cam_kick = (_cam_kick + dir.normalized() * px).limit_length(12.0)
 
 # --- Actions ---------------------------------------------------------------------
 
@@ -1084,6 +1099,9 @@ func _shove() -> void:
 					continue
 			e.apply_knockback(aim * force, kick_stun)
 			Sfx.play(e, "hit_blunt" if e.is_in_group("enemy") else "crate_hit", Vector2.INF, -2.0)
+			if e.has_method("flinch"):
+				e.flinch(aim, 6.0)
+			Fx.sparks(e, e.global_position + Vector2(0, -6), aim, "blunt")
 			hit = true
 	# Braziers tip over and spill their coals; Rift coils discharge.
 	for k in get_tree().get_nodes_in_group("kickable"):
@@ -1095,7 +1113,8 @@ func _shove() -> void:
 	if hit:
 		crit_ready = false
 		add_shake(4.0)
-		Fx.hitstop(self, 0.06, 0.05)
+		kick_camera(aim, 5.0 if haymaker else 3.5)
+		Fx.hitstop(self, STOP_HEAVY if haymaker else STOP_LIGHT, 0.05)
 
 func _slash() -> void:
 	if not brawler_kit:
@@ -1182,6 +1201,10 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 	var parried := false
 	var blocked := false
 	var bonged: Array = []
+	var killed := false
+	var parry_at := Vector2.INF
+	var block_at := Vector2.INF
+	var blunt := brawler_kit and (weapon == "maul" or weapon == "flail" or weapon == "skillet")
 	if st.get("reflect", false):
 		_swat_bolts(dir, st)
 	for e in get_tree().get_nodes_in_group("pushable"):
@@ -1194,6 +1217,7 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 				e.parry(dir, upgrades.has("riposte") or st.get("riposte", false))
 				_mark(e)
 				parried = true
+				parry_at = e.global_position
 				continue
 			# A shield stops blows from the front, unless you're swinging something heavy enough.
 			if e.has_method("blocks") and e.blocks(global_position):
@@ -1201,10 +1225,16 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 					e.break_guard(dir)
 				else:
 					blocked = true
+					block_at = e.global_position
 					continue
 			_mark(e)
 			e.take_damage(dmg * (2 if last_stand() else 1), "blade")
 			_impact_sound(e, finisher)
+			Fx.sparks(e, e.global_position + Vector2(0, -14), dir, "blunt" if blunt else "steel")
+			if e.is_dying():
+				killed = true
+			elif e.has_method("flinch"):
+				e.flinch(dir, 8.0 if finisher else 5.0)
 			if knock < 0.0:
 				# Yank: pull him in, to land just in front of you.
 				# Speed for a slide that stops about 30 px in front of you (knock friction 1500).
@@ -1222,20 +1252,26 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 	if blocked:
 		Fx.popup(self, global_position + Vector2(0, -44), "BLOCKED", Color(0.8, 0.8, 0.85))
 		Sfx.play(self, "shield_block", global_position + dir * 20.0)
+		Fx.sparks(self, block_at.lerp(global_position, 0.4) + Vector2(0, -12), -dir, "block")
 		hurt_velocity = -dir * 220.0
 		combo_step = 0
 		add_shake(3.0)
-		Fx.hitstop(self, 0.05, 0.05)
+		kick_camera(-dir, 4.0)
+		Fx.hitstop(self, STOP_LIGHT, 0.05)
 		return
 	if parried:
 		Fx.popup(self, global_position + Vector2(0, -44), "PARRY", Color(1.0, 0.95, 0.6))
 		Sfx.play(self, "parry", global_position + dir * 16.0)
-		Fx.hitstop(self, 0.12, 0.05)
+		Fx.sparks(self, parry_at.lerp(global_position, 0.5) + Vector2(0, -14), -dir, "parry")
+		Fx.hitstop(self, STOP_PARRY, 0.05)
 		add_shake(5.0)
+		kick_camera(dir, 4.0)
 	if hit:
 		crit_ready = false
+		var heavy_blow := finisher or blunt
 		add_shake(6.0 if finisher else 2.0)
-		Fx.hitstop(self, 0.09 if finisher else 0.04, 0.05)
+		kick_camera(dir, (6.0 if heavy_blow else 3.0) + (2.0 if killed else 0.0))
+		Fx.hitstop(self, (STOP_HEAVY if heavy_blow else STOP_LIGHT) + (STOP_KILL if killed else 0.0), 0.05)
 
 ## The skillet rings out. With Dinner bell, everyone around is stunned too.
 func _bong(e: Node, st: Dictionary) -> void:
@@ -1457,6 +1493,8 @@ func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 	knocked = true
 	collision_mask = L.PLAYER_KNOCK_MASK
 	add_shake(6.0)
+	kick_camera(global_position - from_pos, 9.0)
+	hurt_flash = 0.35
 	Fx.hitstop(self, 0.08, 0.05)
 	health_changed.emit(health, max_health)
 	if health <= 0:

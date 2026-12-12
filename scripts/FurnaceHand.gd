@@ -53,6 +53,10 @@ func _choose_attack() -> bool:
 	_set_state(State.WINDUP)
 	return true
 
+## The gust shows its own cone; up close he swings like anyone.
+func windup_tell() -> String:
+	return "" if _gusting else tell
+
 func _start_attack() -> void:
 	if not _gusting:
 		super._start_attack()

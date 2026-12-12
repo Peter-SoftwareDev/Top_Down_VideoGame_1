@@ -34,6 +34,8 @@ func _ready() -> void:
 	heavy = true
 	attack_range = 52.0
 	windup_time = 0.55
+	tell = "heavy"
+	tell_color = Color(0.95, 0.3, 0.2)
 	feint_chance = 0.2
 	lunge_speed = 380.0
 	lunge_damage = 2
@@ -100,6 +102,10 @@ func _choose_attack() -> bool:
 		_begin_windup(CHARGE_WINDUP)
 		return true
 	return false
+
+## The charge has its own tell (the lane); his close swing is a wide fan.
+func windup_tell() -> String:
+	return "" if charge_pending else tell
 
 func _start_attack() -> void:
 	if not charge_pending:

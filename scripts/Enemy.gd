@@ -138,6 +138,20 @@ var lunge_damage := 1
 var recover_time := RECOVER_TIME
 var shout_time := SHOUT_TIME
 var shout_text := "HEY!"
+## How his wind-up shows on the floor (see _draw_tell), so each kind of attack reads at a glance:
+##   "lunge"   a blade-shaped wedge out to where the lunge lands, filling as the wind-up runs
+##   "pounce"  a hound's jaws closing on the spot he'll land on
+##   "heavy"   a wide fan: a big swing that catches you to either side
+##   "ring"    the old closing ring (bosses, whose moves draw their own tells on top)
+##   ""        none: the type draws its own (an aim line, a charge lane, a gust cone)
+## Every melee tell GLINTS white when the parry window opens: strike on the glint.
+var tell := "lunge"
+var tell_color := Color(1.0, 0.6, 0.2)
+var _glinted := false
+## Flinch: the sprite jolts back along a blow for a moment (purely visual).
+const FLINCH_DECAY := 160.0
+var _flinch := Vector2.ZERO
+var _flinch_applied := Vector2.ZERO
 ## Whose voice: "guard", "brute" (the Gaoler) or "hound". Sounds are <voice>_<kind>.
 var voice := "guard"
 var alarm_radius := ALARM_RADIUS
@@ -293,6 +307,8 @@ func _update_sprite(delta: float) -> void:
 		State.RECOVER:
 			action = "strike"; phase = 1.0
 	sprite.animate(facing, velocity.length() > 10.0, state == State.STUNNED, action, phase, delta)
+	sprite.position += _flinch - _flinch_applied
+	_flinch_applied = _flinch
 	var tint := Color.WHITE
 	if state == State.WINDUP:
 		tint = Color.WHITE.lerp(Color(1.0, 0.55, 0.25), clampf(state_time / windup_duration, 0.0, 1.0))
@@ -389,6 +405,7 @@ func _physics_process(delta: float) -> void:
 		return
 	state_time += delta
 	hit_flash = maxf(hit_flash - delta, 0.0)
+	_flinch = _flinch.move_toward(Vector2.ZERO, FLINCH_DECAY * delta)
 	frenzy_t = maxf(frenzy_t - delta, 0.0)
 	_mark_flash = maxf(_mark_flash - delta, 0.0)
 	_bark_cd = maxf(_bark_cd - delta, 0.0)
@@ -429,6 +446,8 @@ func _physics_process(delta: float) -> void:
 					_face_dir((_confuse_target.global_position - global_position).normalized(), delta, 10.0)
 				elif _player_alive():
 					_face_dir((player.global_position - global_position).normalized(), delta, 10.0)
+				if not _glinted and in_parry_window():
+					_glint()
 				if state_time >= windup_duration:
 					if confused_time > 0.0:
 						lunge_dir = facing
@@ -482,6 +501,7 @@ func _set_state(s: State) -> void:
 	state = s
 	state_time = 0.0
 	stuck_time = 0.0
+	_glinted = false
 
 func _player_alive() -> bool:
 	return player != null and is_instance_valid(player) and not player.is_dead
@@ -1356,6 +1376,8 @@ func _draw() -> void:
 			body = Color.WHITE
 		draw_circle(Vector2.ZERO, radius + 2.0, Color(0, 0, 0, 0.35))
 		_draw_body(body)
+	if state == State.WINDUP:
+		_draw_tell(windup_tell(), clampf(state_time / maxf(windup_duration, 0.01), 0.0, 1.0))
 	_draw_extra()
 
 ## Drawn above the sprite: telegraphs, stun stars, health, suspicion and alert icons.
@@ -1365,7 +1387,11 @@ func _draw_overlay() -> void:
 	var windup_k := clampf(state_time / windup_duration, 0.0, 1.0)
 
 	if state == State.WINDUP:
-		o.draw_arc(Vector2.ZERO, radius + 4.0 + 16.0 * (1.0 - windup_k), 0.0, TAU, 24, Color(1.0, 0.6, 0.2, 0.9), 2.0)
+		var kind := windup_tell()
+		if kind == "ring":
+			o.draw_arc(Vector2.ZERO, radius + 4.0 + 16.0 * (1.0 - windup_k), 0.0, TAU, 24, tell_color if not in_parry_window() else Color.WHITE, 2.0)
+		if kind != "" and in_parry_window():
+			_draw_glint(o, top)
 	if state == State.SHOUT:
 		var sk := clampf(state_time / SHOUT_TIME, 0.0, 1.0)
 		for i in 2:
@@ -1414,6 +1440,94 @@ func _draw_overlay() -> void:
 		o.draw_string(font, Vector2(-3, top - 2), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.35, 0.3))
 	elif state == State.INVESTIGATE and suspicion <= 0.02:
 		o.draw_string(font, Vector2(-4, top - 2), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.85, 0.3))
+
+# --- Telegraphs and hit feel ------------------------------------------------------------------------
+
+## Which tell this wind-up shows (types with more than one attack override this).
+func windup_tell() -> String:
+	return tell
+
+## Where his lunge will reach, from his centre.
+func lunge_reach() -> float:
+	return radius + lunge_speed * lunge_time
+
+## Is he in the last moment of a wind-up, where a slash parries him?
+func in_parry_window() -> bool:
+	return state == State.WINDUP and windup_duration - state_time <= PARRY_WINDOW
+
+## The parry window opens: the tell flashes white, with a faint ring of steel if he's close.
+func _glint() -> void:
+	_glinted = true
+	if windup_tell() == "" or not _player_alive():
+		return
+	if global_position.distance_to(player.global_position) <= 260.0:
+		Sfx.play(self, "clang", Vector2.INF, -16.0, 2.3)
+
+## A blow landed on him from `dir`: the sprite jolts back `px` pixels and settles.
+func flinch(dir: Vector2, px: float) -> void:
+	if state == State.DYING:
+		return
+	_flinch = (_flinch + dir.normalized() * px).limit_length(10.0)
+
+## The wind-up on the floor (under him). `k` is how far through it he is, 0..1.
+func _draw_tell(kind: String, k: float) -> void:
+	if kind == "" or kind == "ring":
+		return
+	var glint := in_parry_window()
+	var c := tell_color
+	var edge := Color(1, 1, 1, 0.95) if glint else Color(c.r, c.g, c.b, 0.55)
+	var fill := Color(c.r, c.g, c.b, 0.12 + 0.3 * k)
+	var side := facing.orthogonal()
+	match kind:
+		"lunge":
+			# A blade-shaped wedge to where the lunge lands; it fills from his feet to the tip.
+			var reach := lunge_reach()
+			var w := radius * 0.9
+			var base := facing * (radius * 0.6)
+			var tip := facing * reach
+			var shoulder := facing * (reach - 14.0)
+			var outline := PackedVector2Array([base + side * w, shoulder + side * w, tip, shoulder - side * w, base - side * w])
+			draw_colored_polygon(outline, Color(c.r, c.g, c.b, 0.1))
+			var f := base.lerp(tip, k)
+			var fw := w * (1.0 if f.length() < shoulder.length() else (reach - f.length()) / 14.0)
+			draw_colored_polygon(PackedVector2Array([base + side * w, f + side * fw, f - side * fw, base - side * w]), fill)
+			outline.append(outline[0])
+			draw_polyline(outline, edge, 2.0 if glint else 1.2)
+		"pounce":
+			# Two jaws closing on the spot he'll land on.
+			var at := facing * lunge_reach()
+			var gap := 0.9 * (1.0 - k) + 0.15
+			var r := 13.0
+			for sgn: float in [-1.0, 1.0]:
+				var mid := facing.angle() + PI + sgn * (PI * 0.5 + gap)
+				draw_arc(at, r, mid - 0.9, mid + 0.9, 10, edge, 2.5 if glint else 2.0)
+				for t: float in [-0.5, 0.0, 0.5]:
+					var p := at + Vector2.from_angle(mid + t) * r
+					draw_line(p, p + (at - p) * 0.35, edge, 1.5)
+			draw_line(Vector2.ZERO, at, Color(c.r, c.g, c.b, 0.15 + 0.2 * k), 1.0)
+		"heavy":
+			# A wide fan: a big swing that catches you to either side.
+			var reach := lunge_reach()
+			var half := deg_to_rad(65.0)
+			var a := facing.angle()
+			var pts := PackedVector2Array([Vector2.ZERO])
+			for i in 13:
+				pts.append(Vector2.from_angle(a - half + 2.0 * half * i / 12.0) * reach)
+			draw_colored_polygon(pts, Color(c.r, c.g, c.b, 0.08))
+			var inner := PackedVector2Array([Vector2.ZERO])
+			for i in 13:
+				inner.append(Vector2.from_angle(a - half + 2.0 * half * i / 12.0) * reach * maxf(k, 0.05))
+			draw_colored_polygon(inner, fill)
+			draw_arc(Vector2.ZERO, reach, a - half, a + half, 16, edge, 2.5 if glint else 1.5)
+
+## A star of light on his weapon while the parry window is open.
+func _draw_glint(o: Node2D, top: float) -> void:
+	var at := facing * (radius + 4.0) + Vector2(0, top * 0.45)
+	var t := Time.get_ticks_msec() * 0.03
+	var l := 7.0 + 2.0 * sin(t)
+	o.draw_line(at - Vector2(l, 0), at + Vector2(l, 0), Color(1, 1, 1, 0.95), 2.0)
+	o.draw_line(at - Vector2(0, l), at + Vector2(0, l), Color(1, 1, 1, 0.95), 2.0)
+	o.draw_circle(at, 2.5, Color(1.0, 0.95, 0.7))
 
 # --- Temperament -----------------------------------------------------------------------------------
 
