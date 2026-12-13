@@ -7,7 +7,7 @@ extends "res://scripts/Boss.gd"
 ## hauled out again on a chain... into the next act. The third time he goes in, he stays.
 ## Each act he changes the rules:
 ##   Act I    the Pit Master alone: cane, thrown cleavers, and the swinging chain.
-##   Act II   GREASE THE FLOOR! Slicks everywhere (both of you slide further), and hounds.
+##   Act II   OIL THE FLOOR! Slicks everywhere (both of you slide further), and hounds.
 ##   Act III  LIGHTS OUT! Every torch doused, more hounds, and he swings far more often.
 ## CLEAVERS: thrown knives, more at a time each act.
 ## THE CHAIN: he swings over the arena on a hook from the rafters (out of reach) and comes
@@ -154,9 +154,9 @@ func _begin_act(n: int) -> void:
 	var hud: Node = game.get("hud") if game != null else null
 	match n:
 		2:
-			Fx.popup(self, global_position + Vector2(0, -80), "ACT II:  GREASE THE FLOOR!", Color(1.0, 0.8, 0.4))
+			Fx.popup(self, global_position + Vector2(0, -80), "ACT II:  OIL THE FLOOR!", Color(1.0, 0.8, 0.4))
 			if hud != null:
-				hud.show_hint("ACT II: GREASE THE FLOOR!\nEveryone slides further on grease: him too.", "", 6.0)
+				hud.show_hint("ACT II: OIL THE FLOOR!\nEveryone slides further on oil: him too.", "", 6.0)
 			_grease_floor()
 			cooldown("hounds", 2.0)
 		3:

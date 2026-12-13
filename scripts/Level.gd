@@ -10,7 +10,7 @@ extends Node2D
 
 ## Short id, matching the baked art: "prison", "cistern", "foundry", "arena".
 @export var id: String = ""
-## Shown on the descent card, e.g. "THE PENANCE CELLS".
+## Shown on the descent card, e.g. "THE HOLDING CELLS".
 @export var title: String = ""
 @export var subtitle: String = ""
 ## Which floor of the run (1-4).

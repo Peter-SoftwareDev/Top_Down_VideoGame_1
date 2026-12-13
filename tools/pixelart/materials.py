@@ -1,8 +1,8 @@
-"""Floor material generators for Gloamhold: the Penance Cells, the Weeping Cistern and the Cinder Foundry.
+"""Floor material generators for Gloamhold: the Holding Cells, the Weeping Cistern and the Cinder Foundry.
 
 Each generator returns (albedo RGB float array, height array, emissive RGB array) at any size.
 Outputs to assets/art/style_test/materials/:
-  swatches_penance_cells.png    each candidate material, lit the same way, labelled
+  swatches_holding_cells.png    each candidate material, lit the same way, labelled
   cellblock_vignette.png        the materials together in a small cell block (x2)
   swatches_weeping_cistern.png  Floor 2 candidates
   swatches_cinder_foundry.png   Floor 3 candidates
@@ -456,7 +456,7 @@ def swatches():
         sheet.paste(img, (x, y))
         d.text((x, y + SH * scale + 6), f"{i + 1}. {name}", fill=st.rgb("rag2"))
         d.text((x, y + SH * scale + 20), where, fill=st.rgb("stone7"))
-    sheet.save(os.path.join(OUT, "swatches_penance_cells.png"))
+    sheet.save(os.path.join(OUT, "swatches_holding_cells.png"))
 
 def sheet(name, items, SW=240, SH=180):
     scale, pad, label_h, cols = 2, 16, 40, 3

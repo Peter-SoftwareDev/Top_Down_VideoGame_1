@@ -117,7 +117,7 @@ Each phase has a goal and a clear test for when it's done. **Don't skip ahead:**
 - **Done when:** the design fits on one page, and you can answer "should we add X?" using only the pillars.
 
 ### Phase 1: The whole loop, in gray-box (about 4–8 weeks)
-- **Floor 1, the Penance Cells,** as 6–8 hand-built rooms, each with at least three solutions.
+- **Floor 1, the Holding Cells,** as 6–8 hand-built rooms, each with at least three solutions.
 - Rooms **arranged into a floor per run**; main key, one optional key room, the exit.
 - **Teach, test, twist** in the room order: kick and pits first, then stealth and light, then bodies and the disguise.
 - A **refuge** between floors, a **death screen** (what you lost, what you kept), and a minimal economy.

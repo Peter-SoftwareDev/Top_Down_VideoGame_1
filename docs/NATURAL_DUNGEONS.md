@@ -35,7 +35,7 @@ Prototype result: `assets/art/style_test/natural_vs_tiled.png` (top: tiles, bott
 7. **Hand-placed hero details on top:** imperial banners, chains, carvings, a prisoner's tally marks, blood trails. Generation does the background; the story is placed by hand.
 8. **Contact shadows and dirt build-up** where floors meet walls, crates and pillars, so objects sit *in* the room rather than on top of it.
 9. **A material set per region:**
-   - *Penance Cells:* old flagstones, straw, iron grates
+   - *Holding Cells:* old flagstones, straw, iron grates
    - *Weeping Cistern:* slick stone, algae, drains, puddles
    - *Cinder Foundry:* iron plates, soot, slag, glowing cracks
    - *Lowmarch and Undervault:* living rock caves, with shapes from cellular automata, fungi and crystals

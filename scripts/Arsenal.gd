@@ -155,13 +155,13 @@ const WEAPONS := {
 		"levels": [{"radius": 85.0, "confuse": 5.0}],
 	},
 	"grease": {
-		"name": "Bucket of grease", "short": "Grease", "kind": "throw", "anim": "strike", "price": 100,
-		"desc": "A slick puddle. Guards slip in it and slide twice as far when hit.",
+		"name": "Bucket of oil", "short": "Oil", "kind": "throw", "anim": "strike", "price": 100,
+		"desc": "A slick of oil. Guards slip in it and slide twice as far when hit.",
 		"levels": [{"radius": 80.0, "life": 15.0}],
 	},
 	"firepot": {
 		"name": "Fire pot", "short": "Fire", "kind": "throw", "anim": "strike", "price": 150,
-		"desc": "A jar of burning pitch. Splashes a pool of fire. Lights grease and straw. Mind your feet.",
+		"desc": "A jar of burning pitch. Splashes a pool of fire. Lights oil and straw. Mind your feet.",
 		"levels": [{"radius": 60.0}],
 	},
 	"riftshard": {
