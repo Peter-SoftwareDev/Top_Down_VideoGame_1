@@ -12,7 +12,7 @@
 
 ## Gloamhold
 
-### Floor 1: The Penance Cells (prison)
+### Floor 1: The Holding Cells (prison)
 | Material | Where | Notes |
 |---|---|---|
 | **Rock-cut floor** | Cell blocks hewn into the cliff | Continuous rock with chisel marks worked in different directions, and hairline fissures. No joints at all. |
@@ -21,7 +21,7 @@
 | **Iron grates** | Over the oubliette shafts (the Drop) | You see the Rift's glow far below. Rust has eaten through some bars: these are the crumbling rims. |
 | **Bronze seals** | Judgement halls | Tarnished, with verdigris. Polished bright only where feet cross them. |
 
-Swatches: `assets/art/style_test/materials/swatches_penance_cells.png`. How they meet: `cellblock_vignette.png`.
+Swatches: `assets/art/style_test/materials/swatches_holding_cells.png`. How they meet: `cellblock_vignette.png`.
 
 Weeping Cistern swatches: `swatches_weeping_cistern.png`. Cinder Foundry swatches: `swatches_cinder_foundry.png`.
 

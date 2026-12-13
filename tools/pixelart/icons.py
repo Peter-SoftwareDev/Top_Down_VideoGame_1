@@ -279,11 +279,33 @@ def _skull():
 
 @icon("heart")
 def _heart():
-    F = Frame(SIZE, SIZE)
-    F.ellipse((8.5, 9), 5.0, 5.0, "red", 0.0, "l")
-    F.ellipse((15.5, 9), 5.0, 5.0, "red", 0.0, "r")
-    F.polygon([(4, 11), (20, 11), (12, 21)], "red", 0.0, "tip", round_px=1.0)
-    return F.resolve().image()
+    """One solid heart, lit as a single form: two lobes merged by a shallow notch (no crease
+    down the middle), a glint on the upper left, darker toward the lower right. A brighter red
+    than the cloth ramps so it reads as health at HUD size."""
+    ramp = [(58, 10, 16), (104, 18, 26), (150, 28, 34), (190, 42, 44), (222, 74, 66), (246, 150, 130)]
+    img = np.zeros((SIZE, SIZE, 4), np.uint8)
+    cx, r, ly, tip = 11.5, 5.3, 8.8, 21.0
+    lobes = ((cx - 4.3, ly), (cx + 4.3, ly))
+    for y in range(SIZE):
+        for x in range(SIZE):
+            px_, py_ = x + 0.5, y + 0.5
+            inside = any((px_ - lx) ** 2 + (py_ - ly) ** 2 <= r * r for lx, _ in lobes)
+            # The point: a V from the lobes' outer sides down to the tip.
+            if not inside and ly <= py_ <= tip:
+                half = (cx - lobes[0][0] + r * 0.93) * (tip - py_) / (tip - ly)
+                inside = abs(px_ - cx) <= half
+            if not inside:
+                continue
+            u = (px_ - cx) / 10.0
+            v = (ly - py_) / 12.0
+            shade = 0.55 - 0.35 * u + 0.45 * v
+            i = int(np.clip(round(1 + shade * 3.2), 1, 4))
+            img[y, x, :3] = ramp[i]
+            img[y, x, 3] = 255
+    for x, y in ((6, 6), (7, 6), (6, 7), (7, 5)):
+        if img[y, x, 3]:
+            img[y, x, :3] = ramp[5]
+    return img
 
 
 @icon("shield")

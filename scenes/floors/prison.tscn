@@ -20,7 +20,7 @@
 [node name="prison" type="Node2D"]
 script = ExtResource("1_level")
 id = "prison"
-title = "THE PENANCE CELLS"
+title = "THE HOLDING CELLS"
 subtitle = "Floor 1  -  the Gaolwarden's prison"
 depth = 1
 start = Vector2(1950, 1220)

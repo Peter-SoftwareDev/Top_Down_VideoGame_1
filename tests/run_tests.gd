@@ -2302,7 +2302,7 @@ func _floors() -> void:
 	p.god = true
 	scene.wave_break = 1e9
 	var lv = scene.level
-	_check("a run starts on floor 1, the Penance Cells, standing in its cage",
+	_check("a run starts on floor 1, the Holding Cells, standing in its cage",
 		lv != null and lv.id == "prison" and scene.floor_index == 0 and lv.cage().has_player(p),
 		[lv.id if lv != null else null, p.global_position])
 	_check("only the floor's own map is loaded", scene.get_node_or_null("Walls") == null and get_nodes_in_group("floor").size() == 1
@@ -2459,6 +2459,19 @@ func _floors() -> void:
 	_check("a sluice floods its channel and washes a guard into the water", flooded and deaths.get(g3.name) == "water", [flooded, deaths.get(g3.name)])
 	_check("an opened sluice is spent until the next wave", not sluice.kicked(Vector2.DOWN))
 	await _free_enemies()
+	# F6b. Walk up to a charged gate: it shows how to work it, and kicking its wheel opens it.
+	await _step(int(sluice.FLOOD_TIME * 60.0) + 10)
+	sluice.rearm()
+	var wheel: Vector2 = sluice.global_position + sluice.wheel_pos()
+	var side: Vector2 = (wheel - sluice.global_position).normalized()
+	p.global_position = wheel + side * 40.0 + sluice.flow * 20.0
+	p.aim = (wheel - p.global_position).normalized()
+	await _step(30)
+	_check("near a charged sluice, the wheel lights up with a kick prompt", sluice._hint > 0.9, sluice._hint)
+	p.charges = maxi(p.charges, 1)
+	p._shove()
+	_check("kicking the sluice's wheel opens the gate", not sluice.charged)
+	await _step(int(sluice.FLOOD_TIME * 60.0) + 10)
 
 	# F7. Floor 3: knock a guard into a casting mould and he burns; carts run people down; tanks quench.
 	scene._load_floor(2)
@@ -2801,7 +2814,7 @@ func _floor_events() -> void:
 	_check("events never come on wave 1, a boss wave, or two waves running; about a third of waves",
 		not bad and started > 40 and started < 110, [bad, started])
 
-	# The Penance Cells: lights out, and back on when the wave is cleared.
+	# The Holding Cells: lights out, and back on when the wave is cleared.
 	scene.debug_start_wave(2)
 	await _step(3)
 	ev.wave_started(scene.wave, false, "lights_out")

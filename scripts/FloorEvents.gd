@@ -3,7 +3,7 @@ extends Node2D
 ## themed to where you are. Never on a boss wave, never two waves running, and never before
 ## wave 2. An event lasts until the wave is cleared.
 ##
-##   The Penance Cells   LIGHTS OUT       the wall torches gutter out (the braziers stay lit)
+##   The Holding Cells   LIGHTS OUT       the wall torches gutter out (the braziers stay lit)
 ##   The Weeping Cistern FLOOD SURGE      a stretch of floor floods: wet floor carries lightning
 ##   The Cinder Foundry  MOLTEN SPILL     a mould cracks: a pool of molten iron spreads near you
 ##                                        (glowing cracks warn you a few seconds first)
