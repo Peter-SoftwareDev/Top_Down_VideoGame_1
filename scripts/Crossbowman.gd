@@ -24,6 +24,8 @@ func _ready() -> void:
 	chase_speed = 105.0
 	recover_time = 0.5
 	ranged = true
+	footing_max = 3.0
+	can_brace = false
 	super._ready()
 
 func _make_sprite() -> Node2D:
@@ -58,6 +60,10 @@ func _choose_attack() -> bool:
 	_set_state(State.WINDUP)
 	return true
 
+## The aim line is his tell.
+func windup_tell() -> String:
+	return ""
+
 func _start_attack() -> void:
 	# Someone stepped into the line while he aimed: hold fire (he won't shoot a friend).
 	if hunting and _player_alive() and friend_in_line(global_position + facing * (global_position.distance_to(player.global_position) + 10.0)):
@@ -90,7 +96,7 @@ func _do_chase(delta: float) -> void:
 			velocity = Vector2.ZERO
 			_set_state(State.SHOUT)
 			return
-		if _choose_attack():
+		if off_balance_t <= 0.0 and _choose_attack():
 			return
 	if squad_role == "behind" and squad_spot != Vector2.INF and Time.get_ticks_msec() - squad_spot_ms < 800:
 		# Behind the shield wall.

@@ -89,7 +89,6 @@ const SLASH_DAMAGE := 1
 const SLASH_KNOCK := 140.0
 const SLASH_COOLDOWN := 0.3
 # Combat branch: weapons live in Arsenal.gd (stats per level, racks, forks).
-const COMBO_WINDOW := 0.55          # Swing again within this to continue the combo.
 const PERFECT_DODGE_REACH := 80.0   # Dodge this close to an attack about to land: perfect dodge.
 ## Combat branch: the blade loadout kicks instead of throwing rocks.
 @export var brawler_kit: bool = true
@@ -183,6 +182,42 @@ var combo_timer := 0.0
 var crit_ready := false
 var swing_dir := Vector2.RIGHT
 var shake := 0.0
+## Camera kick: a push of the view along a blow (yours or theirs) that springs back.
+var _cam_kick := Vector2.ZERO
+## A red flash round the screen's edge when you're hurt (the HUD draws it).
+var hurt_flash := 0.0
+## Hit-stop by weight (real seconds of near-freeze): a cut, a heavy blow, the blow that kills.
+const STOP_LIGHT := 0.06
+const STOP_HEAVY := 0.11
+const STOP_KILL := 0.05
+const STOP_PARRY := 0.16
+
+## COMMITTED ATTACKS (melee). Holding the button no longer swings over and over.
+##   TAP     a light blow. Tap again in rhythm (as the last one finishes, not while it's still
+##           going) and the chain goes on to its finisher. Mash, and the chain breaks: you're
+##           back to the opener, and guards brace against the same clumsy opener (Enemy.gd).
+##   HOLD    wind up a heavy blow (you walk slowly); let go to strike. Full power at
+##           HEAVY_CHARGE: more damage, a big knock, and it breaks a man's footing and guard.
+## A chain's last hit and a heavy blow leave you OPEN for a moment (no attacking; a dodge
+## still cancels it), and so does a blow that hits nothing. They pounce on openings.
+const TAP_TIME := 0.16
+const HEAVY_CHARGE := 0.45
+const HEAVY_SLOW := 0.5
+const CHAIN_WINDOW := 0.3
+const CHAIN_BUFFER := 0.08
+const FINISH_RECOVERY := 0.3
+const HEAVY_RECOVERY := 0.3
+const WHIFF_RECOVERY := 0.12
+## How much a blow unsettles (see Enemy.gd, footing): a light cut 1, a chain's end 2, a full
+## heavy 4, times the weapon's weight.
+const FOOT_MULT := {"maul": 2.0, "skillet": 1.5, "flail": 1.5, "pike": 1.2}
+const KICK_FOOT := 1.0
+var _press_t := -1.0
+var _charge := 0.0
+var _queued := false
+var _mashed := false
+var _swing_sloppy := false
+var open_t := 0.0
 var feet: Area2D
 var sprite: Node2D
 var overlay: Node2D
@@ -328,6 +363,7 @@ func _physics_process(delta: float) -> void:
 		if _smash_timer <= 0.0:
 			_land_smash()
 	combo_timer = maxf(combo_timer - delta, 0.0)
+	open_t = maxf(open_t - delta, 0.0)
 	if combo_timer <= 0.0:
 		combo_step = 0
 	if charges < secondary_max_charges:
@@ -365,6 +401,8 @@ func _physics_process(delta: float) -> void:
 			speed *= 1.25
 		if drawing:
 			speed *= 0.55   # Drawing a bow: slow, steady steps.
+		if _charge > 0.0:
+			speed *= HEAVY_SLOW   # Winding up a heavy blow.
 		if shocked > 0.0:
 			speed *= 0.3
 		if manacled > 0.0:
@@ -388,6 +426,7 @@ func _physics_process(delta: float) -> void:
 			charge_cd = 0.0
 		if menu_open:
 			drawing = false   # Clicking the trees' buttons mustn't swing or kick.
+			_cancel_attack_input()
 		elif loadout == Loadout.CROSSBOW:
 			if Input.is_action_just_pressed("primary"):
 				use_primary()
@@ -404,6 +443,8 @@ func _physics_process(delta: float) -> void:
 		elif brawler_kit and Arsenal.WEAPONS[weapon].kind != "melee":
 			if Input.is_action_just_pressed("primary"):
 				use_primary()
+		elif brawler_kit:
+			_melee_input(delta)
 		elif Input.is_action_pressed("primary"):
 			use_primary()
 		if upgrades.has("chargekick") and brawler_kit and not menu_open:
@@ -685,11 +726,17 @@ func _update_sprite(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	if camera != null:
-		camera.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake
+		camera.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake + _cam_kick
 	shake = move_toward(shake, 0.0, 30.0 * delta)
+	_cam_kick = _cam_kick.lerp(Vector2.ZERO, 1.0 - exp(-16.0 * delta))
+	hurt_flash = maxf(hurt_flash - delta, 0.0)
 
 func add_shake(amount: float) -> void:
 	shake = maxf(shake, amount)
+
+## Push the view `px` pixels along `dir`; it springs back over about a fifth of a second.
+func kick_camera(dir: Vector2, px: float) -> void:
+	_cam_kick = (_cam_kick + dir.normalized() * px).limit_length(12.0)
 
 # --- Actions ---------------------------------------------------------------------
 
@@ -1023,6 +1070,8 @@ func start_dodge(dir: Vector2) -> void:
 			_dodge_chain = 0
 		_last_dodge_ms = Time.get_ticks_msec()
 	Sfx.play(self, "dodge")
+	_cancel_attack_input()
+	open_t = 0.0   # A dodge gets you out of an opening.
 	if burn_time > 0.0:
 		extinguish_fire("rolled it out")
 	drawing = false
@@ -1061,6 +1110,7 @@ func _shove() -> void:
 	# A scuff of dust where the planted foot pushes off.
 	Fx.ring(self, global_position + aim * 10.0 + Vector2(0, 6), 14.0, Color(0.7, 0.62, 0.5, 0.5))
 	var hit := false
+	var launched := false
 	var force := kick_force * (1.6 if crit_ready else 1.0) * _kick_power
 	var haymaker := _kick_power >= 1.8
 	if haymaker:
@@ -1082,8 +1132,18 @@ func _shove() -> void:
 				e.take_damage(dmg, "blade", false)
 				if e.is_dying():
 					continue
-			e.apply_knockback(aim * force, kick_stun)
+			if e.has_method("off_balance") and e.off_balance():
+				# Off balance: nothing to brace against. He goes flying.
+				e.launch(aim * force, kick_stun + 0.5)
+				launched = true
+			else:
+				e.apply_knockback(aim * force, kick_stun)
+				if e.has_method("unsettle") and not e.is_dying():
+					e.unsettle(KICK_FOOT, aim)
 			Sfx.play(e, "hit_blunt" if e.is_in_group("enemy") else "crate_hit", Vector2.INF, -2.0)
+			if e.has_method("flinch"):
+				e.flinch(aim, 6.0)
+			Fx.sparks(e, e.global_position + Vector2(0, -6), aim, "blunt")
 			hit = true
 	# Braziers tip over and spill their coals; Rift coils discharge.
 	for k in get_tree().get_nodes_in_group("kickable"):
@@ -1095,7 +1155,115 @@ func _shove() -> void:
 	if hit:
 		crit_ready = false
 		add_shake(4.0)
-		Fx.hitstop(self, 0.06, 0.05)
+		kick_camera(aim, 7.0 if launched else (5.0 if haymaker else 3.5))
+		Fx.hitstop(self, STOP_HEAVY if haymaker or launched else STOP_LIGHT, 0.05)
+		if launched:
+			Sfx.play(self, "smash", Vector2.INF, -6.0, 1.3)
+
+# --- Committed attacks ---------------------------------------------------------------
+
+## Tap for light blows in rhythm, hold for a heavy one (see TAP_TIME).
+func _melee_input(delta: float) -> void:
+	if Input.is_action_just_pressed("primary"):
+		_press_t = 0.0
+		_charge = 0.0
+	elif _press_t >= 0.0 and Input.is_action_pressed("primary"):
+		_press_t += delta
+		if _press_t >= TAP_TIME and primary_cd <= 0.0 and not is_dead and shocked <= 0.0:
+			var was := _charge
+			_charge = minf(_charge + delta, HEAVY_CHARGE)
+			if was < HEAVY_CHARGE and _charge >= HEAVY_CHARGE:
+				Fx.ring(self, global_position, 30.0, Color(1.0, 0.95, 0.8, 0.9))
+				Sfx.play(self, "ui", Vector2.INF, -8.0, 1.8)
+	elif _press_t >= 0.0:
+		var held := _press_t
+		var charged := _charge
+		_cancel_attack_input()
+		if charged > 0.0:
+			heavy_blow(charged / HEAVY_CHARGE)
+		elif held < TAP_TIME or primary_cd <= 0.0:
+			press_light()
+	if _queued and primary_cd <= 0.0:
+		_queued = false
+		_light_now()
+
+func _cancel_attack_input() -> void:
+	_press_t = -1.0
+	_charge = 0.0
+
+## How far a heavy blow is wound up, 0..1 (for drawing).
+func heavy_ratio() -> float:
+	return clampf(_charge / HEAVY_CHARGE, 0.0, 1.0)
+
+## Open: after a chain's last hit, a heavy blow or a whiff. You can't attack (you can dodge).
+func is_open() -> bool:
+	return open_t > 0.0
+
+## Can a tap right now carry the chain on?
+func chain_window() -> bool:
+	return primary_cd <= 0.0 and combo_timer > 0.0 and combo_step > 0
+
+## A tap. Ready: swing. Just before you're ready: it's queued (that's rhythm). Earlier, in the
+## middle of a swing: you're mashing, and the chain breaks.
+func press_light() -> void:
+	if primary_cd > 0.0:
+		if primary_cd <= CHAIN_BUFFER and open_t <= 0.0:
+			_queued = true
+		else:
+			_mashed = true
+		return
+	_light_now()
+
+func _light_now() -> void:
+	if primary_cd > 0.0 or is_dead or shocked > 0.0:
+		return
+	if _mashed:
+		combo_step = 0
+	_swing_sloppy = _mashed
+	_mashed = false
+	use_primary()
+
+## Let go of a wound-up blow. `k`: how far it was wound up, 0..1.
+func heavy_blow(k: float) -> void:
+	if primary_cd > 0.0 or is_dead or shocked > 0.0 or not brawler_kit or Arsenal.WEAPONS[weapon].kind != "melee":
+		return
+	k = clampf(k, 0.0, 1.0)
+	var st: Dictionary = wstats().duplicate()
+	var hits: int = st.dmg.size()
+	var last := hits - 1
+	var top := 0
+	for d: int in st.dmg:
+		top = maxi(top, d)
+	var anim: String = Arsenal.WEAPONS[weapon].anim
+	if anim == "smash":
+		_swing("slash", 0.38, "smash")
+	elif anim == "thrust":
+		_swing("slash", 0.24, "thrust")
+		hurt_velocity += aim * float(st.get("lunge", 60.0)) * 1.4
+	else:
+		_swing("slash", 0.3, "slash")
+		swing_spin = st.get("spin", false)
+	_swing_sound(anim)
+	Sfx.play(self, "swing_heavy", Vector2.INF, -4.0, 1.25)
+	var dmg := top + (1 if k >= 0.99 else 0)
+	var knock: float = float(st.knock[last]) * (1.2 + 0.5 * k)
+	_swing_arc = st.arc[last]
+	_swing_reach = float(st.reach) * 1.08
+	if crit_ready:
+		dmg *= 2
+		knock *= 1.5
+	st["heavy"] = true
+	st["foot"] = (2.0 + 2.0 * k) * float(FOOT_MULT.get(weapon, 1.0))
+	st["stun"] = maxf(float(st.get("stun", 0.0)), 0.4 * k)
+	primary_cd = float(st.cd[last]) + HEAVY_RECOVERY
+	open_t = primary_cd
+	combo_step = 0
+	combo_timer = 0.0
+	if st.has("delay"):
+		_smash = {"dmg": dmg, "knock": knock, "st": st}
+		_smash_timer = st.delay
+		return
+	_resolve_blow(dmg, knock, true, st)
 
 func _slash() -> void:
 	if not brawler_kit:
@@ -1131,8 +1299,16 @@ func _slash() -> void:
 	if crit_ready:
 		dmg *= 2
 		knock *= 1.5
+	var chain_end := hits >= 2 and step == hits - 1
+	st = st.duplicate()
+	st["sloppy"] = _swing_sloppy
+	st["foot"] = (2.0 if chain_end else 1.0) * float(FOOT_MULT.get(weapon, 1.0))
+	_swing_sloppy = false
+	if chain_end:
+		primary_cd += FINISH_RECOVERY
+		open_t = primary_cd
 	combo_step = (step + 1) % hits
-	combo_timer = COMBO_WINDOW
+	combo_timer = primary_cd + CHAIN_WINDOW
 	if st.has("delay"):
 		# Raise it, bring it down: the blow lands a beat later, where you aimed when you swung.
 		_smash = {"dmg": dmg, "knock": knock, "st": st}
@@ -1182,6 +1358,10 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 	var parried := false
 	var blocked := false
 	var bonged: Array = []
+	var killed := false
+	var parry_at := Vector2.INF
+	var block_at := Vector2.INF
+	var blunt := brawler_kit and (weapon == "maul" or weapon == "flail" or weapon == "skillet")
 	if st.get("reflect", false):
 		_swat_bolts(dir, st)
 	for e in get_tree().get_nodes_in_group("pushable"):
@@ -1194,17 +1374,27 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 				e.parry(dir, upgrades.has("riposte") or st.get("riposte", false))
 				_mark(e)
 				parried = true
+				parry_at = e.global_position
 				continue
 			# A shield stops blows from the front, unless you're swinging something heavy enough.
 			if e.has_method("blocks") and e.blocks(global_position):
-				if st.get("breaks_shields", false):
+				# A maul smashes any guard; a heavy blow smashes a man's brace (not a shield).
+				if st.get("breaks_shields", false) or (st.get("heavy", false) and e.get("guard_up") == null):
 					e.break_guard(dir)
 				else:
 					blocked = true
+					block_at = e.global_position
+					if e.has_method("blocked_blow"):
+						e.blocked_blow()
 					continue
 			_mark(e)
 			e.take_damage(dmg * (2 if last_stand() else 1), "blade")
 			_impact_sound(e, finisher)
+			Fx.sparks(e, e.global_position + Vector2(0, -14), dir, "blunt" if blunt else "steel")
+			if e.is_dying():
+				killed = true
+			elif e.has_method("flinch"):
+				e.flinch(dir, 8.0 if finisher else 5.0)
 			if knock < 0.0:
 				# Yank: pull him in, to land just in front of you.
 				# Speed for a slide that stops about 30 px in front of you (knock friction 1500).
@@ -1214,6 +1404,8 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 				Fx.popup(e, e.global_position + Vector2(0, -30), "YANK", Color(0.9, 0.8, 0.6))
 			else:
 				e.apply_knockback(dir * knock, st.get("stun", 0.0))
+			if brawler_kit and not e.is_dying() and e.has_method("unsettle"):
+				e.unsettle(float(st.get("foot", 2.0 if finisher else 1.0)), dir, st.get("sloppy", false))
 			if weapon == "skillet" and brawler_kit:
 				bonged.append(e)
 			hit = true
@@ -1222,20 +1414,30 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 	if blocked:
 		Fx.popup(self, global_position + Vector2(0, -44), "BLOCKED", Color(0.8, 0.8, 0.85))
 		Sfx.play(self, "shield_block", global_position + dir * 20.0)
+		Fx.sparks(self, block_at.lerp(global_position, 0.4) + Vector2(0, -12), -dir, "block")
 		hurt_velocity = -dir * 220.0
 		combo_step = 0
 		add_shake(3.0)
-		Fx.hitstop(self, 0.05, 0.05)
+		kick_camera(-dir, 4.0)
+		Fx.hitstop(self, STOP_LIGHT, 0.05)
 		return
 	if parried:
 		Fx.popup(self, global_position + Vector2(0, -44), "PARRY", Color(1.0, 0.95, 0.6))
 		Sfx.play(self, "parry", global_position + dir * 16.0)
-		Fx.hitstop(self, 0.12, 0.05)
+		Fx.sparks(self, parry_at.lerp(global_position, 0.5) + Vector2(0, -14), -dir, "parry")
+		Fx.hitstop(self, STOP_PARRY, 0.05)
 		add_shake(5.0)
+		kick_camera(dir, 4.0)
+	if brawler_kit and not hit and not parried:
+		# A blow into thin air: you're open a moment longer.
+		primary_cd += WHIFF_RECOVERY
+		open_t = maxf(open_t, primary_cd)
 	if hit:
 		crit_ready = false
+		var weighty := finisher or blunt
 		add_shake(6.0 if finisher else 2.0)
-		Fx.hitstop(self, 0.09 if finisher else 0.04, 0.05)
+		kick_camera(dir, (6.0 if weighty else 3.0) + (2.0 if killed else 0.0))
+		Fx.hitstop(self, (STOP_HEAVY if weighty else STOP_LIGHT) + (STOP_KILL if killed else 0.0), 0.05)
 
 ## The skillet rings out. With Dinner bell, everyone around is stunned too.
 func _bong(e: Node, st: Dictionary) -> void:
@@ -1457,6 +1659,8 @@ func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 	knocked = true
 	collision_mask = L.PLAYER_KNOCK_MASK
 	add_shake(6.0)
+	kick_camera(global_position - from_pos, 9.0)
+	hurt_flash = 0.35
 	Fx.hitstop(self, 0.08, 0.05)
 	health_changed.emit(health, max_health)
 	if health <= 0:
@@ -1510,6 +1714,22 @@ func _draw() -> void:
 	if dodge_time > 0.0:
 		draw_circle(-dodge_dir * 10.0 + Vector2(0, -10), RADIUS * 0.9, Color(0.86, 0.8, 0.64, 0.25))
 		draw_circle(-dodge_dir * 20.0 + Vector2(0, -10), RADIUS * 0.75, Color(0.86, 0.8, 0.64, 0.12))
+	_draw_attack_cues()
+
+## On the floor round your feet: a heavy blow winding up (an arc filling round you, white when
+## it's full), and the chain's beat (a bright notch where you're aiming while a tap carries on).
+func _draw_attack_cues() -> void:
+	draw_set_transform(Vector2(0, 2), 0.0, Vector2(1.0, 0.45))
+	var r := RADIUS + 10.0
+	if _charge > 0.0:
+		var k := heavy_ratio()
+		var full := k >= 1.0
+		draw_arc(Vector2.ZERO, r, 0.0, TAU, 32, Color(0, 0, 0, 0.35), 4.0)
+		draw_arc(Vector2.ZERO, r, -PI * 0.5, -PI * 0.5 + TAU * k, 32, Color(1, 1, 1, 0.95) if full else Color(1.0, 0.8, 0.45, 0.85), 4.0 if full else 3.0)
+	elif chain_window():
+		var a := aim.angle()
+		draw_arc(Vector2.ZERO, r, a - 0.45, a + 0.45, 8, Color(1.0, 0.95, 0.7, 0.9), 3.0)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 ## On top of the sprite: swing arcs, the weapon and aim guides.
 func _draw_overlay() -> void:

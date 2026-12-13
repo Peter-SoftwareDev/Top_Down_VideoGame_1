@@ -3,6 +3,7 @@ extends RefCounted
 
 const FloatText = preload("res://scripts/fx/FloatText.gd")
 const Ring = preload("res://scripts/fx/Ring.gd")
+const Sparks = preload("res://scripts/fx/Sparks.gd")
 const Pickup = preload("res://scripts/Pickup.gd")
 const L = preload("res://scripts/Layers.gd")
 
@@ -25,6 +26,35 @@ static func ring(node: Node, pos: Vector2, radius: float, color: Color) -> void:
 	r.color = color
 	r.position = pos
 	_layer(node).add_child(r)
+
+## A burst of streaks from a hit, flying mostly along `dir`. `kind`: "steel" (a blade's
+## sparks), "blunt" (chips and dust), "parry" (a bright shower), "block" (sparks off a shield).
+static func sparks(node: Node, pos: Vector2, dir: Vector2, kind: String = "steel") -> void:
+	var s := Sparks.new()
+	s.position = pos
+	s.dir = dir.normalized() if dir != Vector2.ZERO else Vector2.RIGHT
+	match kind:
+		"blunt":
+			s.color = Color(0.85, 0.75, 0.6, 0.9)
+			s.count = 7
+			s.speed = 200.0
+			s.length = 4.0
+			s.width = 3.0
+			s.spread = 1.2
+		"parry":
+			s.color = Color(1.0, 0.95, 0.6)
+			s.count = 10
+			s.speed = 340.0
+			s.length = 9.0
+			s.spread = 1.6
+			s.life = 0.3
+		"block":
+			s.color = Color(0.9, 0.9, 1.0)
+			s.count = 6
+			s.spread = 1.4
+		_:
+			s.color = Color(1.0, 0.92, 0.7)
+	_layer(node).add_child(s)
 
 ## A sound in the world. Unaware enemies inside the radius come to investigate.
 static func noise(node: Node, pos: Vector2, radius: float) -> void:

@@ -11,6 +11,11 @@ const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
 const Sfx = preload("res://scripts/Sfx.gd")
 const FloodWater = preload("res://scripts/FloodWater.gd")
+const Icons = preload("res://scripts/Icons.gd")
+const Player = preload("res://scripts/Player.gd")
+
+## How close the player has to be before the gate shows how to work it.
+const HINT_RANGE := 190.0
 
 ## The channel, relative to the gate: the surge runs along `flow` from the gate to its far end.
 @export var channel: Rect2 = Rect2(-60, 20, 120, 400)
@@ -28,6 +33,16 @@ var _flood_left := 0.0
 var _swept: Array = []
 var _t := 0.0
 var _world_rect := Rect2()
+var _hint := 0.0   # 0..1: fades in as the player comes near a charged gate.
+var _wheel: Node2D = null
+
+## The release wheel is a kick target of its own, so kicking the wheel (the obvious thing to
+## kick) works as well as kicking the boards.
+class Wheel extends Node2D:
+	var gate: Node = null
+	var radius := 18.0
+	func kicked(dir: Vector2, by: Node = null) -> bool:
+		return gate.kicked(dir, by)
 
 func _ready() -> void:
 	if Engine.is_editor_hint():
@@ -36,6 +51,17 @@ func _ready() -> void:
 	add_to_group("sluice")
 	z_index = 2
 	flow = flow.normalized()
+	_wheel = Wheel.new()
+	_wheel.gate = self
+	_wheel.position = wheel_pos()
+	_wheel.add_to_group("kickable")
+	add_child(_wheel)
+
+## Where the release wheel sits, relative to the gate.
+func wheel_pos() -> Vector2:
+	var across := Vector2(-flow.y, flow.x)
+	var half := absf(channel.size.dot(across)) * 0.5 + 8.0
+	return across * (half + 12.0) - flow * 6.0
 
 func world_channel() -> Rect2:
 	return Rect2(global_position + channel.position, channel.size)
@@ -75,6 +101,13 @@ func _physics_process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
 	_t += delta
+	var player := get_tree().get_first_node_in_group("player")
+	var near: bool = charged and player != null and not player.is_dead \
+		and minf(player.global_position.distance_to(global_position), player.global_position.distance_to(global_position + wheel_pos())) < HINT_RANGE
+	var was := _hint
+	_hint = move_toward(_hint, 1.0 if near else 0.0, delta * 4.0)
+	if _hint > 0.0 or was > 0.0:
+		queue_redraw()
 	if _front >= 0.0:
 		_front += SURGE_SPEED * delta
 		_sweep()
@@ -139,7 +172,9 @@ func _draw() -> void:
 		draw_line(a * 0.9, a * 0.6, Color(0.3, 0.21, 0.13), 7.0)
 		draw_line(b * 0.9, b * 0.65, Color(0.3, 0.21, 0.13), 7.0)
 	# The release: a wheel at one side of the gate.
-	var lever := b + across * 12.0 - flow * 6.0
+	var lever := wheel_pos()
+	if _hint > 0.0:
+		_draw_hint(lever, half, across)
 	draw_circle(lever, 9.0, Color(0.16, 0.14, 0.14))
 	draw_arc(lever, 7.0, 0.0, TAU, 14, Color(0.5, 0.42, 0.3) if charged else Color(0.3, 0.28, 0.26), 2.0)
 	for k in 3:
@@ -166,3 +201,25 @@ func _draw() -> void:
 			var s := (k / 7.0 - 0.5) * (half * 2.0 - 20.0)
 			draw_circle(front_pos + across * s + flow * sin(_t * 20.0 + k) * 3.0, 4.0, Color(1, 1, 1, 0.7))
 		cr = cr   # (the flooded channel itself is drawn by FloodWater)
+
+## Near a charged gate: the wheel glows, arrows run down the channel to show where the water
+## will go, and over the wheel a boot and the kick button say what to do. No words.
+func _draw_hint(lever: Vector2, half: float, across: Vector2) -> void:
+	var a := _hint
+	var pulse := 0.5 + 0.5 * sin(_t * 6.0)
+	draw_circle(lever, 15.0 + pulse * 3.0, Color(1.0, 0.8, 0.35, 0.18 * a))
+	draw_arc(lever, 13.0 + pulse * 3.0, 0.0, TAU, 24, Color(1.0, 0.85, 0.4, 0.8 * a), 2.0)
+	# Chevrons marching down the channel.
+	var w := minf(half * 0.7, 40.0)
+	var n := int(_length() / 70.0)
+	for i in n:
+		var t := fmod(i * 70.0 + _t * 90.0, _length() - 20.0) + 20.0
+		var c := flow * t
+		var fade := a * (1.0 - t / _length()) * 0.6
+		draw_polyline(PackedVector2Array([c - across * w - flow * 12.0, c, c + across * w - flow * 12.0]), Color(0.7, 0.9, 1.0, fade), 3.0)
+	# Above the wheel: boot + kick button.
+	var up := lever + Vector2(0, -34)
+	draw_rect(Rect2(up - Vector2(30, 14), Vector2(60, 28)), Color(0.04, 0.035, 0.04, 0.75 * a))
+	draw_rect(Rect2(up - Vector2(30, 14), Vector2(60, 28)), Color(1.0, 0.85, 0.4, 0.55 * a), false, 1.5)
+	Icons.draw(self, "boot", up + Vector2(-13, 0), 0.85, Color(1, 1, 1, a))
+	Icons.control(self, "RMB", "LT", Player.using_pad, up + Vector2(14, 0), 18.0, Color(1, 1, 1, a))

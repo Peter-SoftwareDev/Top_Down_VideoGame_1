@@ -15,7 +15,7 @@ Coordinates are in pixels within the floor (0,0 top-left, 2200 x 2000). Rectangl
 (x0, y0, x1, y1). The outer walls are added automatically, with a sealed gate in the middle
 of the sides listed in `gates` (they open when the run is won and every floor joins up).
 
-  1  The Penance Cells   the Gaolwarden    cell rows, the Judgement Hall, oubliettes, the Drop
+  1  The Holding Cells   the Gaolwarden    cell rows, the Judgement Hall, oubliettes, the Drop
   2  The Weeping Cistern the Sluice Mother a great reservoir, rotten catwalks, three sluices
   3  The Cinder Foundry  the Forgemaster   casting moulds, quench tanks, ore carts, a pipe maze
   4  The Arena           the Pit Master    a sand ring ringed by the Drop, the stands, kennels
@@ -122,10 +122,10 @@ WEAPONS = ["skillet", "sling", "sword", "flail", "pike", "crossbow", "maul", "bo
 
 
 # =============================================================================================
-# 1. THE PENANCE CELLS (the Gaolwarden)
+# 1. THE HOLDING CELLS (the Gaolwarden)
 # =============================================================================================
 def prison():
-    L = Layout("prison", "THE PENANCE CELLS", "Floor 1  -  the Gaolwarden's prison", 1, (0, 0), "ES")
+    L = Layout("prison", "THE HOLDING CELLS", "Floor 1  -  the Gaolwarden's prison", 1, (0, 0), "ES")
     # Dividers: a cross wall at y 920; the Judgement Hall's side walls; the south wing's walls.
     L.walls_with_gaps(True, 920, 0, W, [(300, 420), (1040, 1160), (1780, 1900)])
     L.walls_with_gaps(False, 720, 0, 900, [(380, 500)])
