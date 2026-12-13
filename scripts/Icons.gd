@@ -37,6 +37,17 @@ static func for_item(kind: String, item: String, slot: String = "") -> String:
 			return slot
 	return kind
 
+## Icon `name` as a texture of its own (for a Button's icon), or null.
+static func texture(name: String) -> Texture2D:
+	_load()
+	if _tex == null or not _index.has(name):
+		return null
+	var i: int = int(_index[name])
+	var a := AtlasTexture.new()
+	a.atlas = _tex
+	a.region = Rect2((i % _cols) * _size, (i / _cols) * _size, _size, _size)
+	return a
+
 ## Draw icon `name` centred at `at`, `scale` times its 24 px size.
 static func draw(ci: CanvasItem, name: String, at: Vector2, scale: float = 1.0, tint: Color = Color.WHITE) -> void:
 	_load()

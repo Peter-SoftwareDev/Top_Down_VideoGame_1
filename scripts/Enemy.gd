@@ -177,6 +177,8 @@ var crush_dmg := 0
 ## Having landed a blow on you, he steps back for a moment and gives you room.
 const BACK_OFF_TIME := 0.9
 var back_off_t := 0.0
+## "Hungry" wave (WaveMods.gd): nobody drops food.
+var drops_food := true
 ## Flinch: the sprite jolts back along a blow for a moment (purely visual).
 const FLINCH_DECAY := 160.0
 var _flinch := Vector2.ZERO
@@ -1306,7 +1308,7 @@ func _die(cause: String) -> void:
 		_:
 			# Bolts stuck in the guard drop where it falls. In a pit or water they're lost.
 			Fx.drop(self, global_position, "bolt", embedded_bolts)
-			if hunting and randf() < 0.3:
+			if hunting and drops_food and randf() < 0.3:
 				Fx.drop(self, global_position + Vector2(8, 4), "food", 1)
 			if cause == "sneak":
 				Fx.popup(self, above, "SNEAK KILL", Color(0.75, 1.0, 0.6))

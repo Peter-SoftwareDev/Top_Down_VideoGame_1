@@ -121,6 +121,12 @@ const SquadScript = preload("res://scripts/Squad.gd")
 ## The hunters' squad brain (the wave game): who attacks, flanks and cuts you off.
 var squad: Node
 var temper_rng := RandomNumberGenerator.new()
+## Wave modifiers (WaveMods.gd): offered for the next wave, chosen ones, and the wave's own.
+const WaveMods = preload("res://scripts/WaveMods.gd")
+var mod_rng := RandomNumberGenerator.new()
+var mods_offered: Array = []
+var mods_next: Array = []
+var mods_active: Array = []
 const MusicScript = preload("res://scripts/Music.gd")
 ## The layered fight music (the wave game only; the stealth room keeps its silence).
 var music: Node
@@ -477,7 +483,15 @@ func _spawn_wave() -> void:
 		get_tree().call_group("repairable", "rearm")   # New boards on the catwalks.
 	_new_challenge()
 	_tutorial()
+	mods_active = mods_next.duplicate()
+	mods_next.clear()
+	mods_offered.clear()
+	player.extra_hurt = 1 if mods_active.has("glass") else 0
 	var roster := _wave_roster(wave)
+	if mods_active.has("crowd"):
+		for k in 4: roster.append(GUARD_SCENE)
+	if mods_active.has("bolts"):
+		for k in 2: roster.append(XBOW_SCENE)
 	# Come in from doorways a fair way off (not on top of you, not across the whole map).
 	var spots := _spawn_points()
 	spots.sort_custom(func(a, b): return absf(a.distance_to(player.global_position) - SPAWN_DIST) < absf(b.distance_to(player.global_position) - SPAWN_DIST))
@@ -505,6 +519,7 @@ func _spawn_wave() -> void:
 		e.start_hunting()
 		if wave >= 6:
 			e.lunge_damage = 2   # Late waves hit twice as hard.
+		_apply_mods(e)
 		if boss:
 			_announce_boss(e)
 	wave_alive = roster.size()
@@ -522,7 +537,29 @@ func _spawn_wave() -> void:
 
 ## How many may be on the floor at once this wave (the rest wait in reserve).
 func floor_cap() -> int:
-	return mini(FLOOR_CAP_BASE + wave / 4, FLOOR_CAP_MAX)
+	return mini(FLOOR_CAP_BASE + wave / 4, FLOOR_CAP_MAX) + (4 if mods_active.has("crowd") else 0)
+
+## This wave's modifiers, on a hunter who's just joined.
+func _apply_mods(e: Node) -> void:
+	if mods_active.has("sharp"):
+		e.lunge_damage += 1
+	if mods_active.has("quick"):
+		e.windup_time *= 0.75
+	if mods_active.has("steady") and e.footing_max > 0.0:
+		e.footing_max *= 1.5
+		e.footing = e.footing_max
+	if mods_active.has("hungry"):
+		e.drops_food = false
+
+## Take or drop one of the modifiers offered for the next wave.
+func toggle_mod(id: String) -> void:
+	if not mods_offered.has(id):
+		return
+	if mods_next.has(id):
+		mods_next.erase(id)
+	else:
+		mods_next.append(id)
+	Sfx.ui(self, "coins" if mods_next.has(id) else "ui", -6.0)
 
 ## Wave-dependent stats for a hunter about to join.
 func _dress_for_wave(e: Node, sc: Variant) -> void:
@@ -545,6 +582,7 @@ func _call_reserve() -> void:
 	e.start_hunting()
 	if wave >= 6:
 		e.lunge_damage = 2
+	_apply_mods(e)
 	e.pay = maxi(MIN_PAY, roundi(pay_rate * e.pay_weight))
 	Temperament.assign([e], wave, temper_rng)
 
@@ -560,7 +598,7 @@ func _share_pool() -> void:
 			total += e.pay_weight
 	if total <= 0.0:
 		return
-	pay_rate = float(POOL_BASE + POOL_PER_WAVE * wave) / total
+	pay_rate = float(POOL_BASE + POOL_PER_WAVE * wave) * WaveMods.purse_mult(mods_active) / total
 	for e in fighters:
 		e.pay = maxi(MIN_PAY, roundi(pay_rate * e.pay_weight))
 
@@ -696,6 +734,10 @@ func _wave_cleared() -> void:
 	if _cleared_wave == wave:
 		return   # Already cleared (a boss's helpers fleeing one by one count down past zero).
 	_cleared_wave = wave
+	mods_active.clear()
+	player.extra_hurt = 0
+	mods_next.clear()
+	mods_offered = WaveMods.offer(mod_rng, wave + 1, BOSS_WAVES.keys())
 	if events != null:
 		events.end_event()
 	if music != null:

@@ -73,6 +73,8 @@ const HIT_GRACE := 0.9
 var grace_t := 0.0
 ## How many times you've fallen in (pits, water, molten iron): for the playtest bot.
 var falls := 0
+## "Glass" wave (WaveMods.gd): every hit on you does this much more.
+var extra_hurt := 0
 const SWING_FX_TIME := 0.15
 const HURT_FRICTION := 1400.0
 # Falling
@@ -1693,6 +1695,7 @@ func _light_arrow(delta: float) -> void:
 func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 	if is_dead or invuln > 0.0 or dodge_time > 0.0 or god:
 		return
+	amount += extra_hurt
 	if armor > 0:
 		var absorbed := mini(armor, amount)
 		armor -= absorbed

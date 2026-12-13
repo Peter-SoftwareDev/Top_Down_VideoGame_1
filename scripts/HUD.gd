@@ -2,6 +2,7 @@ extends CanvasLayer
 
 const Player = preload("res://scripts/Player.gd")
 const Icons = preload("res://scripts/Icons.gd")
+const WaveMods = preload("res://scripts/WaveMods.gd")
 const Arsenal = preload("res://scripts/Arsenal.gd")
 ## Health, loadout, cooldowns, room status, kill tally and controls.
 
@@ -318,6 +319,8 @@ func _draw_wave_box(vp: Vector2, light: Color) -> void:
 		extra.append(["event", main.events.display_name()])
 	if not main.challenge.is_empty():
 		extra.append(["crowd", ""])
+	if not main.mods_active.is_empty():
+		extra.append(["mods", ""])
 	var h := 14.0 + (2 + extra.size()) * 26.0
 	var w := 270.0
 	var x0 := vp.x - w - 12.0
@@ -337,7 +340,15 @@ func _draw_wave_box(vp: Vector2, light: Color) -> void:
 	_text(Vector2(x0 + 110, y), "%d  /  best %d" % [main.score, maxi(main.best_score, main.score)], 12, Color(0.65, 0.63, 0.58))
 	for e in extra:
 		y += 26.0
-		if e[0] == "crowd":
+		if e[0] == "mods":
+			# This wave's modifiers as icons, and what they do to the purse.
+			var mx := x0 + 20.0
+			for id: String in main.mods_active:
+				var m: Dictionary = WaveMods.MODS[id]
+				Icons.draw(canvas, m.icon, Vector2(mx, y - 5), 0.9, m.tint)
+				mx += 26.0
+			_text(Vector2(mx + 4, y), "x%.2f" % WaveMods.purse_mult(main.mods_active), 13, Color(1.0, 0.85, 0.4))
+		elif e[0] == "crowd":
 			var ch: Dictionary = main.challenge
 			Icons.draw(canvas, "crowd", Vector2(x0 + 20, y - 5), 0.9)
 			var st := "DONE" if ch.done else ("failed" if ch.failed else "%d/%d" % [ch.have, ch.need])

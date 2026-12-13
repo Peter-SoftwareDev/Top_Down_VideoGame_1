@@ -1260,6 +1260,7 @@ func _run() -> void:
 	await _committed_attacks()
 	await _weapon_jobs()
 	await _breathing_room()
+	await _wave_mods()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -3916,4 +3917,87 @@ func _breathing_room() -> void:
 	_check("...nobody starts an attack on you meanwhile, and he steps back", not attacked and g.global_position.distance_to(p.global_position) > d0 + 10.0,
 		[attacked, d0, g.global_position.distance_to(p.global_position)])
 	g.queue_free()
+	await _step(2)
+
+## Wave modifiers (WaveMods.gd): risk for reward, chosen between waves.
+func _wave_mods() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.debug_start_wave(7)
+	await _step(3)
+	var plain_rate: float = scene.pay_rate
+	var plain_cap: int = scene.floor_cap()
+	scene.debug_panel.clear_wave()
+	for i in 120:
+		await physics_frame
+		if scene.drafting:
+			break
+	var offered: Array = scene.mods_offered.duplicate()
+	var uniq := {}
+	for id in offered:
+		uniq[id] = true
+	_check("after a wave: three different modifiers are offered for the next", offered.size() == 3 and uniq.size() == 3, offered)
+	# The cards are in the break screen; clicking one takes it.
+	var cards: Array = []
+	for t in scene.get_children():
+		if t.has_method("_mods_row"):
+			for b in t.find_children("*", "Button", true, false):
+				if b.toggle_mode:
+					cards.append(b)
+	_check("...shown as cards in the break screen", cards.size() == 3, cards.size())
+	if cards.size() == 3:
+		cards[0].button_pressed = true
+		_check("...clicking a card takes it", scene.mods_next.size() == 1, scene.mods_next)
+		cards[0].button_pressed = false
+		_check("...clicking again drops it", scene.mods_next.is_empty(), scene.mods_next)
+	# Take every modifier there is (by hand, for the test) and check what each does.
+	scene.mods_offered = ["sharp", "quick", "crowd", "bolts", "steady", "glass", "hungry"]
+	for id in scene.mods_offered:
+		scene.toggle_mod(id)
+	scene.debug_start_wave(7)
+	await _step(3)
+	var g: Node = null
+	for e in get_nodes_in_group("enemy"):
+		if e.get_script().resource_path.ends_with("Enemy.gd") and not e.is_dying():
+			g = e
+			break
+	var xb := 0
+	for e in get_nodes_in_group("enemy"):
+		if e.get_script().resource_path.ends_with("Crossbowman.gd"):
+			xb += 1
+	for sc in scene.reserve:
+		if sc == scene.XBOW_SCENE:
+			xb += 1
+	var base_xb := 0
+	for sc in scene._wave_roster(7):
+		if sc == scene.XBOW_SCENE:
+			base_xb += 1
+	_check("the modifiers take hold: sharper, quicker, steadier men who drop no food, and you're glass",
+		g.lunge_damage >= 3 and g.windup_time < 0.4 and g.footing_max >= 6.0 and not g.drops_food and p.extra_hurt == 1,
+		[g.lunge_damage, g.windup_time, g.footing_max, g.drops_food, p.extra_hurt])
+	_check("...a swarm (four more, more room on the floor) and two more crossbowmen",
+		scene.wave_alive == scene._wave_roster(7).size() + 6 and scene.floor_cap() == plain_cap + 4 and xb == base_xb + 2,
+		[scene.wave_alive, scene._wave_roster(7).size(), scene.floor_cap(), xb, base_xb])
+	_check("...and the purse grows by their bonuses", scene.pay_rate > plain_rate * 2.0, [plain_rate, scene.pay_rate])
+	scene.debug_panel.clear_wave()
+	for i in 120:
+		await physics_frame
+		if scene.drafting:
+			break
+	_check("they last one wave", scene.mods_active.is_empty() and p.extra_hurt == 0, [scene.mods_active, p.extra_hurt])
+	# Nothing's offered before a boss wave.
+	scene.debug_start_wave(4)
+	await _step(3)
+	scene.debug_panel.clear_wave()
+	for i in 120:
+		await physics_frame
+		if scene.drafting:
+			break
+	_check("no modifiers before a boss wave", scene.mods_offered.is_empty(), scene.mods_offered)
+	if scene.drafting:
+		scene.toggle_trees()
 	await _step(2)

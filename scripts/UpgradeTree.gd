@@ -10,6 +10,10 @@ extends CanvasLayer
 const Sfx = preload("res://scripts/Sfx.gd")
 
 const Arsenal = preload("res://scripts/Arsenal.gd")
+const WaveMods = preload("res://scripts/WaveMods.gd")
+const Icons = preload("res://scripts/Icons.gd")
+const RISK := Color(0.85, 0.35, 0.3)
+var _mods_total: Label
 
 signal bought(id: String)
 signal closed
@@ -229,6 +233,9 @@ func _build() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)
 	head.add_child(_label("Points:  %d" % main.purse, 22, Color(1.0, 0.85, 0.4)))
+	var mods := _mods_row()
+	if mods != null:
+		column.add_child(mods)
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
@@ -270,6 +277,49 @@ func _build() -> void:
 	bottom.add_child(go)
 	if pad:
 		go.grab_focus.call_deferred()   # So the d-pad can move round the buttons.
+
+## Risk for reward (WaveMods.gd): the modifiers offered for the next wave, as icon cards. Click
+## to take one (it lights red), again to drop it. The purse multiplier shows on the right.
+func _mods_row() -> Control:
+	var offered: Array = main.get("mods_offered") if main.get("mods_offered") != null else []
+	if offered.is_empty():
+		return null
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 10)
+	h.add_child(_label("Next wave", 16, Color(0.95, 0.75, 0.6)))
+	for id: String in offered:
+		var m: Dictionary = WaveMods.MODS[id]
+		var b := Button.new()
+		b.toggle_mode = true
+		b.icon = Icons.texture(m.icon)
+		b.expand_icon = true
+		b.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		b.text = "%s  +%d%%" % [m.label, roundi(float(m.bonus) * 100.0)]
+		b.tooltip_text = m.desc
+		b.custom_minimum_size = Vector2(150, 46)
+		b.add_theme_color_override("icon_normal_color", m.tint)
+		b.add_theme_color_override("icon_pressed_color", m.tint)
+		b.add_theme_color_override("icon_hover_color", m.tint)
+		b.add_theme_color_override("icon_hover_pressed_color", m.tint)
+		b.button_pressed = main.mods_next.has(id)
+		_style(b, b.button_pressed, RISK)
+		b.focus_mode = Control.FOCUS_ALL   # The d-pad can reach these.
+		b.toggled.connect(func(_on: bool) -> void:
+			main.toggle_mod(id)
+			_style(b, main.mods_next.has(id), RISK)
+			b.focus_mode = Control.FOCUS_ALL
+			_update_mods_total())
+		h.add_child(b)
+	_mods_total = _label("", 18, Color(1.0, 0.85, 0.4))
+	h.add_child(_mods_total)
+	_update_mods_total()
+	return h
+
+func _update_mods_total() -> void:
+	if _mods_total != null:
+		var m := WaveMods.purse_mult(main.mods_next)
+		_mods_total.text = "Purse  x%.2f" % m if m > 1.0 else ""
 
 func _panel(title: String, sub: String) -> Array:
 	var panel := PanelContainer.new()
