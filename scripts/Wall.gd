@@ -228,7 +228,8 @@ func _draw_stands(r: Rect2, rng: RandomNumberGenerator) -> void:
 			p += rng.randf_range(9.0, 14.0)
 	draw_rect(r, Color(0.06, 0.05, 0.07), false, 2.0)
 
-## A heavy trestle table: planks and a couple of tankards.
+## A heavy trestle table: planks, and faint rings where tankards have stood (the cups and
+## plates themselves are table_set decor, placed on top).
 func _draw_table(r: Rect2, rng: RandomNumberGenerator) -> void:
 	draw_rect(r.grow(1.0), Color(0.08, 0.06, 0.05))
 	var wide := r.size.x >= r.size.y
@@ -239,5 +240,4 @@ func _draw_table(r: Rect2, rng: RandomNumberGenerator) -> void:
 		draw_rect(pl, Color(0.36, 0.25, 0.15).lerp(Color(0.46, 0.33, 0.2), rng.randf()))
 	for i in 3:
 		var p := r.position + Vector2(rng.randf_range(6, r.size.x - 6), rng.randf_range(5, r.size.y - 5))
-		draw_circle(p, 3.0, Color(0.5, 0.45, 0.38))
-		draw_circle(p, 1.8, Color(0.18, 0.12, 0.08))
+		draw_arc(p, 2.6, 0.0, TAU, 14, Color(0.2, 0.13, 0.08, 0.45), 1.0)

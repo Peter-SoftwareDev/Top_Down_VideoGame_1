@@ -117,8 +117,6 @@ func _draw() -> void:
 	var s := _size()
 	var origin := -s * 0.5 if d.get("anchor", "stand") == "floor" else Vector2(-s.x * 0.5, -s.y)
 	var rect := Rect2(origin, s)
-	if flip:
-		rect = Rect2(Vector2(origin.x + s.x, origin.y), Vector2(-s.x, s.y))
 	if d.get("anchor", "stand") == "stand":
 		# A soft contact shadow so things sit on the floor rather than float over it.
 		var sh := PackedVector2Array()
@@ -126,4 +124,10 @@ func _draw() -> void:
 			var a := TAU * i / 16.0
 			sh.append(Vector2(cos(a) * s.x * 0.5, sin(a) * minf(4.0, s.x * 0.18) - 1.0))
 		draw_colored_polygon(sh, Color(0, 0, 0, 0.28))
+	# Mirrored round the node's own x, so a flipped piece stands exactly where it would unflipped
+	# (a rect with a negative width is drawn a whole width to the side, not mirrored in place).
+	if flip:
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1, 1))
 	draw_texture_rect(texture_for(kind), rect, false)
+	if flip:
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

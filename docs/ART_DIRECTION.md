@@ -188,6 +188,12 @@ selective outline as the people, so a room and the people in it look painted by 
 - **Rugs lie flat, without an outline**: borders, a medallion and a lattice, a fringe at the ends,
   some wear in the middle.
 - **Hangings**: vertical folds that catch the light, a rod with finials, tassels at the hem.
+- **Things on a table sit wholly on its top**: every drawn pixel and the contact shadow inside
+  the tabletop with a pixel or two to spare, nothing hanging off an edge or standing half on it.
+  Set them forward on a narrow table so the tallest cup clears its far edge. `floors.py` refuses
+  to write a floor that breaks this (`check_tabletops`), and the game's tests check the built
+  scenes too. A flipped piece is mirrored round its own position (`Decor.gd`), so flipping
+  never moves it.
 - **Theme each room.** The cells get straw, buckets and chains; the hall gets a runner and
   hangings; working rooms get their tools. Keep saturated colour for hangings and rugs, the
   places a room's owner would have spent money.

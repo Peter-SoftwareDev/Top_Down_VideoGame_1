@@ -1258,9 +1258,45 @@ func _run() -> void:
 	await _feedback_fixes()
 	await _hit_feel()
 	await _committed_attacks()
+	await _tabletops()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
+
+## T1. Cups, plates and candles on a table sit wholly on its top on every floor: nothing hangs
+## off an edge (see check_tabletops in tools/levels/floors.py, which also checks this when the
+## floors are written).
+func _tabletops() -> void:
+	var DecorScript: Script = load("res://scripts/Decor.gd")
+	var WallScript: Script = load("res://scripts/Wall.gd")
+	for path in MainScript.FLOOR_SCENES:
+		var lvl: Node2D = load(path).instantiate()
+		root.add_child(lvl)
+		var tables: Array[Rect2] = []
+		for w in lvl.find_children("*", "", true, false):
+			if w.get_script() == WallScript and w.style == "table":
+				var sz: Vector2 = w.size
+				tables.append(Rect2((w as Node2D).global_position - sz * 0.5, sz))
+		var on_tables := 0
+		var off: Array[String] = []
+		for d in lvl.find_children("*", "", true, false):
+			if d.get_script() != DecorScript:
+				continue
+			var inf: Dictionary = d.info()
+			if inf.get("anchor", "stand") != "stand":
+				continue
+			var sv: Array = inf.get("size", [16, 16])
+			var s := Vector2(float(sv[0]), float(sv[1]))
+			var p: Vector2 = (d as Node2D).global_position
+			var r := Rect2(p - Vector2(s.x * 0.5, s.y), s)
+			for t in tables:
+				if t.intersects(r):
+					on_tables += 1
+					if not t.encloses(r):
+						off.append("%s at %s" % [d.kind, p])
+		_check("everything on a table sits on its top (%s)" % path.get_file(), off.is_empty(), "%d on tables; hanging off: %s" % [on_tables, off])
+		lvl.queue_free()
+		await process_frame
 
 ## Fire and Rift lightning.
 func _elements() -> void:
