@@ -145,6 +145,8 @@ func floor_event() -> void:
 		toggle()
 
 func clear_wave() -> void:
+	main.wave_alive -= main.reserve.size()   # The reserves never come.
+	main.reserve.clear()
 	for e in get_tree().get_nodes_in_group("enemy"):
 		if not e.is_dying():
 			e.take_damage(999, "blade", false)

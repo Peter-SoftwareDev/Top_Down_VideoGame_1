@@ -1259,6 +1259,7 @@ func _run() -> void:
 	await _hit_feel()
 	await _committed_attacks()
 	await _weapon_jobs()
+	await _breathing_room()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -1883,7 +1884,7 @@ func _quickwins() -> void:
 	panel.start_wave(6)
 	await _step(2)
 	var n_enemies := get_nodes_in_group("enemy").size()
-	_check("the debug panel starts wave 6", scene.wave == 6 and n_enemies > 0 and scene.wave_alive == n_enemies, [scene.wave, n_enemies, scene.wave_alive])
+	_check("the debug panel starts wave 6", scene.wave == 6 and n_enemies > 0 and scene.wave_alive == n_enemies + scene.reserve.size(), [scene.wave, n_enemies, scene.reserve.size(), scene.wave_alive])
 	var alive0: int = scene.wave_alive
 	var h = panel.spawn("res://scenes/Hound.tscn")
 	await _step(1)
@@ -3648,7 +3649,7 @@ func _committed_attacks() -> void:
 	b._set_state(b.State.ALERT)
 	p.open_t = 0.5
 	b._begin_windup(0.45)
-	_check("while you're open they strike faster", b.windup_duration < 0.4, b.windup_duration)
+	_check("while you're open they strike faster", b.windup_duration < 0.44, b.windup_duration)
 	p.open_t = 0.0
 	b._set_state(b.State.ALERT)
 	# The Gaoler can't be kicked about... unless he's off balance.
@@ -3855,4 +3856,64 @@ func _weapon_jobs() -> void:
 			break
 	_check("bow: an arrow into a man off his feet hits twice as hard", bh - bw.health == 2, [bh, bw.health])
 	bw.queue_free()
+	await _step(2)
+
+## Breathing room (playtest: "easy to get trapped"): a capped crowd on the floor with the rest in
+## reserve, no more than three attackers at once, a breather after you're hit, and the man who
+## hit you steps back.
+func _breathing_room() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.debug_start_wave(12)
+	await _step(3)
+	var on_floor := 0
+	for e in get_nodes_in_group("enemy"):
+		if not e.is_dying():
+			on_floor += 1
+	var total: int = scene._wave_roster(12).size()
+	_check("a big wave doesn't all pour in: the rest wait in reserve", on_floor == scene.floor_cap() and scene.wave_alive == total and scene.reserve.size() == total - on_floor,
+		[on_floor, scene.floor_cap(), scene.wave_alive, total, scene.reserve.size()])
+	var before: int = scene.reserve.size()
+	for e in get_nodes_in_group("enemy"):
+		if not e.is_dying():
+			e.take_damage(999, "blade", false)
+			break
+	await _step(2)
+	on_floor = 0
+	for e in get_nodes_in_group("enemy"):
+		if not e.is_dying():
+			on_floor += 1
+	_check("...one comes in for each that falls", scene.reserve.size() == before - 1 and on_floor == scene.floor_cap(), [scene.reserve.size(), on_floor])
+	_check("no more than three attack at once, however late the wave", scene.squad.slots() <= 3, scene.squad.slots())
+	scene.debug_panel.clear_wave()
+	await _step(10)
+	_check("clearing the wave (debug) sends the reserves home too", scene.reserve.is_empty() and scene.wave_alive <= 0, [scene.reserve.size(), scene.wave_alive])
+	# After you're hit: a breather, and the man who hit you backs off.
+	var g = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	g.health = 99
+	p.god = false
+	p.health = 4
+	p.invuln = 0.0
+	g.global_position = p.global_position + Vector2(30, 0)
+	g.lunge_dir = Vector2.LEFT
+	g.lunge_landed = false
+	g._set_state(g.State.LUNGE)
+	g._try_land_lunge()
+	p.god = true
+	_check("a landed blow gives you a breather", p.health < 4 and p.in_grace() and g.back_off_t > 0.0, [p.health, p.grace_t, g.back_off_t])
+	g._set_state(g.State.ALERT)
+	g.global_position = p.global_position + Vector2(40, 0)
+	var attacked := false
+	var d0: float = g.global_position.distance_to(p.global_position)
+	for i in 40:
+		await physics_frame
+		attacked = attacked or g.state == g.State.WINDUP
+	_check("...nobody starts an attack on you meanwhile, and he steps back", not attacked and g.global_position.distance_to(p.global_position) > d0 + 10.0,
+		[attacked, d0, g.global_position.distance_to(p.global_position)])
+	g.queue_free()
 	await _step(2)

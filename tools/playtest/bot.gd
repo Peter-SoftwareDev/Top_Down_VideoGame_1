@@ -58,13 +58,21 @@ func _run() -> void:
 		p.light_override = -1.0
 		var hits := [0]
 		var tally := {}
+		var t_game := [0.0]
+		var falls_seen := [0]
 		p.health_changed.connect(func(c, _m):
 			if c < hits[1]:
 				hits[0] += 1
+				# Pinned: hit again within 1.5 s of the last hit (trapped, chain-hit).
+				if p.get_meta("bot_t", -1e9) > 0.0 and t_game[0] - float(p.get_meta("bot_t", -1e9)) < 1.5:
+					hits[3] += 1
+				p.set_meta("bot_t", t_game[0])
 				if p.burn_time > 0.0:
 					hits[2] += 1
 				# Where the hit came from, for waves that go badly.
-				var src := "burning" if p.burn_time > 0.0 else ("shocked" if p.shocked > 0.0 else "")
+				var nf: int = int(p.get("falls")) if p.get("falls") != null else 0
+				var src := "fell" if nf != falls_seen[0] else ("burning" if p.burn_time > 0.0 else ("shocked" if p.shocked > 0.0 else ""))
+				falls_seen[0] = nf
 				if src == "":
 					var nd := 1e9
 					for o in get_nodes_in_group("enemy"):
@@ -75,17 +83,20 @@ func _run() -> void:
 			hits[1] = c)
 		hits.append(p.health)
 		hits.append(0)   # [2]: hits taken while on fire
+		hits.append(0)   # [3]: hits taken within 1.5 s of the one before (pinned)
 		for w in range(from, to + 1):
 			scene.debug_start_wave(w)
 			await _step(3)
 			var h0: int = hits[0]
 			var b0: int = hits[2]
+			var pin0: int = hits[3]
 			tally.clear()
 			var t := 0.0
 			var dodge_cd := 0.0
 			while scene.wave_alive > 0 and t < 150.0 and not p.is_dead:
 				await physics_frame
 				t += 1.0 / 60.0
+				t_game[0] += 1.0 / 60.0
 				hits[1] = p.health
 				if scene.drafting:
 					scene.toggle_trees()   # The upgrade menu blocks attacks: close it.
@@ -103,6 +114,20 @@ func _run() -> void:
 					_release()
 					continue
 				p.aim = (e.global_position - p.global_position).normalized()
+				if skill and p.invuln > 0.0 and p.dodge_time <= 0.0:
+					# Just hit: get out. Dodge (if ready), then walk away from the crowd while
+					# you're still invulnerable, as a person would.
+					var crowd := Vector2.ZERO
+					for o in get_nodes_in_group("enemy"):
+						if not o.is_dying() and o.global_position.distance_to(p.global_position) < 200.0:
+							crowd += (p.global_position - o.global_position).normalized()
+					var away: Vector2 = crowd.normalized() if crowd != Vector2.ZERO else -p.aim
+					Input.action_release("primary")
+					holding = false
+					_press_dir(away)
+					if p.dodge_cd <= 0.0:
+						await _tap("dodge")
+					continue
 				var threat: Node2D = null
 				for o in get_nodes_in_group("enemy"):
 					if not o.is_dying() and "state" in o and o.state == o.State.WINDUP and o.global_position.distance_to(p.global_position) < 80.0:
@@ -150,19 +175,20 @@ func _run() -> void:
 				if bd < 50.0 and p.charges > 0 and (randf() < 0.03 or shielded):
 					await _tap("secondary")   # Kick a raised shield aside; otherwise now and then.
 			_release()
-			var row: Array = totals.get(w, [0.0, 0, 0, 0])
+			var row: Array = totals.get(w, [0.0, 0, 0, 0, 0])
 			row[0] += t
 			row[1] += hits[0] - h0
 			row[2] += 1
 			row[3] += 1 if t >= 150.0 else 0
+			row[4] += hits[3] - pin0
 			totals[w] = row
-			if hits[0] - h0 >= 40:
+			if hits[0] - h0 >= 40 or OS.get_environment("WHY") == "1":
 				print("BOT   where the hits came from: ", tally)
-			print("BOT run %d wave %d: %.0f s, %d hits (%d while burning)%s" % [r, w, t, hits[0] - h0, hits[2] - b0, "  (TIMED OUT)" if t >= 150.0 else ""])
+			print("BOT run %d wave %d: %.0f s, %d hits (%d pinned, %d while burning)%s" % [r, w, t, hits[0] - h0, hits[3] - pin0, hits[2] - b0, "  (TIMED OUT)" if t >= 150.0 else ""])
 			if scene.wave_alive > 0:
 				scene.debug_panel.clear_wave()
 			await _step(5)
 	for w in totals:
 		var row: Array = totals[w]
-		print("BOT SUMMARY wave %d: avg %.0f s, avg %.1f hits, timeouts %d" % [w, row[0] / row[2], float(row[1]) / row[2], row[3]])
+		print("BOT SUMMARY wave %d: avg %.0f s, avg %.1f hits, avg %.1f pinned, timeouts %d" % [w, row[0] / row[2], float(row[1]) / row[2], float(row[4]) / row[2], row[3]])
 	quit(0)

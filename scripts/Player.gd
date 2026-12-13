@@ -65,8 +65,14 @@ const SPEED := 200.0
 const CROUCH_SPEED := 95.0
 const DODGE_SPEED := 560.0
 const DODGE_TIME := 0.2
-const DODGE_COOLDOWN := 1.0
-const HIT_INVULN := 0.8
+const DODGE_COOLDOWN := 0.7
+const HIT_INVULN := 1.0
+## After a hit, a breather: no new attacks start on you for this long (Enemy.gd), so a crowd
+## can't chain-hit you while you're still reeling. Get out.
+const HIT_GRACE := 0.9
+var grace_t := 0.0
+## How many times you've fallen in (pits, water, molten iron): for the playtest bot.
+var falls := 0
 const SWING_FX_TIME := 0.15
 const HURT_FRICTION := 1400.0
 # Falling
@@ -81,7 +87,7 @@ const SHOVE_RANGE := 70.0
 const SHOVE_ARC := 100.0
 const SHOVE_FORCE := 560.0          # About 105px of slide.
 const SHOVE_STUN := 0.35
-const SHOVE_COOLDOWN := 1.4         # Time to refill one charge.
+const SHOVE_COOLDOWN := 1.1         # Time to refill one charge.
 # Blade
 const SLASH_RANGE := 58.0
 const SLASH_ARC := 120.0
@@ -205,9 +211,9 @@ const HEAVY_CHARGE := 0.45
 const HEAVY_SLOW := 0.5
 const CHAIN_WINDOW := 0.3
 const CHAIN_BUFFER := 0.08
-const FINISH_RECOVERY := 0.3
-const HEAVY_RECOVERY := 0.3
-const WHIFF_RECOVERY := 0.12
+const FINISH_RECOVERY := 0.18
+const HEAVY_RECOVERY := 0.2
+const WHIFF_RECOVERY := 0.06
 ## How much a blow unsettles (see Enemy.gd, footing): a light cut 1, a chain's end 2, a full
 ## heavy 4, times the weapon's weight.
 const FOOT_MULT := {"maul": 2.0, "skillet": 1.5, "flail": 1.5, "pike": 1.2}
@@ -350,6 +356,7 @@ func _physics_process(delta: float) -> void:
 	primary_cd = maxf(primary_cd - delta, 0.0)
 	dodge_cd = maxf(dodge_cd - delta, 0.0)
 	invuln = maxf(invuln - delta, 0.0)
+	grace_t = maxf(grace_t - delta, 0.0)
 	shocked = maxf(shocked - delta, 0.0)
 	manacled = maxf(manacled - delta, 0.0)
 	swing_time = maxf(swing_time - delta, 0.0)
@@ -497,23 +504,30 @@ func _update_knocked() -> void:
 			_rim_t = 0.0
 			_fall(under)
 			return
-		last_safe = global_position
+		if _rim_t <= 0.0:
+			last_safe = global_position   # Only firm ground counts (not a rim you're teetering on).
 
 ## Where to put you back after a fall: the last firm ground, or near it if that has since
 ## crumbled away too.
+## Never a spot inside a hazard or its rim: put back there, you'd fall straight in again, and
+## again, every frame (a molten spill or a flood over your last footing could do that).
 func _safe_ground() -> Vector2:
-	if Fx.hazard_at(self, last_safe) == "":
+	if _firm(last_safe):
 		return last_safe
 	var space := get_world_2d().direct_space_state
 	var q := PhysicsPointQueryParameters2D.new()
 	q.collision_mask = L.WORLD | L.LOW_COVER | L.HAZARD_EDGE
-	for r in range(24, 400, 16):
-		for i in 16:
-			var cand := last_safe + Vector2.RIGHT.rotated(TAU * i / 16.0) * float(r)
+	for r in range(24, 1600, 16):
+		for i in 24:
+			var cand := last_safe + Vector2.RIGHT.rotated(TAU * i / 24.0) * float(r)
 			q.position = cand
-			if Fx.hazard_at(self, cand) == "" and space.intersect_point(q, 1).is_empty():
+			if _firm(cand) and space.intersect_point(q, 1).is_empty():
 				return cand
 	return last_safe
+
+## Solid floor: not in a hazard, not on its rim.
+func _firm(pos: Vector2) -> bool:
+	return Fx.hazard_at(self, pos) == "" and Fx.inside_hazard_rim(self, pos) == ""
 
 func _footsteps(delta: float) -> void:
 	var floor_node := Fx.floor_at(self, global_position)
@@ -1202,6 +1216,10 @@ func heavy_ratio() -> float:
 func is_open() -> bool:
 	return open_t > 0.0
 
+## Just hit: nobody starts a new attack on you for a moment.
+func in_grace() -> bool:
+	return grace_t > 0.0
+
 ## Can a tap right now carry the chain on?
 func chain_window() -> bool:
 	return primary_cd <= 0.0 and combo_timer > 0.0 and combo_step > 0
@@ -1689,6 +1707,7 @@ func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 	amount = _crowd_saves(amount)
 	health = maxi(health - amount, 0)
 	invuln = HIT_INVULN
+	grace_t = HIT_GRACE
 	Sfx.play(self, "hit_blunt")
 	Sfx.play(self, "player_hurt")
 	hurt_velocity = (global_position - from_pos).normalized() * knock
@@ -1703,6 +1722,7 @@ func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 		_die()
 
 func _fall(cause: String) -> void:
+	falls += 1
 	knocked = false
 	hurt_velocity = Vector2.ZERO
 	collision_mask = L.PLAYER_MASK
