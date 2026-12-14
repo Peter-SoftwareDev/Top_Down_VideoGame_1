@@ -137,6 +137,15 @@ const SPAWNS := [Vector2(80, 80), Vector2(1320, 80), Vector2(80, 470), Vector2(1
 	Vector2(150, 1950), Vector2(2050, 1950), Vector2(1100, 1950), Vector2(1600, 1500), Vector2(1800, 1000)]
 ## Waves come in from doorways about this far from you: out of sight, but not a long walk.
 const SPAWN_DIST := 650.0
+## How many hunters are on the floor at once. A big wave doesn't all pour in together: the rest
+## wait as RESERVES and come in from a doorway, one for each that falls, so late waves stay long
+## and hard without burying you under a crowd with no way out.
+const FLOOR_CAP_BASE := 8
+const FLOOR_CAP_MAX := 12
+## Pay weights of the reserves (the same as each type's pay_weight), so the wave's purse is
+## split fairly before they've arrived.
+const RESERVE_WEIGHT := {"Enemy": 1.0, "Hound": 0.7, "Shieldbearer": 1.5, "Crossbowman": 1.2, "Gaoler": 2.5, "FurnaceHand": 1.6, "RiftTouched": 1.6}
+var reserve: Array = []
 const CHAIN_TIME := 3.0          # Kill again within this to keep the chain going.
 ## The break between waves: time to buy at the racks, spend in the upgrade trees and learn the
 ## floor. Press Ready (R / Y) to start the next wave early.
@@ -412,14 +421,16 @@ func _wave_roster(n: int) -> Array:
 		10: return [SLUICE_MOTHER, XBOW_SCENE, XBOW_SCENE, SHIELD_SCENE]
 		15: return [FORGEMASTER, FURNACE_SCENE, FURNACE_SCENE, SHIELD_SCENE]
 		20: return [PIT_MASTER]
+	# Thinner than it was on the later floors (playtest: too easy to get trapped): about a fifth
+	# fewer guards, hounds and Rift-touched by waves 12-19, and a floor cap on top (floor_cap).
 	var r := []
-	for i in 2 + n / 2: r.append(GUARD_SCENE)
+	for i in 2 + n / 3: r.append(GUARD_SCENE)
 	for i in n / 3: r.append(SHIELD_SCENE)
 	for i in n / 3: r.append(XBOW_SCENE)
-	for i in n / 2 - 1: r.append(HOUND_SCENE)
+	for i in n / 3: r.append(HOUND_SCENE)
 	if n % 3 == 1: r.append(GAOLER_SCENE)
 	for i in n / 4: r.append(FURNACE_SCENE)
-	for i in (n - 3) / 3: r.append(TOUCHED_SCENE)
+	for i in (n - 3) / 4: r.append(TOUCHED_SCENE)
 	return r
 
 ## Between waves: the upgrade trees. They don't stop the game: walk about, buy at the racks,
@@ -471,12 +482,17 @@ func _spawn_wave() -> void:
 	var spots := _spawn_points()
 	spots.sort_custom(func(a, b): return absf(a.distance_to(player.global_position) - SPAWN_DIST) < absf(b.distance_to(player.global_position) - SPAWN_DIST))
 	var parent := get_node("Enemies")
+	reserve.clear()
+	var cap := floor_cap()
+	if roster.size() > cap:
+		roster.shuffle()   # A mix on the floor and a mix in reserve (big waves have no boss).
 	for i in roster.size():
+		if i >= cap and roster[i] is PackedScene:
+			reserve.append(roster[i])   # They'll come in as the others fall.
+			continue
 		var e: Node2D = roster[i].instantiate() if roster[i] is PackedScene else roster[i].new()
 		e.position = spots[i % 4] + Vector2(randf_range(-30, 30), randf_range(-30, 30))
-		if roster[i] == GUARD_SCENE:
-			e.max_health = 3 + wave / 4
-			e.footing_max = 4.0 + floorf(wave / 8.0)   # Steadier men later on.
+		_dress_for_wave(e, roster[i])
 		var boss := "boss_name" in e
 		parent.add_child(e)
 		if boss and level != null and level.boss_spot != Vector2.INF:
@@ -500,14 +516,44 @@ func _spawn_wave() -> void:
 			fighters.append(e)
 	Temperament.assign(fighters, wave, temper_rng)
 	if squad != null:
-		squad.wave_started(fighters.size())
+		squad.wave_started(fighters.size() + reserve.size())
 	if level != null and events != null:
 		events.wave_started(wave, BOSS_WAVES.has(wave))
 
-## Split this wave's prize pool between everyone in it.
+## How many may be on the floor at once this wave (the rest wait in reserve).
+func floor_cap() -> int:
+	return mini(FLOOR_CAP_BASE + wave / 4, FLOOR_CAP_MAX)
+
+## Wave-dependent stats for a hunter about to join.
+func _dress_for_wave(e: Node, sc: Variant) -> void:
+	if sc == GUARD_SCENE:
+		e.max_health = 3 + wave / 4
+		e.footing_max = 4.0 + floorf(wave / 8.0)   # Steadier men later on.
+
+## One of the reserves comes in, from a doorway a fair way off.
+func _call_reserve() -> void:
+	if reserve.is_empty() or mode != "combat" or won:
+		return
+	var sc: PackedScene = reserve.pop_front()
+	var spots := _spawn_points()
+	spots.sort_custom(func(a, b): return absf(a.distance_to(player.global_position) - SPAWN_DIST) < absf(b.distance_to(player.global_position) - SPAWN_DIST))
+	var e: Node2D = sc.instantiate()
+	e.position = spots[randi() % mini(2, spots.size())] + Vector2(randf_range(-30, 30), randf_range(-30, 30))
+	_dress_for_wave(e, sc)
+	get_node("Enemies").add_child(e)
+	e.died.connect(_on_enemy_died)
+	e.start_hunting()
+	if wave >= 6:
+		e.lunge_damage = 2
+	e.pay = maxi(MIN_PAY, roundi(pay_rate * e.pay_weight))
+	Temperament.assign([e], wave, temper_rng)
+
+## Split this wave's prize pool between everyone in it (reserves included).
 func _share_pool() -> void:
 	var total := 0.0
 	var fighters := []
+	for sc: PackedScene in reserve:
+		total += float(RESERVE_WEIGHT.get(sc.resource_path.get_file().get_basename(), 1.0))
 	for e in get_node("Enemies").get_children():
 		if e.is_in_group("enemy") and not e.is_in_group("boss") and not e.is_dying():
 			fighters.append(e)
@@ -637,6 +683,7 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 		if (cause == "pit" or cause == "water") and player.upgrades.has("drop"):
 			player.collect("food", 1)
 		wave_alive -= 1
+		_call_reserve.call_deferred()   # Deaths can come from inside a physics callback.
 		if wave_alive <= 0 and not won:
 			_wave_cleared()
 		return

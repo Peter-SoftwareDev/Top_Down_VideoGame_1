@@ -25,6 +25,8 @@ var weapon_id := ""
 var arrow := false
 ## What a kill by this bolt counts as ("friendly" once a skillet swats it back).
 var cause := "bolt"
+## Shortbow: a man off his feet (off balance or stunned) takes this many times the damage.
+var downed_mult := 1
 var _hit: Array = []
 ## A fire arrow: sets alight whatever it hits, and where it lands. The player's shots catch
 ## fire passing through a torch or brazier's flame (instead of putting it out).
@@ -131,7 +133,11 @@ func _on_body_entered(body: Node) -> void:
 		_hit.append(body)
 		if weapon_id != "" and "last_weapon" in body:
 			body.last_weapon = weapon_id
-		body.take_damage(damage, cause)
+		var dmg := damage
+		if downed_mult > 1 and ((body.has_method("off_balance") and body.off_balance()) or body.state == body.State.STUNNED):
+			dmg *= downed_mult
+			Fx.ring(body, body.global_position, 24.0, Color(1.0, 0.95, 0.45, 0.9))
+		body.take_damage(dmg, cause)
 		Sfx.play(body, "hit_flesh")
 		body.apply_knockback(direction * knock, 0.0)
 		if flaming and body.has_method("ignite"):

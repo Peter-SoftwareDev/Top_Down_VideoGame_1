@@ -104,8 +104,10 @@ func danger_push(p: Vector2) -> Vector2:
 			push += v / l * (1.0 - l / DANGER_RADIUS)
 	return push
 
+## How many may attack at once: two, three from wave 6, never more than MAX_SLOTS.
+const MAX_SLOTS := 3
 func slots() -> int:
-	var n := BASE_SLOTS + int(main.wave) / 3
+	var n := mini(BASE_SLOTS + int(main.wave) / 6, MAX_SLOTS)
 	match mood():
 		"shaken":
 			n = maxi(n - 1, 1)
@@ -291,7 +293,8 @@ func plan() -> void:
 			assigned.append(e)
 			order("flank", "Flank him!", e)
 	# Cutters across the way out.
-	var n_cut := mini(2, waiting.size() - assigned.size()) if main.wave >= 4 else 0
+	# One cutter: he closes your way out, but leaves you a gap to find.
+	var n_cut := mini(1, waiting.size() - assigned.size()) if main.wave >= 4 else 0
 	for k in n_cut:
 		var ang: float = escape + (0.5 if k == 0 else -0.5)
 		var e: Node = _nearest_to(waiting, assigned, me + Vector2.from_angle(ang) * CUT_RADIUS)

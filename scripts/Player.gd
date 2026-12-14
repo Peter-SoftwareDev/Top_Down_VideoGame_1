@@ -65,8 +65,14 @@ const SPEED := 200.0
 const CROUCH_SPEED := 95.0
 const DODGE_SPEED := 560.0
 const DODGE_TIME := 0.2
-const DODGE_COOLDOWN := 1.0
-const HIT_INVULN := 0.8
+const DODGE_COOLDOWN := 0.7
+const HIT_INVULN := 1.0
+## After a hit, a breather: no new attacks start on you for this long (Enemy.gd), so a crowd
+## can't chain-hit you while you're still reeling. Get out.
+const HIT_GRACE := 0.9
+var grace_t := 0.0
+## How many times you've fallen in (pits, water, molten iron): for the playtest bot.
+var falls := 0
 const SWING_FX_TIME := 0.15
 const HURT_FRICTION := 1400.0
 # Falling
@@ -81,7 +87,7 @@ const SHOVE_RANGE := 70.0
 const SHOVE_ARC := 100.0
 const SHOVE_FORCE := 560.0          # About 105px of slide.
 const SHOVE_STUN := 0.35
-const SHOVE_COOLDOWN := 1.4         # Time to refill one charge.
+const SHOVE_COOLDOWN := 1.1         # Time to refill one charge.
 # Blade
 const SLASH_RANGE := 58.0
 const SLASH_ARC := 120.0
@@ -205,9 +211,9 @@ const HEAVY_CHARGE := 0.45
 const HEAVY_SLOW := 0.5
 const CHAIN_WINDOW := 0.3
 const CHAIN_BUFFER := 0.08
-const FINISH_RECOVERY := 0.3
-const HEAVY_RECOVERY := 0.3
-const WHIFF_RECOVERY := 0.12
+const FINISH_RECOVERY := 0.18
+const HEAVY_RECOVERY := 0.2
+const WHIFF_RECOVERY := 0.06
 ## How much a blow unsettles (see Enemy.gd, footing): a light cut 1, a chain's end 2, a full
 ## heavy 4, times the weapon's weight.
 const FOOT_MULT := {"maul": 2.0, "skillet": 1.5, "flail": 1.5, "pike": 1.2}
@@ -350,6 +356,7 @@ func _physics_process(delta: float) -> void:
 	primary_cd = maxf(primary_cd - delta, 0.0)
 	dodge_cd = maxf(dodge_cd - delta, 0.0)
 	invuln = maxf(invuln - delta, 0.0)
+	grace_t = maxf(grace_t - delta, 0.0)
 	shocked = maxf(shocked - delta, 0.0)
 	manacled = maxf(manacled - delta, 0.0)
 	swing_time = maxf(swing_time - delta, 0.0)
@@ -497,23 +504,30 @@ func _update_knocked() -> void:
 			_rim_t = 0.0
 			_fall(under)
 			return
-		last_safe = global_position
+		if _rim_t <= 0.0:
+			last_safe = global_position   # Only firm ground counts (not a rim you're teetering on).
 
 ## Where to put you back after a fall: the last firm ground, or near it if that has since
 ## crumbled away too.
+## Never a spot inside a hazard or its rim: put back there, you'd fall straight in again, and
+## again, every frame (a molten spill or a flood over your last footing could do that).
 func _safe_ground() -> Vector2:
-	if Fx.hazard_at(self, last_safe) == "":
+	if _firm(last_safe):
 		return last_safe
 	var space := get_world_2d().direct_space_state
 	var q := PhysicsPointQueryParameters2D.new()
 	q.collision_mask = L.WORLD | L.LOW_COVER | L.HAZARD_EDGE
-	for r in range(24, 400, 16):
-		for i in 16:
-			var cand := last_safe + Vector2.RIGHT.rotated(TAU * i / 16.0) * float(r)
+	for r in range(24, 1600, 16):
+		for i in 24:
+			var cand := last_safe + Vector2.RIGHT.rotated(TAU * i / 24.0) * float(r)
 			q.position = cand
-			if Fx.hazard_at(self, cand) == "" and space.intersect_point(q, 1).is_empty():
+			if _firm(cand) and space.intersect_point(q, 1).is_empty():
 				return cand
 	return last_safe
+
+## Solid floor: not in a hazard, not on its rim.
+func _firm(pos: Vector2) -> bool:
+	return Fx.hazard_at(self, pos) == "" and Fx.inside_hazard_rim(self, pos) == ""
 
 func _footsteps(delta: float) -> void:
 	var floor_node := Fx.floor_at(self, global_position)
@@ -903,8 +917,9 @@ func _fire_crossbow() -> void:
 	arrow_lit = 0.0
 	add_shake(1.5)
 
-func _spawn_bolt(dir: Vector2, dmg: int, knock: float, pierce: int = 0, arrow: bool = false) -> void:
+func _spawn_bolt(dir: Vector2, dmg: int, knock: float, pierce: int = 0, arrow: bool = false, downed_mult: int = 1) -> void:
 	var b := Bolt.new()
+	b.downed_mult = downed_mult
 	b.direction = dir
 	b.damage = dmg
 	b.knock = knock
@@ -940,7 +955,7 @@ func _loose_arrow() -> void:
 			break
 		bolts -= 1
 		var spread := (i - (shots - 1) * 0.5) * 0.18
-		_spawn_bolt(aim.rotated(spread), dmg, knock, 0, true)
+		_spawn_bolt(aim.rotated(spread), dmg, knock, 0, true, int(st.get("downed_mult", 1)))
 	arrow_lit = 0.0
 	if full:
 		add_shake(2.0)
@@ -956,6 +971,8 @@ func _fire_sling() -> void:
 	r.damage = st.dmg
 	r.drops = false
 	r.weapon_id = weapon
+	r.foot = float(st.get("foot", 0.0))
+	r.interrupts = st.get("interrupts", false)
 	r.setup(global_position + aim * (RADIUS + 4.0), _rock_target())
 	get_parent().add_child(r)
 
@@ -1027,7 +1044,7 @@ func _in_arc(e: Node2D, reach: float, arc_degrees: float, dir: Vector2 = Vector2
 	var r: float = e.radius if "radius" in e else TARGET_RADIUS
 	if d > reach + r:
 		return false
-	if d < RADIUS + r + 6.0:
+	if d < RADIUS + r + 6.0 or arc_degrees >= 360.0:
 		return true
 	return absf(dir.angle_to(to)) <= deg_to_rad(arc_degrees) * 0.5
 
@@ -1199,6 +1216,10 @@ func heavy_ratio() -> float:
 func is_open() -> bool:
 	return open_t > 0.0
 
+## Just hit: nobody starts a new attack on you for a moment.
+func in_grace() -> bool:
+	return grace_t > 0.0
+
 ## Can a tap right now carry the chain on?
 func chain_window() -> bool:
 	return primary_cd <= 0.0 and combo_timer > 0.0 and combo_step > 0
@@ -1235,7 +1256,10 @@ func heavy_blow(k: float) -> void:
 	for d: int in st.dmg:
 		top = maxi(top, d)
 	var anim: String = Arsenal.WEAPONS[weapon].anim
-	if anim == "smash":
+	if st.get("whirl", false):
+		_swing("slash", 0.32, "slash")
+		swing_spin = true
+	elif anim == "smash":
 		_swing("slash", 0.38, "smash")
 	elif anim == "thrust":
 		_swing("slash", 0.24, "thrust")
@@ -1255,6 +1279,12 @@ func heavy_blow(k: float) -> void:
 	st["heavy"] = true
 	st["foot"] = (2.0 + 2.0 * k) * float(FOOT_MULT.get(weapon, 1.0))
 	st["stun"] = maxf(float(st.get("stun", 0.0)), 0.4 * k)
+	if st.has("heavy_bong"):
+		# Skillet: the held blow rings every head around.
+		st["bong_radius"] = maxf(float(st.get("bong_radius", 0.0)), float(st.heavy_bong))
+	if st.get("whirl", false):
+		# Flail: the held blow whirls right round and hooks everyone in reach.
+		_swing_arc = 360.0
 	primary_cd = float(st.cd[last]) + HEAVY_RECOVERY
 	open_t = primary_cd
 	combo_step = 0
@@ -1303,6 +1333,8 @@ func _slash() -> void:
 	st = st.duplicate()
 	st["sloppy"] = _swing_sloppy
 	st["foot"] = (2.0 if chain_end else 1.0) * float(FOOT_MULT.get(weapon, 1.0))
+	if chain_end and st.get("finisher_breaks", false):
+		st["foot"] = 99.0   # Sword: a clean chain's last cut takes his footing.
 	_swing_sloppy = false
 	if chain_end:
 		primary_cd += FINISH_RECOVERY
@@ -1377,7 +1409,8 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 				parry_at = e.global_position
 				continue
 			# A shield stops blows from the front, unless you're swinging something heavy enough.
-			if e.has_method("blocks") and e.blocks(global_position):
+			# The flail's chain goes round it.
+			if not st.get("wraps", false) and e.has_method("blocks") and e.blocks(global_position):
 				# A maul smashes any guard; a heavy blow smashes a man's brace (not a shield).
 				if st.get("breaks_shields", false) or (st.get("heavy", false) and e.get("guard_up") == null):
 					e.break_guard(dir)
@@ -1395,15 +1428,27 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 				killed = true
 			elif e.has_method("flinch"):
 				e.flinch(dir, 8.0 if finisher else 5.0)
-			if knock < 0.0:
-				# Yank: pull him in, to land just in front of you.
+			var kn := knock
+			var edge := _edge_behind(e, dir) if st.get("edge_push", false) and kn > 0.0 and not e.is_dying() else -1.0
+			if edge >= 0.0:
+				# Pike: a drop behind him. He teeters, and the thrust carries him over.
+				kn = maxf(kn, sqrt(2.0 * 1500.0 * (edge + 24.0)))
+				if e.has_method("unsettle"):
+					e.unsettle(99.0, dir)
+				Fx.ring(e, e.global_position, 30.0, Color(1.0, 0.95, 0.45, 0.9))
+			if st.has("crush") and "crush_t" in e:
+				e.crush_t = 1.0   # Maul: if he meets a wall now, he's crushed.
+				e.crush_dmg = int(st.crush)
+			if kn < 0.0:
+				# Yank: pull him in, to land just in front of you (a whirl: on his own side).
 				# Speed for a slide that stops about 30 px in front of you (knock friction 1500).
-				var pull: Vector2 = global_position + dir * 30.0 - e.global_position
-				var v := sqrt(2.0 * 1500.0 * maxf(pull.length(), 0.0)) * clampf(absf(knock) / 300.0, 0.85, 1.3)
+				var side: Vector2 = (e.global_position - global_position).normalized() if _swing_arc >= 360.0 else dir
+				var pull: Vector2 = global_position + side * 30.0 - e.global_position
+				var v := sqrt(2.0 * 1500.0 * maxf(pull.length(), 0.0)) * clampf(absf(kn) / 300.0, 0.85, 1.3)
 				e.apply_knockback(pull.normalized() * v, st.get("stun", 0.0))
 				Fx.popup(e, e.global_position + Vector2(0, -30), "YANK", Color(0.9, 0.8, 0.6))
 			else:
-				e.apply_knockback(dir * knock, st.get("stun", 0.0))
+				e.apply_knockback(dir * kn, st.get("stun", 0.0))
 			if brawler_kit and not e.is_dying() and e.has_method("unsettle"):
 				e.unsettle(float(st.get("foot", 2.0 if finisher else 1.0)), dir, st.get("sloppy", false))
 			if weapon == "skillet" and brawler_kit:
@@ -1438,6 +1483,15 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 		add_shake(6.0 if finisher else 2.0)
 		kick_camera(dir, (6.0 if weighty else 3.0) + (2.0 if killed else 0.0))
 		Fx.hitstop(self, (STOP_HEAVY if weighty else STOP_LIGHT) + (STOP_KILL if killed else 0.0), 0.05)
+
+## Pike: how far behind him (along `dir`) a drop, water or fire starts; -1 if none close.
+func _edge_behind(e: Node2D, dir: Vector2) -> float:
+	var r: float = float(e.get("radius")) if e.get("radius") != null else 12.0
+	for i in range(1, 8):
+		var d := r + 10.0 * i
+		if Fx.hazard_at(self, e.global_position + dir * d) != "":
+			return d
+	return -1.0
 
 ## The skillet rings out. With Dinner bell, everyone around is stunned too.
 func _bong(e: Node, st: Dictionary) -> void:
@@ -1653,6 +1707,7 @@ func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 	amount = _crowd_saves(amount)
 	health = maxi(health - amount, 0)
 	invuln = HIT_INVULN
+	grace_t = HIT_GRACE
 	Sfx.play(self, "hit_blunt")
 	Sfx.play(self, "player_hurt")
 	hurt_velocity = (global_position - from_pos).normalized() * knock
@@ -1667,6 +1722,7 @@ func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 		_die()
 
 func _fall(cause: String) -> void:
+	falls += 1
 	knocked = false
 	hurt_velocity = Vector2.ZERO
 	collision_mask = L.PLAYER_MASK

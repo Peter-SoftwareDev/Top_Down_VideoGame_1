@@ -171,6 +171,12 @@ var can_brace := true
 var brace_t := 0.0
 var _sloppy_hits := 0
 var _sloppy_t := 0.0
+## Maul: for a moment after its blow, meeting a wall crushes him for crush_dmg more wounds.
+var crush_t := 0.0
+var crush_dmg := 0
+## Having landed a blow on you, he steps back for a moment and gives you room.
+const BACK_OFF_TIME := 0.9
+var back_off_t := 0.0
 ## Flinch: the sprite jolts back along a blow for a moment (purely visual).
 const FLINCH_DECAY := 160.0
 var _flinch := Vector2.ZERO
@@ -431,6 +437,8 @@ func _physics_process(delta: float) -> void:
 	state_time += delta
 	hit_flash = maxf(hit_flash - delta, 0.0)
 	_flinch = _flinch.move_toward(Vector2.ZERO, FLINCH_DECAY * delta)
+	crush_t = maxf(crush_t - delta, 0.0)
+	back_off_t = maxf(back_off_t - delta, 0.0)
 	_update_footing(delta)
 	frenzy_t = maxf(frenzy_t - delta, 0.0)
 	_mark_flash = maxf(_mark_flash - delta, 0.0)
@@ -1077,7 +1085,10 @@ func _do_chase(delta: float) -> void:
 		if hunting and not ranged and not has_token and global_position.distance_to(player.global_position) > attack_range * 0.8:
 			_orbit(delta)
 			return
-		if off_balance_t <= 0.0 and _choose_attack():
+		if back_off_t > 0.0 and hunting:
+			_back_off(delta)
+			return
+		if off_balance_t <= 0.0 and not _player_grace() and _choose_attack():
 			return
 	else:
 		unseen_time += delta
@@ -1110,7 +1121,7 @@ func _orbit(delta: float) -> void:
 
 ## After an attack: sometimes straight into a quick second strike.
 func _after_recover() -> void:
-	if hunting and has_token and off_balance_t <= 0.0 and _player_alive() and randf() < combo_chance \
+	if hunting and has_token and off_balance_t <= 0.0 and not _player_grace() and _player_alive() and randf() < combo_chance \
 			and global_position.distance_to(player.global_position) <= attack_range + 12.0:
 		velocity = Vector2.ZERO
 		windup_duration = windup_time * 0.6
@@ -1137,6 +1148,7 @@ func _try_land_lunge() -> void:
 	if global_position.distance_to(player.global_position) < radius + 12.0 + 8.0:
 		lunge_landed = true
 		player.take_damage(lunge_damage + backstab_bonus(), global_position, lunge_knock)
+		back_off_t = BACK_OFF_TIME
 
 # --- Hooks for enemy types --------------------------------------------------------
 
@@ -1165,7 +1177,7 @@ func _begin_windup(base_time: float) -> void:
 		windup_duration *= 0.9   # Under the sergeant's eye.
 	if hunting and _player_alive() and player.has_method("is_open") and player.is_open():
 		# You're open (a chain's last hit, a heavy blow, a whiff): they pounce, no feints.
-		windup_duration *= 0.6 if temperament == Temperament.SLY else 0.8
+		windup_duration *= 0.75 if temperament == Temperament.SLY else 0.9
 		_set_state(State.WINDUP)
 		return
 	if randf() < feint_chance:
@@ -1183,6 +1195,10 @@ func _do_special(_delta: float) -> void:
 	_set_state(State.ALERT)
 
 func _do_knocked(delta: float) -> void:
+	# The knocked mask (no pit rims) is set deferred when the push lands; make sure it's on
+	# before the first slide, or a man kicked from right at the edge bounces off the rim.
+	if collision_mask != L.ENEMY_KNOCK_MASK:
+		collision_mask = L.ENEMY_KNOCK_MASK
 	var speed_before := knock_velocity.length()
 	velocity = knock_velocity
 	move_and_slide()
@@ -1206,6 +1222,12 @@ func _do_knocked(delta: float) -> void:
 			slammed = true
 			pending_stun = maxf(pending_stun, WALL_SLAM_STUN)
 			_lose_footing(Vector2.ZERO, false, pending_stun)
+			if crush_t > 0.0 and crush_dmg > 0:
+				crush_t = 0.0
+				take_damage.call_deferred(crush_dmg, "crush", false)
+				Fx.popup(self, global_position + Vector2(0, -42), "CRUSHED", Color(1.0, 0.55, 0.4))
+				Fx.sparks(self, global_position + Vector2(0, -10), col.get_normal(), "blunt")
+				Sfx.play(self, "smash", Vector2.INF, -4.0, 0.9)
 			var pl := get_tree().get_first_node_in_group("player")
 			if pl != null and "upgrades" in pl and pl.upgrades.has("wallslam"):
 				pending_stun *= 2.0   # Wall slam: down for longer, and it hurts.
@@ -1481,6 +1503,19 @@ func _draw_overlay() -> void:
 
 # --- Telegraphs and hit feel ------------------------------------------------------------------------
 
+## The player was just hit: a breather, nobody starts a new attack (Player.HIT_GRACE).
+func _player_grace() -> bool:
+	return hunting and _player_alive() and player.has_method("in_grace") and player.in_grace()
+
+## Step back out of reach after landing a blow, still facing you.
+func _back_off(delta: float) -> void:
+	var away := (global_position - player.global_position).normalized()
+	if global_position.distance_to(player.global_position) < 110.0:
+		_move_toward(global_position + away * 60.0, chase_speed * 0.7, delta)
+	else:
+		velocity = Vector2.ZERO
+	_face_dir(-away, delta, 8.0)
+
 ## --- Footing and the brace ---
 
 func _update_footing(delta: float) -> void:
@@ -1548,6 +1583,15 @@ func launch(impulse: Vector2, stun: float) -> void:
 	footing = footing_max
 	_apply_push(impulse * LAUNCH_MULT * maxf(knock_scale, 1.0), stun)
 	Fx.ring(self, global_position, radius + 26.0, Color(1.0, 0.85, 0.4, 0.95))
+
+## A sling stone to the head in the middle of a wind-up: the attack (a charge too) is broken off.
+func interrupt(from_dir: Vector2) -> void:
+	if footing_max <= 0.0 or state != State.WINDUP:
+		return
+	if get("charge_pending") != null:
+		set("charge_pending", false)
+	_apply_push(from_dir.normalized() * 60.0, 0.45)
+	Fx.ring(self, global_position + Vector2(0, -_sprite_height() * 0.6), 18.0, Color(1.0, 1.0, 1.0, 0.9))
 
 func _brace() -> void:
 	brace_t = BRACE_TIME
@@ -1889,7 +1933,7 @@ func _sly_chase(delta: float) -> bool:
 	if has_token:
 		return false
 	# Strike while you're busy and he's at your back.
-	if behind_player() and player_busy() and dist <= attack_range + 6.0 and _player_alive() and off_balance_t <= 0.0:
+	if behind_player() and player_busy() and dist <= attack_range + 6.0 and _player_alive() and off_balance_t <= 0.0 and not _player_grace():
 		_mark_flash = 1.0
 		_begin_windup(windup_time)
 		return true
