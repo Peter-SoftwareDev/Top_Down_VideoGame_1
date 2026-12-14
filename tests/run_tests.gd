@@ -4175,6 +4175,7 @@ func _grab_and_throw() -> void:
 	v._set_state(v.State.ALERT)
 	var vh: int = v.health
 	_check("a Rift stone can be picked up", p.try_grab() and p.held_thing == "rift", p.held_thing)
+	v.set_physics_process(false)   # Hold still: a squad sidestep would take him off the stone's line.
 	p.throw_held()
 	for i in 40:
 		await physics_frame
