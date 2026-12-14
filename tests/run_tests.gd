@@ -3181,12 +3181,16 @@ func _squad() -> void:
 	for e in get_nodes_in_group("enemy"):
 		roles[e.squad_role] = roles.get(e.squad_role, 0) + 1
 	_check("the rest hold the ring round you", roles.get("ring", 0) >= 1, roles)
-	# They go to their spots.
+	# They go to their spots. (The squad's re-planning is paused and the order kept fresh, so
+	# this checks the walk itself, not whether a re-plan happens to swap his role meanwhile.)
 	for e in get_nodes_in_group("enemy"):
 		e.set_physics_process(true)
 	var w: Node = flanker
-	for i in 90:
+	sq.set_physics_process(false)
+	for i in 150:   # He goes round you, not through you: a longer way than the straight line.
+		w.squad_spot_age = 0.0
 		await physics_frame
+	sq.set_physics_process(true)
 	_check("...and go there", w.global_position.distance_to(w.squad_spot) < 40.0, w.global_position.distance_to(w.squad_spot))
 	scene.debug_panel.clear_wave()
 	await _step(3)
@@ -3395,7 +3399,7 @@ func _morale() -> void:
 	await _step(3)
 
 func Enemy_last_bark_reset() -> void:
-	EnemyScript._last_bark_ms = -100000
+	EnemyScript._last_bark_frame = -100000
 
 ## The picture language: icons for everything, racks that show their state, pings.
 func _visuals() -> void:

@@ -99,7 +99,7 @@ func _do_chase(delta: float) -> void:
 			return
 		if off_balance_t <= 0.0 and _choose_attack():
 			return
-	if squad_role == "behind" and squad_spot != Vector2.INF and Time.get_ticks_msec() - squad_spot_ms < 800:
+	if squad_role == "behind" and squad_spot != Vector2.INF and squad_spot_age < SPOT_FRESH:
 		# Behind the shield wall.
 		if global_position.distance_to(squad_spot) > 12.0:
 			_move_toward(squad_spot, chase_speed, delta)
