@@ -109,6 +109,24 @@ shading is added.
   doesn't need smear frames.
 - **Sub-pixel movement for free**: rendering at 4x and reducing means small motions shift edge
   pixels rather than jumping whole pixels, which keeps idles smooth.
+- **Grab and throw** (8 more rows per direction): `grab` stoops and reaches low, takes hold and
+  hauls up to the chest. `carry` / `carry_walk` hold a man up in front at chest height, leaning
+  back against his weight; the walk with him is shorter-strided and wider-footed and sinks
+  harder onto each step, the hands jolting with it. `carry_over` / `carry_over_walk` hold a
+  crate, blade or stone over the head, hands under it. `heave` is the throw, and it must not
+  read as a strike: **both hands**, wound back behind the head, brought over, released forward
+  off a long step, then a follow-through. The man being held plays `held` (lifted, hands
+  clawing at the arms holding him, legs kicking; the game raises the sprite off its shadow
+  and draws him over you when he is held towards the screen), and when thrown, `tumble`
+  (sprawled, arms flung out, legs kicked up; the game tips the sprite back along his flight).
+  The hound is lifted by the scruff with its legs paddling, and goes over and over when thrown.
+  Bosses can't be grabbed, but their sheets carry the rows so every sheet has the same layout.
+- **Throwables** (`tools/pixelart/items.py`, drawn only through `Thrown.draw_thing`): a nailed
+  plank crate with an X brace and iron corner straps (8 tumbling frames), a guard's arming
+  sword (16 turns, for lying at any angle and spinning in flight), and a Rift stone, a dark
+  crystal with teal light that pulses (4 frames, over a soft glow). While your hands are full
+  the weapon is slung (not drawn). The grab prompt (the hand icon) sits on a dark disc with a
+  pale rim: on its own the brown glove disappears against boards and crates.
 
 ## Faces
 

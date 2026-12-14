@@ -89,6 +89,9 @@ var falls_kill := false
 const GRAB_REACH := 46.0
 const THROW_FORCE := 760.0
 var held: Node = null       # A man, while you hold him.
+## Where a thing held over your head is drawn (its centre above your feet), so your raised
+## hands (the carry_over animation) hold it from below.
+const HOLD_OVER := {"crate": -46.0, "blade": -38.0, "rift": -40.0}
 var held_thing := ""        # Or a thing: "crate", "blade", "rift".
 var grab_target: Node = null   # What a grab would take right now (a hand shows over it).
 const SWING_FX_TIME := 0.15
@@ -755,6 +758,8 @@ func _update_sprite(delta: float) -> void:
 	if swing_time > 0.0:
 		action = swing_anim if swing_anim != "" else ("kick" if swing_kind == "shove" else "strike")
 		phase = 1.0 - swing_time / swing_dur
+	elif is_holding():
+		action = "carry" if held != null else "carry_over"   # walking with it: CharacterSprite picks *_walk
 	sprite.animate(aim, moving, crouching, action, phase, delta)
 	var a := 1.0
 	if invuln > 0.0 and int(invuln * 20.0) % 2 == 0:
@@ -1250,7 +1255,7 @@ func try_grab() -> bool:
 	var t := _find_grab()
 	if t == null:
 		return false
-	_swing("shove", 0.18, "kick")
+	_swing("grab", 0.2, "grab")
 	if t.is_in_group("enemy"):
 		held = t
 		t.grabbed(self)
@@ -1269,7 +1274,7 @@ func try_grab() -> bool:
 func throw_held() -> void:
 	if not is_holding():
 		return
-	_swing("throw", 0.2, "strike")
+	_swing("heave", 0.24, "heave")
 	Sfx.play(self, "throw")
 	if held != null:
 		var e := held
@@ -1918,9 +1923,14 @@ func _draw_overlay() -> void:
 	# Grab and throw: a hand over what you could grab; what you carry, over your head.
 	if is_instance_valid(grab_target) and not is_holding():
 		var at: Vector2 = grab_target.global_position - global_position + Vector2(0, -46)
-		Icons.draw(o, "hands", at + Vector2(0, sin(Time.get_ticks_msec() * 0.008) * 2.0), 0.8)
+		at += Vector2(0, sin(Time.get_ticks_msec() * 0.008) * 2.0)
+		# A dark disc with a pale rim behind the hand: the brown glove on brown boards (or a
+		# crate) otherwise gets lost.
+		o.draw_circle(at, 9.5, Color(0.06, 0.05, 0.07, 0.78))
+		o.draw_arc(at, 9.5, 0.0, TAU, 24, Color(0.93, 0.84, 0.62, 0.85), 1.5)
+		Icons.draw(o, "hands", at, 0.8)
 	if held_thing != "":
-		Thrown.draw_thing(o, held_thing, Vector2(0, -40))
+		Thrown.draw_thing(o, held_thing, Vector2(0, HOLD_OVER.get(held_thing, -40.0)))
 	var hand := Vector2(0, -9)   # Weapons are held at chest height.
 	var alpha := 1.0
 	# Where the weapon points right now, and how far it's pushed out (the pike's lunge).
@@ -1999,7 +2009,9 @@ func _draw_overlay() -> void:
 		var fl := 1.0 + sin(Time.get_ticks_msec() * 0.03) * 0.25
 		o.draw_circle(tip, 4.0 * fl, Color(1.0, 0.5, 0.15, 0.9))
 		o.draw_circle(tip + Vector2(0, -1), 2.0 * fl, Color(1.0, 0.95, 0.6))
-	if loadout == Loadout.CROSSBOW or (brawler_kit and weapon == "crossbow"):
+	if is_holding() or (swing_time > 0.0 and swing_kind in ["grab", "heave"]):
+		pass   # Both hands are full: the weapon is slung.
+	elif loadout == Loadout.CROSSBOW or (brawler_kit and weapon == "crossbow"):
 		_draw_crossbow(o, hand, alpha)
 	elif brawler_kit:
 		_draw_weapon(o, hand, wd, ext, alpha)

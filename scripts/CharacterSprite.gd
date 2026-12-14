@@ -7,18 +7,26 @@ extends Node2D
 ## shades them. Change gear with set_gear() and the look updates immediately.
 ## Non-human characters use one ready-made sheet (sheet_path) instead.
 ##
-## Sheet layout (from tools/pixelart/characters.py): 8 columns x 24 rows. For each direction
+## Sheet layout (from tools/pixelart/characters.py): 8 columns x 48 rows. For each direction
 ## (down, up, right; left = right mirrored): idle(4), walk(8), crouch(4), strike(3), kick(4),
-## slash(4), thrust(4), smash(4).
+## slash(4), thrust(4), smash(4), then grab and throw: grab(4), carry(4), carry_walk(8),
+## carry_over(4), carry_over_walk(8), heave(4), held(4), tumble(4).
 
 const HUMAN_DIR := "res://assets/art/chars/human/"
 const Assets = preload("res://scripts/Assets.gd")
 const COLS := 8
-const ROWS := 24
+const ROWS := 48
 const DIRS := ["down", "up", "right"]
-const ANIMS := ["idle", "walk", "crouch", "strike", "kick", "slash", "thrust", "smash"]
-const NFRAMES := {"idle": 4, "walk": 8, "crouch": 4, "strike": 3, "kick": 4, "slash": 4, "thrust": 4, "smash": 4}
-const FPS := {"idle": 3.0, "walk": 13.0, "crouch": 7.0}
+const ANIMS := ["idle", "walk", "crouch", "strike", "kick", "slash", "thrust", "smash",
+	"grab", "carry", "carry_walk", "carry_over", "carry_over_walk", "heave", "held", "tumble"]
+const NFRAMES := {"idle": 4, "walk": 8, "crouch": 4, "strike": 3, "kick": 4, "slash": 4, "thrust": 4, "smash": 4,
+	"grab": 4, "carry": 4, "carry_walk": 8, "carry_over": 4, "carry_over_walk": 8, "heave": 4, "held": 4, "tumble": 4}
+## Looping animations play on a clock; the rest follow the action's phase.
+const FPS := {"idle": 3.0, "walk": 13.0, "crouch": 7.0, "carry": 3.0, "carry_walk": 10.0, "carry_over": 3.0,
+	"carry_over_walk": 11.0, "held": 9.0, "tumble": 10.0}
+## Holding a load ("carry": a man in front of you; "carry_over": a thing over your head): pass
+## it as the action and animate() picks the walking version while you move.
+const CARRIES := ["carry", "carry_over"]
 ## Each layer keeps only the pixels where it lies in front of the body (see
 ## tools/pixelart/humans.py), so the order only settles gear against gear. Facing you, the
 ## cloak comes after the torso and hands: what shows of it is the drape over the shoulders.
@@ -206,8 +214,9 @@ func _normal_map(img: Image) -> Image:
 	return n
 
 ## Call every frame: picks direction and animation, and advances the frame.
-## `action` is "" or "strike" / "kick"; `phase` (0..1) is how far through the action we are,
-## so attacks play in step with the game rather than on a timer.
+## `action` is "" or an animation ("strike", "kick", "grab", "heave"...); `phase` (0..1) is how
+## far through the action we are, so attacks play in step with the game rather than on a timer.
+## Looping actions ("carry", "carry_over", "held", "tumble") ignore phase and play on a clock.
 func animate(facing: Vector2, moving: bool, crouching: bool, action: String, phase: float, delta: float) -> void:
 	var new_dir := dir
 	if facing.length() > 0.01:
@@ -218,6 +227,8 @@ func animate(facing: Vector2, moving: bool, crouching: bool, action: String, pha
 			new_dir = "down" if facing.y > 0.0 else "up"
 			_sprite.flip_h = false
 	var new_anim := action if action != "" else ("crouch" if crouching else ("walk" if moving else "idle"))
+	if action in CARRIES and moving:
+		new_anim = action + "_walk"
 	_phase = clampf(phase, 0.0, 1.0)
 	if new_anim != anim or new_dir != dir:
 		_t = 0.0

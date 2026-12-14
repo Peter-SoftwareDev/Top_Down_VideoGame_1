@@ -3,14 +3,23 @@
 A rig (proportions) + a direction + an animation frame -> joint positions in pixels.
 Directions: "down" (facing you), "up" (facing away), "right" (profile; left is mirrored in game).
 Animations match scripts/CharacterSprite.gd: idle 4, walk 8, crouch 4, strike 3, kick 4,
-slash 4, thrust 4, smash 4.
+slash 4, thrust 4, smash 4; then grab and throw: grab 4 (reach and seize), carry 4 / carry_walk 8
+(a man held up in front at chest height), carry_over 4 / carry_over_walk 8 (a crate, blade or
+stone held over the head), heave 4 (wind back and throw), held 4 (lifted off his feet,
+kicking) and tumble 4 (thrown, sprawling in the air).
 """
 import math
 from sprite_engine import ik, lerp, add
 
 DIRS = ["down", "up", "right"]
-ANIMS = ["idle", "walk", "crouch", "strike", "kick", "slash", "thrust", "smash"]
-NFRAMES = {"idle": 4, "walk": 8, "crouch": 4, "strike": 3, "kick": 4, "slash": 4, "thrust": 4, "smash": 4}
+ANIMS = ["idle", "walk", "crouch", "strike", "kick", "slash", "thrust", "smash",
+         "grab", "carry", "carry_walk", "carry_over", "carry_over_walk", "heave", "held", "tumble"]
+NFRAMES = {"idle": 4, "walk": 8, "crouch": 4, "strike": 3, "kick": 4, "slash": 4, "thrust": 4, "smash": 4,
+           "grab": 4, "carry": 4, "carry_walk": 8, "carry_over": 4, "carry_over_walk": 8, "heave": 4,
+           "held": 4, "tumble": 4}
+# Animations where the arms hold something (or someone) rather than swing: both hands go to
+# a target, see _hold_hand_side / _hold_hand_front.
+HOLDS = ("grab", "carry", "over", "heave", "clutch", "fling")
 
 # Proportions in pixels, measured from real landmarks (chin, acromion, hip joint, knee,
 # ankle) and scaled to the body below the chin; only the head is drawn a little large, for
@@ -112,6 +121,66 @@ def pose(d, anim, f):
         p["arms"] = {"a": ("smash_off", f), "w": ("smash", f)}
         p["legs"] = {"a": ("brace", 1), "b": ("brace", -1)}
         p["step"] = [0, 0.4, 1.6, 1.0][f]
+    elif anim == "grab":
+        # Stoop and reach for him (or it), take hold, and haul up to the chest.
+        p["lean"] = [1.4, 2.0, 0.6, -0.5][f]
+        p["crouch"] = [0.35, 0.5, 0.3, 0.1][f]
+        p["arms"] = {"a": ("grab", f), "w": ("grab", f)}
+        p["legs"] = {"a": ("brace", 1), "b": ("brace", -1)}
+        p["step"] = [0.8, 1.6, 1.0, 0.3][f]
+    elif anim in ("carry", "carry_walk", "carry_over", "carry_over_walk"):
+        # A load in both hands: a man at chest height in front (lean back against his weight),
+        # or a thing over the head. Walking with it the stride is shorter, the feet wider, and
+        # the body sinks harder onto each step; the hands jolt with it.
+        over = anim.startswith("carry_over")
+        hold = "over" if over else "carry"
+        if anim.endswith("_walk"):
+            ph = f / 8 * tau
+            s = math.sin(ph)
+            stride = 0.8 if over else 0.65
+            p["legs"] = {"a": ("walk", ph), "b": ("walk", ph + math.pi)}
+            p["stride"] = stride
+            p["bob"] = (-0.9 + 1.6 * s * s) if d == "right" else (0.9 - 1.6 * s * s)
+            jolt = 0.7 - 1.1 * s * s            # the load lags the body: down as he sinks
+            p["sway"] = math.sin(ph - 1.0) * 0.8
+            p["trail"] = 0.8
+        else:
+            p["breath"] = [0.0, 0.3, 0.5, 0.3][f]
+            p["legs"] = {"a": ("brace", 1), "b": ("brace", -1)}
+            p["crouch"] = 0.15
+            jolt = -p["breath"] * 0.8
+            p["sway"] = 0.2 * math.sin(f / 4 * tau)
+        p["lean"] = -0.3 if over else -0.9
+        p["arms"] = {"a": (hold, jolt), "w": (hold, jolt)}
+    elif anim == "heave":
+        # The throw: wind back over the shoulder, bring it over, let it go, follow through.
+        # Distinct from a strike: both hands, the whole back in it, a long step.
+        p["lean"] = [-1.7, -0.2, 2.0, 1.3][f]
+        p["twist"] = [-1.0, -0.3, 0.8, 0.4][f]
+        p["crouch"] = [0.15, 0.05, 0.3, 0.25][f]
+        p["step"] = [0, 0.6, 2.2, 1.8][f]
+        p["arms"] = {"a": ("heave", f), "w": ("heave", f)}
+        p["legs"] = {"a": ("brace", 1), "b": ("brace", -1)}
+    elif anim == "held":
+        # Lifted off his feet: hands clawing at the arms that hold him, legs kicking.
+        ph = f / 4 * tau
+        p["bob"] = -1.5
+        p["lean"] = [-0.4, 0.3, -0.2, 0.5][f]
+        p["twist"] = [0.5, -0.4, 0.3, -0.5][f]
+        p["arms"] = {"a": ("clutch", f), "w": ("clutch", (f + 2) % 4)}
+        p["legs"] = {"a": ("dangle", ph), "b": ("dangle", ph + math.pi * 0.8)}
+        p["sway"] = math.sin(ph) * 0.8
+        p["trail"] = 0.5
+    elif anim == "tumble":
+        # Thrown: sprawled in the air, arms flung out, legs kicked up. The game tilts the
+        # sprite along his flight; the frames are the flailing.
+        p["bob"] = -1.0
+        p["lean"] = [-1.6, -1.0, -1.8, -1.2][f]
+        p["twist"] = [0.8, -0.6, 0.4, -0.9][f]
+        p["arms"] = {"a": ("fling", f), "w": ("fling", (f + 2) % 4)}
+        p["legs"] = {"a": ("sprawl", f), "b": ("sprawl", (f + 2) % 4)}
+        p["sway"] = [1.0, -0.6, 0.8, -1.0][f]
+        p["trail"] = 1.0
     return p
 
 
@@ -216,6 +285,16 @@ def skeleton(R, d, anim, f):
                 # Heel strike (toe up) as the foot lands in front; toe-off (heel up) behind.
                 pitch = 0.45 * math.sin(ph) * max(0.0, 1.0 - abs(math.cos(ph)) * 1.6) * stride
                 knee_bend = 1
+            elif kind == "dangle":
+                # Hanging from the hips, knees drawn up and kicking.
+                L = ua + sa
+                foot = (hip[0] + 1.0 + math.sin(val) * 2.6, hip[1] + L * 0.8 - max(0.0, math.cos(val)) * 2.6)
+                knee_bend = 1
+            elif kind == "sprawl":
+                L = (ua + sa) * 0.85
+                th = [1.0, 0.45, 1.3, 0.7][val] * (1.0 if near else 0.8)
+                foot = (hip[0] + math.sin(th) * L, hip[1] + math.cos(th) * L)
+                knee_bend = 1
             else:  # kick
                 th = [1.15, 1.5, 1.45, 0.55][val]
                 ext = [0.62, 1.0, 1.0, 0.75][val]
@@ -252,6 +331,15 @@ def skeleton(R, d, anim, f):
                 lift = max(0.0, math.sin(ph)) * 2.6 * stride
                 fwd = math.cos(ph) * stride
                 foot = (hip[0] + out * 0.6, G - lift + fwd * 0.9)
+            elif kind == "dangle":
+                L = ua + sa
+                foot = (hip[0] + out * (0.8 + math.sin(val) * 0.7), hip[1] + L * 0.8 - max(0.0, math.sin(val)) * 2.6)
+                fwd = math.cos(val) * 0.8
+            elif kind == "sprawl":
+                L = ua + sa
+                spread = [2.5, 1.2, 3.2, 1.8][val]
+                foot = (hip[0] + out * spread, hip[1] + L * [0.72, 0.85, 0.65, 0.8][val])
+                fwd = [0.6, -0.4, 0.9, -0.2][val]
             else:  # kick: the foot comes at you (front) or away (back)
                 lift = [5.5, 4.0, 4.0, 2.0][val]
                 fwd = [1.0, 2.5, 2.5, 1.0][val]
@@ -285,6 +373,8 @@ def skeleton(R, d, anim, f):
             elif kind == "swing":
                 ang = -val * 0.55
                 hand = (sh[0] + math.sin(-ang) * (a + b) * 0.95, sh[1] + math.cos(ang) * (a + b) * 0.92)
+            elif kind in HOLDS:
+                hand = _hold_hand_side(kind, val, sh, a + b, near)
             else:
                 hand, base_z = _attack_hand_side(kind, val, sh, a, b, near, base_z)
             elbow, hand = ik(sh, hand, a, b, bend)
@@ -306,6 +396,8 @@ def skeleton(R, d, anim, f):
                 fwd_, back_ = max(fw, 0.0), max(-fw, 0.0)
                 hand = (sh[0] + out * (0.85 - fwd_ * 0.9 + back_ * 0.1), sh[1] + a + b - 0.3 - fwd_ * 2.0 - back_ * 0.6)
                 z = 0.85 + fw * 1.4
+            elif kind in HOLDS:
+                hand, z = _hold_hand_front(kind, val, sh, a + b, out, toward, J)
             else:
                 hand, z = _attack_hand_front(kind, val, sh, a, b, out, toward, J)
             # Elbows bow outward, away from the body, never in towards it. When the arm swings
@@ -314,11 +406,50 @@ def skeleton(R, d, anim, f):
             elbow, hand = ik(sh, hand, a, b, -out)
             if kind in ("hang", "swing"):
                 elbow = lerp(lerp(sh, hand, a / (a + b)), elbow, 0.4)
-            elif kind in ("strike", "thrust", "thrust_off"):
+            elif kind in ("strike", "thrust", "thrust_off", "grab", "carry"):
                 elbow = lerp(lerp(sh, hand, a / (a + b)), elbow, 0.55)   # drawn back in depth
         J["limbs"].append(dict(kind="arm", slot=slot, sh=sh, elbow=elbow, hand=hand, z=z,
                                weapon=(key == "w")))
     return J
+
+
+def _hold_hand_side(kind, v, sh, L, near):
+    """Where a hand goes in profile when both hands hold something (x forward, y down).
+    `v` is the frame for grab / heave / clutch / fling, the jolt in pixels for carry / over."""
+    if kind == "grab":
+        t = [(0.45, 0.75), (0.85, 0.5), (0.75, 0.35), (0.68, 0.24)][v]
+    elif kind == "carry":
+        t = (0.7, 0.25 + v / L)
+    elif kind == "over":
+        t = (0.12, -0.85 + v / L)
+    elif kind == "heave":
+        t = [(-0.45, -0.6), (0.15, -0.86), (0.95, -0.2), (0.75, 0.45)][v]
+    elif kind == "clutch":
+        t = [(0.5, -0.1), (0.58, 0.05), (0.42, -0.25), (0.62, -0.02)][v]
+    else:  # fling
+        t = [(-0.6, -0.6), (0.3, -0.85), (0.8, -0.4), (-0.2, -0.8)][v]
+    if not near:
+        t = (t[0] - 0.08, t[1] - 0.04)    # the far hand a touch behind and above: both on the load
+    return (sh[0] + t[0] * L, sh[1] + t[1] * L)
+
+
+def _hold_hand_front(kind, v, sh, L, out, toward, J):
+    """Facing you or away: (hand, depth). Holding hands sit in from the shoulders, in front."""
+    cx = J["chest"][0]
+    if kind == "grab":
+        k, y, z = [(3.4, 0.95, 2.2), (3.0, 1.0, 3.0), (2.8, 0.6, 2.6), (2.5, 0.45, 2.4)][v]
+    elif kind == "carry":
+        k, y, z = 2.4, 0.42 + v / L, 2.4
+    elif kind == "over":
+        k, y, z = 2.4, -0.82 + v / L, -0.2
+    elif kind == "heave":
+        k, y, z = [(2.2, -0.78, -1.0), (2.0, -0.88, 0.2), (2.6, 0.12, 2.8), (3.0, 0.65, 2.0)][v]
+    elif kind == "clutch":
+        k, y, z = [(2.4, 0.1, 1.6), (3.0, 0.2, 1.4), (2.2, -0.05, 1.8), (3.2, 0.15, 1.2)][v]
+    else:  # fling: out wide, from the shoulder rather than the chest
+        dx, y = [(0.6, -0.55), (0.62, -0.2), (0.5, -0.72), (0.6, 0.1)][v]
+        return (sh[0] + out * dx * L, sh[1] + y * L), 0.3 * toward
+    return (cx + out * k, sh[1] + y * L), z * toward
 
 
 def _attack_hand_side(kind, f, sh, a, b, near, base_z):

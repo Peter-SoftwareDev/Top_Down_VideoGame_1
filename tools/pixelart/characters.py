@@ -253,17 +253,28 @@ HOUND = dict(FW=40, FH=28, ground=26.0)
 
 
 def hound_frame(d, a, f):
+    if a == "tumble":
+        # Thrown: it goes over and over. Lifted and paddling, then on its back, upside down,
+        # and the right way up facing the other way.
+        img = _hound(d, "held", f)
+        img = [img, img[::-1], img[::-1, ::-1], img[:, ::-1]][f]
+        return np.ascontiguousarray(img)
+    return _hound(d, a, f)
+
+
+def _hound(d, a, f):
     R = HOUND
     F = Frame(R["FW"], R["FH"])
     n = NFRAMES[a]
     ph = f / n * math.tau
-    run = a == "walk"
+    held = a == "held"              # lifted by the scruff: legs paddling at the air
+    run = a == "walk" or held
     low = 2.5 if a == "crouch" else 0.0
     attacking = a in ("strike", "kick", "slash", "thrust", "smash")
     lunge = ([0, 4, 2] if n == 3 else [0, 4.5, 4.5, 2])[f] if attacking else 0.0
     breathe = [0, 0.3, 0.6, 0.3][f] if a == "idle" else 0.0
-    bob = (math.sin(ph * 2) * 0.9 if run else 0.0) + low + breathe
-    G = R["ground"]
+    bob = (math.sin(ph * 2) * 0.9 if run else 0.0) + low + breathe - (1.0 if held else 0.0)
+    G = R["ground"] - (4.5 if held else 0.0)
     fur, dark = "fur", "dark_leather"
     if d == "right":
         bx = 17 + lunge
@@ -696,7 +707,8 @@ def lineup(path):
         for row, colx in picks:
             out.append(img.crop((colx * R["FW"], row * R["FH"], (colx + 1) * R["FW"], (row + 1) * R["FH"])))
         return out
-    picks = [(0, 0), (16 + 1, 2), (8, 0), (16 + 5, 2)]
+    n = len(ANIMS)
+    picks = [(0, 0), (2 * n + 1, 2), (n, 0), (2 * n + 5, 2)]
     entries = []
     def stacked(gear, body="prisoner"):
         R = HUMAN

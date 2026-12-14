@@ -1265,6 +1265,7 @@ func _run() -> void:
 	await _breathing_room()
 	await _wave_mods()
 	await _grab_and_throw()
+	_grab_art()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -4069,7 +4070,9 @@ func _grab_and_throw() -> void:
 	Input.action_press("move_down")
 	await _step(20)
 	Input.action_release("move_down")
-	_check("...he goes where you go, held in front of you", g.global_position.distance_to(p.global_position + p.aim * 30.0) < 8.0, g.global_position - p.global_position)
+	_check("...you carry him (carry art), and he hangs kicking (held art)",
+		p.sprite.anim in ["carry", "carry_walk"] and g.sprite.anim == "held", [p.sprite.anim, g.sprite.anim])
+	_check("...he goes where you go, held in front of you", g.global_position.distance_to(p.global_position + p.aim * g.hold_reach()) < 8.0, g.global_position - p.global_position)
 	# A hostile bolt hits him, not you.
 	var hp: int = g.health
 	p.god = false
@@ -4089,6 +4092,9 @@ func _grab_and_throw() -> void:
 	p.aim = Vector2.RIGHT
 	p.throw_held()
 	_check("thrown, he flies", p.held == null and g.held_by == null and g.knock_velocity.length() > 500.0, g.knock_velocity)
+	await physics_frame
+	_check("...you heave him (heave art), and he tumbles through the air (tumble art)",
+		p.sprite.anim == "heave" and g.sprite.anim == "tumble", [p.sprite.anim, g.sprite.anim])
 	for i in 40:
 		await physics_frame
 	_check("...and bowls over the friend he hits, hurting him", f.health < fh and f.state != f.State.ALERT, [fh, f.health, f.state])
@@ -4117,7 +4123,8 @@ func _grab_and_throw() -> void:
 	await _step(2)
 	p.global_position = home
 	_check("a crate can be picked up", p.try_grab() and p.held_thing == "crate", p.held_thing)
-	await _step(2)
+	await _step(20)
+	_check("...and carried over your head (carry_over art)", p.sprite.anim in ["carry_over", "carry_over_walk"], p.sprite.anim)
 	var th: int = t.health
 	t.global_position = home + Vector2(200, 0)
 	t._set_state(t.State.ALERT)
@@ -4182,3 +4189,49 @@ func _grab_and_throw() -> void:
 	_check("...thrown, it strikes Rift lightning where it lands", v.health < vh or v.shock_flash > 0.0 or v.state == v.State.STUNNED, [vh, v.health, v.state])
 	v.queue_free()
 	await _step(2)
+
+
+## G1. The grab-and-throw art is all there: every new animation row has a figure in every frame
+## (humans, the Gaoler, the hound), the sheets are the height CharacterSprite expects, and the
+## things you throw have their frames (tools/pixelart/characters.py and items.py).
+func _grab_art() -> void:
+	var CS: Script = load("res://scripts/CharacterSprite.gd")
+	var Assets: Script = load("res://scripts/Assets.gd")
+	var anims: Array = CS.ANIMS
+	var sheets := {"res://assets/art/chars/human/body_prisoner.png": Vector2i(32, 44),
+		"res://assets/art/chars/human/body_guard.png": Vector2i(32, 44),
+		"res://assets/art/chars/gaoler.png": Vector2i(40, 52),
+		"res://assets/art/chars/hound.png": Vector2i(40, 28)}
+	var new_anims := ["grab", "carry", "carry_walk", "carry_over", "carry_over_walk", "heave", "held", "tumble"]
+	for path: String in sheets:
+		var img: Image = Assets.image(path)
+		var fs: Vector2i = sheets[path]
+		var empty: Array[String] = []
+		if img == null or img.get_height() != CS.ROWS * fs.y or img.get_width() != CS.COLS * fs.x:
+			_check("character sheet %s is %d rows of %dx%d frames" % [path.get_file(), CS.ROWS, fs.x, fs.y], false, img.get_size() if img else "missing")
+			continue
+		for di in CS.DIRS.size():
+			for a: String in new_anims:
+				var row: int = di * anims.size() + anims.find(a)
+				for f in int(CS.NFRAMES[a]):
+					if not _has_pixels(img, Rect2i(f * fs.x, row * fs.y, fs.x, fs.y)):
+						empty.append("%s %s %d" % [CS.DIRS[di], a, f])
+		_check("%s has every grab-and-throw frame" % path.get_file(), empty.is_empty(), empty)
+	var Th: Script = load("res://scripts/Thrown.gd")
+	for what: String in Th.SHEETS:
+		var img: Image = Assets.image("res://assets/art/items/%s.png" % what)
+		var size: int = Th.SHEETS[what][0]
+		var n: int = Th.SHEETS[what][1]
+		var ok: bool = img != null and img.get_size() == Vector2i(size * n, size)
+		if ok:
+			for f in n:
+				ok = ok and _has_pixels(img, Rect2i(f * size, 0, size, size))
+		_check("the %s has its %d frames of art" % [what, n], ok, img.get_size() if img else "missing")
+	_check("a blade lying at a quarter turn shows its quarter-turn frame", Th.frame_for("blade", PI * 0.5) == 4 and Th.frame_for("blade", -PI * 0.5) == 12, Th.frame_for("blade", PI * 0.5))
+
+func _has_pixels(img: Image, r: Rect2i) -> bool:
+	for y in range(r.position.y, r.end.y):
+		for x in range(r.position.x, r.end.x):
+			if img.get_pixel(x, y).a > 0.0:
+				return true
+	return false

@@ -10,6 +10,7 @@ const Fx = preload("res://scripts/Fx.gd")
 const Sfx = preload("res://scripts/Sfx.gd")
 const Lightning = preload("res://scripts/Lightning.gd")
 const Grabbable = preload("res://scripts/Grabbable.gd")
+const Assets = preload("res://scripts/Assets.gd")
 
 const SPEED := 640.0
 const RANGE := 380.0
@@ -97,24 +98,56 @@ func _land(at: Vector2) -> void:
 func _draw() -> void:
 	draw_thing(self, kind, Vector2.ZERO, spin)
 
-## How each thing looks, on the floor, carried over your head, or in the air.
+## How each thing looks, on the floor, carried over your head, or in the air. The art is in
+## assets/art/items/ (tools/pixelart/items.py): one strip of frames per thing, the frame picked
+## by `angle` (the crate tumbles through 8, the blade turns through 16; the Rift stone pulses).
+## Falls back to simple shapes if the art is missing.
+const ITEM_DIR := "res://assets/art/items/"
+const SHEETS := {"crate": [32, 8], "blade": [24, 16], "rift": [16, 4]}
+static var _tex := {}
+
+static func _sheet(what: String) -> Texture2D:
+	if not _tex.has(what):
+		var t: Texture2D = null
+		if Assets.exists(ITEM_DIR + what + ".png"):
+			var ct := CanvasTexture.new()
+			ct.diffuse_texture = Assets.texture(ITEM_DIR + what + ".png")
+			if Assets.exists(ITEM_DIR + what + "_n.png"):
+				ct.normal_texture = Assets.texture(ITEM_DIR + what + "_n.png")
+			ct.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			t = ct
+		_tex[what] = t
+	return _tex[what]
+
+## Which frame of `what` shows at `angle` (radians).
+static func frame_for(what: String, angle: float) -> int:
+	var n: int = SHEETS[what][1]
+	if what == "rift":
+		return int(Time.get_ticks_msec() / 130) % n
+	return posmod(roundi(angle / TAU * n), n)
+
 static func draw_thing(ci: CanvasItem, what: String, at: Vector2, angle: float = 0.0, alpha: float = 1.0) -> void:
+	if what == "rift":
+		# Its light, under the stone.
+		var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.012)
+		ci.draw_circle(at, 10.0, Color(0.56, 0.88, 0.78, 0.18 * pulse * alpha))
+		ci.draw_circle(at, 6.0, Color(0.6, 0.95, 0.85, 0.22 * pulse * alpha))
+	var tex := _sheet(what) if SHEETS.has(what) else null
+	if tex != null:
+		var size: int = SHEETS[what][0]
+		var src := Rect2(frame_for(what, angle) * size, 0, size, size)
+		var half := Vector2(size, size) * 0.5
+		ci.draw_texture_rect_region(tex, Rect2((at - half).round(), Vector2(size, size)), src, Color(1, 1, 1, alpha))
+		return
 	ci.draw_set_transform(at, angle, Vector2.ONE)
 	match what:
 		"crate":
 			var r := Rect2(Vector2(-11, -11), Vector2(22, 22))
-			ci.draw_rect(r.grow(1.5), Color(0, 0, 0, 0.4 * alpha))
 			ci.draw_rect(r, Color(0.48, 0.34, 0.2, alpha))
 			ci.draw_rect(r, Color(0.3, 0.2, 0.12, alpha), false, 2.0)
-			ci.draw_line(Vector2(-11, -11), Vector2(11, 11), Color(0.3, 0.2, 0.12, alpha), 2.0)
 		"blade":
-			ci.draw_line(Vector2(-4, 0), Vector2(13, 0), Color(0.1, 0.1, 0.12, 0.6 * alpha), 4.0)
 			ci.draw_line(Vector2(-3, 0), Vector2(12, 0), Color(0.82, 0.85, 0.9, alpha), 2.0)
-			ci.draw_line(Vector2(-4, -4), Vector2(-4, 4), Color(0.55, 0.42, 0.25, alpha), 2.0)
 			ci.draw_line(Vector2(-9, 0), Vector2(-4, 0), Color(0.4, 0.28, 0.16, alpha), 2.5)
 		"rift":
-			var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.012)
-			ci.draw_circle(Vector2.ZERO, 9.0, Color(0.56, 0.88, 0.78, 0.25 * pulse * alpha))
 			ci.draw_colored_polygon(PackedVector2Array([Vector2(0, -7), Vector2(5, 0), Vector2(0, 7), Vector2(-5, 0)]), Color(0.3, 0.55, 0.5, alpha))
-			ci.draw_colored_polygon(PackedVector2Array([Vector2(0, -5), Vector2(3, 0), Vector2(0, 5), Vector2(-3, 0)]), Color(0.7, 1.0, 0.9, alpha * pulse))
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

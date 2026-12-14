@@ -186,6 +186,8 @@ var hold_time := 2.0
 var held_by: Node = null
 var _held_t := 0.0
 var thrown_t := 0.0
+## How high a held man is lifted off his shadow, in pixels.
+const HELD_RAISE := 6.0
 var drops_blade := true
 const Grabbable = preload("res://scripts/Grabbable.gd")
 const BLADE_CHANCE := 0.35
@@ -348,10 +350,22 @@ func _update_sprite(delta: float) -> void:
 			action = "strike"; phase = 0.4 + 0.6 * clampf(state_time / lunge_time, 0.0, 1.0)
 		State.RECOVER:
 			action = "strike"; phase = 1.0
-	sprite.animate(facing, velocity.length() > 10.0, state == State.STUNNED, action, phase, delta)
-	sprite.position += _flinch - _flinch_applied
-	_flinch_applied = _flinch
-	sprite.rotation = sin(Time.get_ticks_msec() * 0.018) * 0.16 if off_balance_t > 0.0 and state != State.KNOCKED else 0.0
+	var tumbling := state == State.KNOCKED and thrown_t > 0.0
+	if held_by != null:
+		action = "held"            # lifted off his feet, kicking
+	elif tumbling:
+		action = "tumble"          # thrown: sprawling through the air
+	sprite.animate(facing, velocity.length() > 10.0, state == State.STUNNED and held_by == null, action, phase, delta)
+	# Held up: the sprite rises off its shadow.
+	var raise := Vector2(0, -HELD_RAISE if held_by != null else 0.0)
+	sprite.position += _flinch + raise - _flinch_applied
+	_flinch_applied = _flinch + raise
+	if tumbling:
+		# Hurled: he goes over backwards along his flight, less as he slows.
+		var k := clampf(knock_velocity.length() / 500.0, 0.0, 1.0)
+		sprite.rotation = clampf(knock_velocity.x / 200.0, -1.0, 1.0) * 0.9 * k
+	else:
+		sprite.rotation = sin(Time.get_ticks_msec() * 0.018) * 0.16 if off_balance_t > 0.0 and state != State.KNOCKED else 0.0
 	var tint := Color.WHITE
 	if state == State.WINDUP:
 		tint = Color.WHITE.lerp(Color(1.0, 0.55, 0.25), clampf(state_time / windup_duration, 0.0, 1.0))
@@ -1555,7 +1569,7 @@ func _be_held(delta: float) -> void:
 	_held_t += delta
 	hit_flash = maxf(hit_flash - delta, 0.0)
 	var aim: Vector2 = held_by.aim
-	var spot: Vector2 = held_by.global_position + aim * (12.0 + radius + 4.0)
+	var spot: Vector2 = held_by.global_position + aim * hold_reach()
 	# Not through a wall: hold him closer.
 	var q := PhysicsRayQueryParameters2D.create(held_by.global_position, spot, L.WORLD)
 	var hit := get_world_2d().direct_space_state.intersect_ray(q)
@@ -1564,6 +1578,8 @@ func _be_held(delta: float) -> void:
 	global_position = spot
 	velocity = Vector2.ZERO
 	facing = -aim
+	# Held out in front of you towards the screen, he's drawn over you; away from it, behind.
+	z_index = 1 if aim.y > 0.2 else 0
 	_flinch = Vector2.from_angle(_held_t * 25.0) * 2.0 * minf(_held_t / hold_time * 2.0, 1.0)   # Struggling.
 	if _held_t >= hold_time:
 		break_free()
@@ -1578,6 +1594,12 @@ func _release() -> void:
 		remove_collision_exception_with(held_by)
 	held_by = null
 	_flinch = Vector2.ZERO
+	z_index = 0
+
+## How far in front of the man holding him he hangs: close enough that the holder's hands
+## (the carry animation) are on him.
+func hold_reach() -> float:
+	return 8.0 + radius * 0.5
 
 ## Thrown: he flies along `impulse`, back on his feet when he lands. Heavy men fly shorter.
 func thrown(impulse: Vector2) -> void:
