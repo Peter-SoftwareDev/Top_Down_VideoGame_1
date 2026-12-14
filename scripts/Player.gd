@@ -75,6 +75,8 @@ var grace_t := 0.0
 var falls := 0
 ## "Glass" wave (WaveMods.gd): every hit on you does this much more.
 var extra_hurt := 0
+## "Sheer drop" wave (WaveMods.gd): a fall kills you outright.
+var falls_kill := false
 const SWING_FX_TIME := 0.15
 const HURT_FRICTION := 1400.0
 # Falling
@@ -1729,7 +1731,7 @@ func _fall(cause: String) -> void:
 	knocked = false
 	hurt_velocity = Vector2.ZERO
 	collision_mask = L.PLAYER_MASK
-	var dmg := 0 if god else (WATER_FALL_DAMAGE if cause == "water" else PIT_FALL_DAMAGE)
+	var dmg := 0 if god else (health if falls_kill else (WATER_FALL_DAMAGE if cause == "water" else PIT_FALL_DAMAGE))
 	Fx.popup(self, global_position + Vector2(0, -24), {"pit": "FELL!", "water": "SPLASH!", "fire": "SEARED!"}.get(cause, "FELL!"), Color(1.0, 0.5, 0.4))
 	Sfx.play(self, "splash" if cause == "water" else ("quench" if cause == "fire" else "body_fall"))
 	Sfx.play(self, "player_hurt")

@@ -11,6 +11,7 @@ extends RefCounted
 ##   steady   half again as much footing
 ##   glass    every hit on you does one more
 ##   hungry   nobody drops food
+##   sheer    a fall (pit, water, molten iron) kills you, as it does them
 
 const MODS := {
 	"sharp": {"icon": "sword", "tint": Color(1.0, 0.45, 0.4), "label": "Sharp", "desc": "They hit for one more.", "bonus": 0.6},
@@ -20,6 +21,7 @@ const MODS := {
 	"steady": {"icon": "feet", "tint": Color(0.75, 0.85, 1.0), "label": "Steady", "desc": "They have half again as much footing.", "bonus": 0.4},
 	"glass": {"icon": "heart", "tint": Color(0.8, 0.8, 0.9), "label": "Glass", "desc": "Every hit on you does one more.", "bonus": 0.5},
 	"hungry": {"icon": "heal", "tint": Color(0.6, 0.55, 0.5), "label": "Hungry", "desc": "Nobody drops food.", "bonus": 0.25},
+	"sheer": {"icon": "boot", "tint": Color(0.75, 0.5, 0.95), "label": "Sheer drop", "desc": "A fall kills you, as it does them.", "bonus": 0.75},
 }
 const OFFERED := 3
 const FROM_WAVE := 2

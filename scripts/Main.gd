@@ -487,6 +487,7 @@ func _spawn_wave() -> void:
 	mods_next.clear()
 	mods_offered.clear()
 	player.extra_hurt = 1 if mods_active.has("glass") else 0
+	player.falls_kill = mods_active.has("sheer")
 	var roster := _wave_roster(wave)
 	if mods_active.has("crowd"):
 		for k in 4: roster.append(GUARD_SCENE)
@@ -736,6 +737,7 @@ func _wave_cleared() -> void:
 	_cleared_wave = wave
 	mods_active.clear()
 	player.extra_hurt = 0
+	player.falls_kill = false
 	mods_next.clear()
 	mods_offered = WaveMods.offer(mod_rng, wave + 1, BOSS_WAVES.keys())
 	if events != null:

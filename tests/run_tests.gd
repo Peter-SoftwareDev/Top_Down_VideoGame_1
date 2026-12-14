@@ -3955,7 +3955,7 @@ func _wave_mods() -> void:
 		cards[0].button_pressed = false
 		_check("...clicking again drops it", scene.mods_next.is_empty(), scene.mods_next)
 	# Take every modifier there is (by hand, for the test) and check what each does.
-	scene.mods_offered = ["sharp", "quick", "crowd", "bolts", "steady", "glass", "hungry"]
+	scene.mods_offered = ["sharp", "quick", "crowd", "bolts", "steady", "glass", "hungry", "sheer"]
 	for id in scene.mods_offered:
 		scene.toggle_mod(id)
 	scene.debug_start_wave(7)
@@ -3983,12 +3983,20 @@ func _wave_mods() -> void:
 		scene.wave_alive == scene._wave_roster(7).size() + 6 and scene.floor_cap() == plain_cap + 4 and xb == base_xb + 2,
 		[scene.wave_alive, scene._wave_roster(7).size(), scene.floor_cap(), xb, base_xb])
 	_check("...and the purse grows by their bonuses", scene.pay_rate > plain_rate * 2.0, [plain_rate, scene.pay_rate])
+	# Sheer drop: a fall kills you.
+	p.god = false
+	p.health = 4
+	p._fall("pit")
+	_check("sheer drop: a fall kills you outright", p.falls_kill and p.is_dead, [p.falls_kill, p.health])
+	p.is_dead = false
+	p.health = 4
+	p.god = true
 	scene.debug_panel.clear_wave()
 	for i in 120:
 		await physics_frame
 		if scene.drafting:
 			break
-	_check("they last one wave", scene.mods_active.is_empty() and p.extra_hurt == 0, [scene.mods_active, p.extra_hurt])
+	_check("they last one wave", scene.mods_active.is_empty() and p.extra_hurt == 0 and not p.falls_kill, [scene.mods_active, p.extra_hurt])
 	# Nothing's offered before a boss wave.
 	scene.debug_start_wave(4)
 	await _step(3)
