@@ -179,6 +179,16 @@ const BACK_OFF_TIME := 0.9
 var back_off_t := 0.0
 ## "Hungry" wave (WaveMods.gd): nobody drops food.
 var drops_food := true
+## GRABBED (Player.gd, grab and throw): a man off balance or stunned can be picked up. He
+## struggles free after hold_time; thrown, he flies, and bowls over (and hurts) whoever he
+## hits. Guards sometimes leave their blade on the floor to be thrown (drops_blade).
+var hold_time := 2.0
+var held_by: Node = null
+var _held_t := 0.0
+var thrown_t := 0.0
+var drops_blade := true
+const Grabbable = preload("res://scripts/Grabbable.gd")
+const BLADE_CHANCE := 0.35
 ## Flinch: the sprite jolts back along a blow for a moment (purely visual).
 const FLINCH_DECAY := 160.0
 var _flinch := Vector2.ZERO
@@ -436,10 +446,14 @@ func hear_alarm(source: Node, pos: Vector2, radius: float, target: Vector2) -> v
 func _physics_process(delta: float) -> void:
 	if state == State.DYING:
 		return
+	if held_by != null:
+		_be_held(delta)
+		return
 	state_time += delta
 	hit_flash = maxf(hit_flash - delta, 0.0)
 	_flinch = _flinch.move_toward(Vector2.ZERO, FLINCH_DECAY * delta)
 	crush_t = maxf(crush_t - delta, 0.0)
+	thrown_t = maxf(thrown_t - delta, 0.0)
 	back_off_t = maxf(back_off_t - delta, 0.0)
 	_update_footing(delta)
 	frenzy_t = maxf(frenzy_t - delta, 0.0)
@@ -1213,6 +1227,11 @@ func _do_knocked(delta: float) -> void:
 			if other != self and not knock_hits.has(other) and not other.is_dying():
 				knock_hits.append(other)
 				other.apply_knockback(knock_velocity * CHAIN_TRANSFER, 0.4, true)
+				if thrown_t > 0.0 and other.is_in_group("enemy"):
+					# Thrown into his friends: they're bowled over, and it hurts.
+					other.take_damage.call_deferred(1, "crush", false)
+					if other.has_method("unsettle"):
+						other.unsettle(2.0, knock_velocity)
 				if "knock_hits" in other:
 					other.knock_hits.append(self)
 				knock_velocity *= 0.3
@@ -1320,6 +1339,7 @@ func _die(cause: String) -> void:
 				Fx.popup(self, above, "SCALDED", Color(0.9, 0.93, 0.97))
 			Fx.hitstop(self, 0.09, 0.05)
 			_spawn_body.call_deferred()
+			_drop_spoils.call_deferred()
 			if sprite != null:
 				sprite.visible = false
 			tw.tween_property(self, "modulate", Color(1, 1, 1, 0), 0.15)
@@ -1504,6 +1524,89 @@ func _draw_overlay() -> void:
 		o.draw_string(font, Vector2(-4, top - 2), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.85, 0.3))
 
 # --- Telegraphs and hit feel ------------------------------------------------------------------------
+
+## --- Grabbed and thrown ---
+
+## Can he be picked up? Only off his feet (off balance, or stunned), and never a boss.
+func grabbable() -> bool:
+	return hunting and footing_max > 0.0 and state != State.DYING and held_by == null \
+		and (off_balance() or state == State.STUNNED)
+
+func grabbed(by: Node) -> void:
+	held_by = by
+	_held_t = 0.0
+	off_balance_t = 0.0
+	brace_t = 0.0
+	knock_velocity = Vector2.ZERO
+	velocity = Vector2.ZERO
+	pending_stun = 0.0
+	_set_state(State.STUNNED)
+	stun_duration = 99.0
+	by.add_collision_exception_with(self)
+	add_collision_exception_with(by)
+	_voice("hurt", -4.0)
+
+## Held up in front of you: he goes where you go, and struggles.
+func _be_held(delta: float) -> void:
+	if not is_instance_valid(held_by) or held_by.is_dead:
+		_release()
+		_wake_alert()
+		return
+	_held_t += delta
+	hit_flash = maxf(hit_flash - delta, 0.0)
+	var aim: Vector2 = held_by.aim
+	var spot: Vector2 = held_by.global_position + aim * (12.0 + radius + 4.0)
+	# Not through a wall: hold him closer.
+	var q := PhysicsRayQueryParameters2D.create(held_by.global_position, spot, L.WORLD)
+	var hit := get_world_2d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		spot = held_by.global_position + aim * maxf(held_by.global_position.distance_to(hit.position) - radius, 4.0)
+	global_position = spot
+	velocity = Vector2.ZERO
+	facing = -aim
+	_flinch = Vector2.from_angle(_held_t * 25.0) * 2.0 * minf(_held_t / hold_time * 2.0, 1.0)   # Struggling.
+	if _held_t >= hold_time:
+		break_free()
+		return
+	_update_sprite(delta)
+	queue_redraw()
+	overlay.queue_redraw()
+
+func _release() -> void:
+	if is_instance_valid(held_by):
+		held_by.remove_collision_exception_with(self)
+		remove_collision_exception_with(held_by)
+	held_by = null
+	_flinch = Vector2.ZERO
+
+## Thrown: he flies along `impulse`, back on his feet when he lands. Heavy men fly shorter.
+func thrown(impulse: Vector2) -> void:
+	_release()
+	footing = footing_max
+	thrown_t = 1.0
+	_apply_push(impulse * (0.7 if heavy else 1.0), 0.8)
+
+## He struggles free (or you let go): on his feet, angry. `shove`: he pushes you off him.
+func break_free(shove: bool = true) -> void:
+	var by := held_by
+	_release()
+	footing = footing_max * 0.5
+	_wake_alert()
+	if shove and is_instance_valid(by):
+		by.hurt_velocity += (by.global_position - global_position).normalized() * 220.0
+		Fx.ring(self, global_position, radius + 14.0, Color(1.0, 0.5, 0.4, 0.8))
+		_voice("shout", -4.0)
+
+## What he leaves behind to throw: sometimes his blade.
+func _drop_spoils() -> void:
+	if not hunting or not drops_blade or randf() >= BLADE_CHANCE:
+		return
+	if Grabbable.blades_lying(get_tree()) >= Grabbable.MAX_BLADES or Fx.hazard_at(self, global_position) != "":
+		return
+	var g := Grabbable.new()
+	g.kind = "blade"
+	g.position = global_position + Vector2(randf_range(-10, 10), 6)
+	get_parent().add_child(g)
 
 ## The player was just hit: a breather, nobody starts a new attack (Player.HIT_GRACE).
 func _player_grace() -> bool:

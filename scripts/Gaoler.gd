@@ -37,6 +37,8 @@ func _ready() -> void:
 	tell = "heavy"
 	footing_max = 7.0   # Hard to shift; once he's off balance even he can be kicked.
 	can_brace = false
+	drops_blade = false
+	hold_time = 1.2   # Too strong to hold for long.
 	tell_color = Color(0.95, 0.3, 0.2)
 	feint_chance = 0.2
 	lunge_speed = 380.0

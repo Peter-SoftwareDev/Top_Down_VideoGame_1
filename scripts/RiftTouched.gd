@@ -73,6 +73,15 @@ func _die(cause: String) -> void:
 	Fx.popup(self, global_position + Vector2(0, -50), "DISCHARGE!", Color(0.56, 0.88, 0.78))
 	Lightning.strike(self, global_position)
 
+## He leaves a Rift stone, still charged: pick it up and throw it for a strike of your own.
+func _drop_spoils() -> void:
+	if not hunting or Fx.hazard_at(self, global_position) != "":
+		return
+	var g := Grabbable.new()
+	g.kind = "rift"
+	g.position = global_position + Vector2(0, 6)
+	get_parent().add_child(g)
+
 func _draw_overlay_extra(o: Node2D) -> void:
 	if state == State.DYING:
 		return

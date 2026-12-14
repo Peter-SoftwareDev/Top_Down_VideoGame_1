@@ -67,6 +67,9 @@ func break_guard(from_dir: Vector2) -> void:
 
 ## A kick into the shield knocks it aside instead of shoving him.
 func apply_knockback(impulse: Vector2, stun: float, impact: bool = false) -> void:
+	if impact and guard_up and state != State.DYING and impulse.length() > 300.0:
+		break_guard(impulse.normalized())   # A body hurled into the shield knocks it aside.
+		return
 	if not impact and guard_up and state != State.DYING and impulse.length() > 200.0 \
 			and impulse.normalized().dot(facing) < -0.25:
 		break_guard(impulse.normalized())

@@ -23,6 +23,7 @@ func _ready() -> void:
 	chase_speed = 100.0
 	fire_immune = true
 	max_health = 4
+	drops_blade = false
 	super._ready()
 
 func _make_sprite() -> Node2D:

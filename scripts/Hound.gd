@@ -34,6 +34,8 @@ func _ready() -> void:
 	tell = "pounce"
 	footing_max = 2.0   # Light on its feet, and lightly knocked off them.
 	can_brace = false
+	drops_blade = false
+	hold_time = 1.2   # Wriggles free fast.
 	tell_color = Color(1.0, 0.35, 0.25)
 	alarm_radius = 400.0
 	knock_scale = 2.0

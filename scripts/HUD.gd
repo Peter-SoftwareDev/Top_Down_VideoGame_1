@@ -363,7 +363,7 @@ func _draw_controls_strip(vp: Vector2) -> void:
 	var pad: bool = Player.using_pad
 	var y := vp.y - 22.0
 	var x := 12.0
-	var pairs := [["LMB", "RT", "weapon"], ["RMB", "LT", "boot"], ["Space", "A", "roll"], ["F", "X", "coin"], ["Tab", "Back", "tree"], ["R", "Y", "flag"]]
+	var pairs := [["LMB", "RT", "weapon"], ["RMB", "LT", "boot"], ["Space", "A", "roll"], ["Q", "B", "hands"], ["F", "X", "coin"], ["Tab", "Back", "tree"], ["R", "Y", "flag"]]
 	for pr in pairs:
 		# Measure the button first, so each pair sits in its own box with a gap between.
 		var font := ThemeDB.fallback_font

@@ -26,6 +26,7 @@ func _ready() -> void:
 	ranged = true
 	footing_max = 3.0
 	can_brace = false
+	drops_blade = false
 	super._ready()
 
 func _make_sprite() -> Node2D:

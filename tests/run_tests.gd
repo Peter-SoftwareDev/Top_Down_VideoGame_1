@@ -9,6 +9,8 @@ const EnemyScript = preload("res://scripts/Enemy.gd")
 const SaveData = preload("res://scripts/SaveData.gd")
 const PlayerScript = preload("res://scripts/Player.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const Bolt = preload("res://scripts/Bolt.gd")
+const Grabbable = preload("res://scripts/Grabbable.gd")
 const Arsenal = preload("res://scripts/Arsenal.gd")
 const MusicScript = preload("res://scripts/Music.gd")
 const Temperament = preload("res://scripts/Temperament.gd")
@@ -1262,6 +1264,7 @@ func _run() -> void:
 	await _weapon_jobs()
 	await _breathing_room()
 	await _wave_mods()
+	await _grab_and_throw()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -4044,4 +4047,137 @@ func _wave_mods() -> void:
 	_check("no modifiers before a boss wave", scene.mods_offered.is_empty(), scene.mods_offered)
 	if scene.drafting:
 		scene.toggle_trees()
+	await _step(2)
+
+## Grab and throw (Player.gd): men off their feet, crates, dead men's blades, Rift stones.
+func _grab_and_throw() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	p.mouse_aim = false
+	scene.wave_break = 1e9
+	p.aim = Vector2.RIGHT
+	var home: Vector2 = p.global_position
+	var g = await _job_dummy("res://scenes/Enemy.tscn", home + Vector2(36, 0), Vector2.LEFT)
+	_check("you can't grab a man standing firm", not p.try_grab() and p.held == null)
+	g._lose_footing(Vector2.ZERO, false)
+	g.global_position = home + Vector2(36, 0)
+	_check("a man off balance can be grabbed", p.try_grab() and p.held == g and g.held_by == p, [p.held, g.off_balance()])
+	Input.action_press("move_down")
+	await _step(20)
+	Input.action_release("move_down")
+	_check("...he goes where you go, held in front of you", g.global_position.distance_to(p.global_position + p.aim * 30.0) < 8.0, g.global_position - p.global_position)
+	# A hostile bolt hits him, not you.
+	var hp: int = g.health
+	p.god = false
+	p.health = 4
+	p.invuln = 0.0
+	var b := Bolt.new()
+	b.hostile = true
+	b.direction = Vector2.LEFT
+	b.position = g.global_position + Vector2(80, 0)
+	scene.add_child(b)
+	await _step(8)
+	_check("...and while you hold him, their bolts hit him, not you", g.health < hp and p.health == 4, [hp, g.health, p.health])
+	p.god = true
+	# Throw him into a friend.
+	var f = await _job_dummy("res://scenes/Enemy.tscn", p.global_position + Vector2(150, 0), Vector2.LEFT)
+	var fh: int = f.health
+	p.aim = Vector2.RIGHT
+	p.throw_held()
+	_check("thrown, he flies", p.held == null and g.held_by == null and g.knock_velocity.length() > 500.0, g.knock_velocity)
+	for i in 40:
+		await physics_frame
+	_check("...and bowls over the friend he hits, hurting him", f.health < fh and f.state != f.State.ALERT, [fh, f.health, f.state])
+	await _step(60)
+	# He struggles free if you hold him too long.
+	g._lose_footing(Vector2.ZERO, false)
+	g.global_position = p.global_position + p.aim * 36.0
+	p.try_grab()
+	var freed := false
+	for i in 150:
+		await physics_frame
+		if g.held_by == null:
+			freed = true
+			break
+	_check("a held man struggles free after a couple of seconds", freed and p.held == null, [freed, g.held_by])
+	g.queue_free()
+	f.queue_free()
+	await _step(30)
+	# A crate: grab it, throw it into a man.
+	p.global_position = home
+	p.aim = Vector2.RIGHT
+	var crate = load("res://scripts/Crate.gd").new()
+	crate.position = home + Vector2(34, 0)
+	scene.add_child(crate)
+	var t = await _job_dummy("res://scenes/Enemy.tscn", home + Vector2(200, 0), Vector2.LEFT)
+	await _step(2)
+	p.global_position = home
+	_check("a crate can be picked up", p.try_grab() and p.held_thing == "crate", p.held_thing)
+	await _step(2)
+	var th: int = t.health
+	t.global_position = home + Vector2(200, 0)
+	t._set_state(t.State.ALERT)
+	p.throw_held()
+	for i in 40:
+		await physics_frame
+	_check("...and thrown into a man, it hurts him and knocks him back", t.health < th, [th, t.health])
+	# A blade: lands again where it falls, to be thrown again.
+	var bl := Grabbable.new()
+	bl.kind = "blade"
+	bl.position = home + Vector2(30, 0)
+	scene.add_child(bl)
+	await _step(30)
+	p.global_position = home
+	p.aim = Vector2.RIGHT
+	t.global_position = home + Vector2(200, 0)
+	t._set_state(t.State.ALERT)
+	t.health = 99
+	_check("a dead man's blade can be picked up", p.try_grab() and p.held_thing == "blade", p.held_thing)
+	p.throw_held()
+	for i in 40:
+		await physics_frame
+	var lying := 0
+	for n in get_nodes_in_group("grabbable"):
+		if n.kind == "blade":
+			lying += 1
+	_check("...thrown, it cuts (two wounds) and lands to be picked up again", t.health == 97 and lying == 1, [t.health, lying])
+	# Dodge: let go.
+	for n in get_nodes_in_group("grabbable"):
+		n.global_position = p.global_position + p.aim * 30.0
+	p.try_grab()
+	p.dodge_cd = 0.0
+	p.start_dodge(Vector2.DOWN)
+	_check("dodging lets go of what you hold", not p.is_holding(), p.held_thing)
+	t.queue_free()
+	await _step(30)
+	# A Rift-touched leaves a Rift stone; thrown, it calls down lightning.
+	for n in get_nodes_in_group("grabbable"):
+		n.queue_free()
+	var rt = await _job_dummy("res://scenes/RiftTouched.tscn", home + Vector2(0, 120), Vector2.UP)
+	rt.take_damage(999, "blade", false)
+	await _step(60)
+	var stones := 0
+	for n in get_nodes_in_group("grabbable"):
+		if n.kind == "rift":
+			stones += 1
+	_check("a Rift-touched leaves a Rift stone behind", stones == 1, stones)
+	var v = await _job_dummy("res://scenes/Enemy.tscn", home + Vector2(220, 0), Vector2.LEFT)
+	await _step(60)
+	p.global_position = home
+	for n in get_nodes_in_group("grabbable"):
+		n.global_position = home + Vector2(30, 0)
+	p.aim = Vector2.RIGHT
+	v.global_position = home + Vector2(220, 0)
+	v._set_state(v.State.ALERT)
+	var vh: int = v.health
+	_check("a Rift stone can be picked up", p.try_grab() and p.held_thing == "rift", p.held_thing)
+	p.throw_held()
+	for i in 40:
+		await physics_frame
+	_check("...thrown, it strikes Rift lightning where it lands", v.health < vh or v.shock_flash > 0.0 or v.state == v.State.STUNNED, [vh, v.health, v.state])
+	v.queue_free()
 	await _step(2)

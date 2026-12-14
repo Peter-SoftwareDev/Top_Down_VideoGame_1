@@ -12,6 +12,9 @@ const Bolt = preload("res://scripts/Bolt.gd")
 const Rock = preload("res://scripts/Rock.gd")
 const Arsenal = preload("res://scripts/Arsenal.gd")
 const Throwable = preload("res://scripts/Throwable.gd")
+const Thrown = preload("res://scripts/Thrown.gd")
+const Grabbable = preload("res://scripts/Grabbable.gd")
+const Icons = preload("res://scripts/Icons.gd")
 const CharacterSprite = preload("res://scripts/CharacterSprite.gd")
 const Assets = preload("res://scripts/Assets.gd")
 
@@ -77,6 +80,17 @@ var falls := 0
 var extra_hurt := 0
 ## "Sheer drop" wave (WaveMods.gd): a fall kills you outright.
 var falls_kill := false
+
+## GRAB AND THROW (the wave game; grab: Q, middle mouse, pad B). Grab what's in front of you:
+## a man OFF BALANCE or STUNNED, a crate, a dead guard's blade, a Rift stone. Grab again (or
+## attack) to throw it where you aim; dodge to let go. You can't attack or kick while you hold
+## something, and a man is heavy (you walk slowly). He struggles free after a couple of
+## seconds (Enemy.gd), but while you hold him, his friends' bolts hit him, not you.
+const GRAB_REACH := 46.0
+const THROW_FORCE := 760.0
+var held: Node = null       # A man, while you hold him.
+var held_thing := ""        # Or a thing: "crate", "blade", "rift".
+var grab_target: Node = null   # What a grab would take right now (a hand shows over it).
 const SWING_FX_TIME := 0.15
 const HURT_FRICTION := 1400.0
 # Falling
@@ -398,7 +412,8 @@ func _physics_process(delta: float) -> void:
 	if god:
 		health = max_health
 		invuln = maxf(invuln, 0.2)
-	crouching = (crouch_hold or Input.is_action_pressed("crouch")) and dodge_time <= 0.0 and not knocked
+	# In the wave game the crouch button grabs instead (pad B): hunters always know where you are.
+	crouching = (crouch_hold or (Input.is_action_pressed("crouch") and not brawler_kit)) and dodge_time <= 0.0 and not knocked
 	if dodge_time > 0.0:
 		dodge_time -= delta
 		velocity = dodge_dir * DODGE_SPEED
@@ -414,6 +429,10 @@ func _physics_process(delta: float) -> void:
 			speed *= 0.55   # Drawing a bow: slow, steady steps.
 		if _charge > 0.0:
 			speed *= HEAVY_SLOW   # Winding up a heavy blow.
+		if held != null:
+			speed *= 0.6   # Carrying a man.
+		elif held_thing != "":
+			speed *= 0.85
 		if shocked > 0.0:
 			speed *= 0.3
 		if manacled > 0.0:
@@ -435,9 +454,15 @@ func _physics_process(delta: float) -> void:
 			primary_cd = 0.0
 			charges = secondary_max_charges
 			charge_cd = 0.0
+		if brawler_kit and not menu_open:
+			_update_grab()
 		if menu_open:
 			drawing = false   # Clicking the trees' buttons mustn't swing or kick.
 			_cancel_attack_input()
+		elif is_holding():
+			_cancel_attack_input()
+			if Input.is_action_just_pressed("primary"):
+				throw_held()
 		elif loadout == Loadout.CROSSBOW:
 			if Input.is_action_just_pressed("primary"):
 				use_primary()
@@ -458,7 +483,7 @@ func _physics_process(delta: float) -> void:
 			_melee_input(delta)
 		elif Input.is_action_pressed("primary"):
 			use_primary()
-		if upgrades.has("chargekick") and brawler_kit and not menu_open:
+		if upgrades.has("chargekick") and brawler_kit and not menu_open and not is_holding():
 			# Haymaker: hold to wind up, let go to kick.
 			if Input.is_action_just_pressed("secondary") and charges > 0:
 				_kick_hold = 0.0
@@ -473,7 +498,7 @@ func _physics_process(delta: float) -> void:
 				_kick_hold = -1.0
 				use_secondary()
 				_kick_power = 1.0
-		elif Input.is_action_just_pressed("secondary") and not menu_open:
+		elif Input.is_action_just_pressed("secondary") and not menu_open and not is_holding():
 			use_secondary()
 	move_and_slide()
 	_update_knocked()
@@ -1092,6 +1117,7 @@ func start_dodge(dir: Vector2) -> void:
 		_last_dodge_ms = Time.get_ticks_msec()
 	Sfx.play(self, "dodge")
 	_cancel_attack_input()
+	drop_held()
 	open_t = 0.0   # A dodge gets you out of an opening.
 	if burn_time > 0.0:
 		extinguish_fire("rolled it out")
@@ -1180,6 +1206,98 @@ func _shove() -> void:
 		Fx.hitstop(self, STOP_HEAVY if haymaker or launched else STOP_LIGHT, 0.05)
 		if launched:
 			Sfx.play(self, "smash", Vector2.INF, -6.0, 1.3)
+
+# --- Grab and throw ---------------------------------------------------------------------
+
+func is_holding() -> bool:
+	return held != null or held_thing != ""
+
+## Each frame: let go of a man who's died or broken free, look for something to grab, and
+## grab or throw on the button.
+func _update_grab() -> void:
+	if held != null and (not is_instance_valid(held) or held.is_dying() or held.get("held_by") != self):
+		held = null
+	grab_target = null if is_holding() else _find_grab()
+	if Input.is_action_just_pressed("grab"):
+		if is_holding():
+			throw_held()
+		else:
+			try_grab()
+
+## The nearest thing in front of you within reach that can be grabbed.
+func _find_grab() -> Node:
+	var best: Node = null
+	var best_d := INF
+	var pools := [get_tree().get_nodes_in_group("enemy"), get_tree().get_nodes_in_group("grabbable"), get_tree().get_nodes_in_group("crate")]
+	for pool: Array in pools:
+		for n in pool:
+			if n.is_in_group("enemy") and not (n.has_method("grabbable") and n.grabbable()):
+				continue
+			if n.is_in_group("crate") and n.is_dying():
+				continue
+			if not _in_arc(n, GRAB_REACH, 200.0):
+				continue
+			var d: float = global_position.distance_to(n.global_position)
+			if d < best_d:
+				best_d = d
+				best = n
+	return best
+
+## Grab what's in front of you. True if you took hold of something.
+func try_grab() -> bool:
+	if is_holding() or is_dead:
+		return false
+	var t := _find_grab()
+	if t == null:
+		return false
+	_swing("shove", 0.18, "kick")
+	if t.is_in_group("enemy"):
+		held = t
+		t.grabbed(self)
+		Sfx.play(self, "hit_blunt", Vector2.INF, -6.0, 0.8)
+	elif t.is_in_group("crate"):
+		held_thing = "crate"
+		t.queue_free()
+		Sfx.play(self, "crate_hit", Vector2.INF, -4.0)
+	else:
+		held_thing = t.kind
+		t.queue_free()
+		Sfx.play(self, "equip", Vector2.INF, -4.0)
+	return true
+
+## Throw what you hold, along your aim.
+func throw_held() -> void:
+	if not is_holding():
+		return
+	_swing("throw", 0.2, "strike")
+	Sfx.play(self, "throw")
+	if held != null:
+		var e := held
+		held = null
+		e.thrown(aim * THROW_FORCE)
+		add_shake(3.0)
+		kick_camera(aim, 5.0)
+	else:
+		var t := Thrown.new()
+		t.kind = held_thing
+		t.dir = aim
+		t.position = global_position + aim * 16.0
+		get_parent().add_child(t)
+		held_thing = ""
+
+## Let go without throwing (a dodge): a man shakes free; a thing drops at your feet.
+func drop_held() -> void:
+	if held != null:
+		var e := held
+		held = null
+		if is_instance_valid(e) and not e.is_dying():
+			e.break_free(false)
+	elif held_thing != "":
+		var g := Grabbable.new()
+		g.kind = held_thing
+		g.position = global_position + aim * 14.0
+		get_parent().add_child(g)
+		held_thing = ""
 
 # --- Committed attacks ---------------------------------------------------------------
 
@@ -1797,6 +1915,12 @@ func _draw_overlay() -> void:
 	if is_dead:
 		return
 	var o := overlay
+	# Grab and throw: a hand over what you could grab; what you carry, over your head.
+	if is_instance_valid(grab_target) and not is_holding():
+		var at: Vector2 = grab_target.global_position - global_position + Vector2(0, -46)
+		Icons.draw(o, "hands", at + Vector2(0, sin(Time.get_ticks_msec() * 0.008) * 2.0), 0.8)
+	if held_thing != "":
+		Thrown.draw_thing(o, held_thing, Vector2(0, -40))
 	var hand := Vector2(0, -9)   # Weapons are held at chest height.
 	var alpha := 1.0
 	# Where the weapon points right now, and how far it's pushed out (the pike's lunge).
