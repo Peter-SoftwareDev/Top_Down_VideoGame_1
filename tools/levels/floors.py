@@ -227,8 +227,8 @@ def prison():
         L.deco(k, x, 4)
     L.deco("candelabra", 940, 812)
     L.deco("candelabra", 1260, 812)
-    L.deco("table_set", 1060, 822)
-    L.deco("table_set", 1150, 822, flip=True)
+    L.deco("table_set", 1060, 831)        # (set forward on the bench, so the tallest cup clears its far edge)
+    L.deco("table_set", 1150, 831, flip=True)
     L.deco("bloodstain", 1100, 260)
     # The guardroom: their table, stools, a shelf, the armour they keep, beer.
     L.deco("table_set", 1700, 254)
@@ -871,6 +871,44 @@ def check_decor(L):
     return bad
 
 
+_FOOTPRINTS = {}
+
+
+def _footprint(kind):
+    """The drawn part of a decor sprite: (x0, y0, x1, y1) of its opaque pixels, and its size."""
+    if kind not in _FOOTPRINTS:
+        from PIL import Image
+        import numpy as np
+        a = np.array(Image.open(os.path.join(ROOT, "assets", "art", "decor", kind + ".png")))[..., 3] > 0
+        ys, xs = np.nonzero(a)
+        _FOOTPRINTS[kind] = ((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1), a.shape[1], a.shape[0])
+    return _FOOTPRINTS[kind]
+
+
+def check_tabletops(L, margin=2):
+    """Anything standing on a table sits wholly on its top: every drawn pixel, and the soft
+    contact shadow Decor.gd draws at its foot, inside the table with a little margin. Nothing
+    hangs off an edge or half-overlaps a table from beside it."""
+    meta = _decor_meta()
+    tables = [r for r, low, style, door in L.walls if style == "table"]
+    bad = []
+    for kind, x, y, flip in L.decor:
+        if kind not in meta or meta[kind]["anchor"] != "stand":
+            continue
+        (bx0, by0, bx1, by1), w, h = _footprint(kind)
+        if flip:                                  # mirrored round the node's x (Decor.gd)
+            bx0, bx1 = w - bx1, w - bx0
+        drawn = (x - w / 2 + bx0, y - h + by0, x - w / 2 + bx1, y - h + by1)
+        shadow = (x - w / 2, y - 5, x + w / 2, y + 3)
+        for t in tables:
+            if drawn[2] <= t[0] or drawn[0] >= t[2] or drawn[3] <= t[1] or drawn[1] >= t[3]:
+                continue
+            for what, b, m in (("drawn", drawn, margin), ("shadow", shadow, 0)):
+                if b[0] < t[0] + m or b[2] > t[2] - m or b[1] < t[1] + m or b[3] > t[3] - m:
+                    bad.append("%s at (%g, %g) hangs off the table %s (its %s spans %s)" % (kind, x, y, t, what, tuple(round(v) for v in b)))
+    return bad
+
+
 def check_points(L):
     """Spawns, racks, the boss's ground and the cage mustn't be inside a wall or a hazard."""
     bad = []
@@ -893,7 +931,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     for make in FLOORS:
         L = make()
-        bad = check_decor(L) + check_points(L)
+        bad = check_decor(L) + check_points(L) + check_tabletops(L)
         if bad:
             raise SystemExit("%s:\n  " % L.id + "\n  ".join(bad))
         path = os.path.join(OUT, L.id + ".tscn")

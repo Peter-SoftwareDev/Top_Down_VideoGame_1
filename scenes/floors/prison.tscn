@@ -757,12 +757,12 @@ kind = "candelabra"
 
 [node name="table_set48" type="Node2D" parent="Decor"]
 script = ExtResource("16_decor")
-position = Vector2(1060, 822)
+position = Vector2(1060, 831)
 kind = "table_set"
 
 [node name="table_set49" type="Node2D" parent="Decor"]
 script = ExtResource("16_decor")
-position = Vector2(1150, 822)
+position = Vector2(1150, 831)
 kind = "table_set"
 flip = true
 
