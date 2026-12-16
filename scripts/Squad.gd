@@ -59,12 +59,15 @@ var formation := ""
 ## Places to avoid: [{pos, t}] (a friend died there recently).
 var danger: Array = []
 var _plan_t := 0.0
+## Game time (seconds) for the squad's rhythms (the hounds' turns): never the wall clock.
+var _clock := 0.0
 
 func _ready() -> void:
 	add_to_group("squad")
 	z_index = 40   # The behind-you warnings draw over everyone.
 
 func _physics_process(delta: float) -> void:
+	_clock += delta
 	for d in danger.duplicate():
 		d.t -= delta
 		if d.t <= 0.0:
@@ -173,10 +176,9 @@ func _anyone_near(p: Vector2, r: float) -> Node:
 ## An order, called by the sergeant if he lives (else sometimes by the man doing it).
 ## Each order at most every few seconds.
 func order(key: String, text: String, doer: Node) -> void:
-	var now := Time.get_ticks_msec()
-	if now - int(_order_ms.get(key, -100000)) < 6000:
+	if _clock - float(_order_ms.get(key, -1000.0)) < 6.0:
 		return
-	_order_ms[key] = now
+	_order_ms[key] = _clock
 	var sarge := sergeant()
 	if sarge != null:
 		sarge.bark(text, Temperament.COLORS[Temperament.SERGEANT])
@@ -330,7 +332,7 @@ func _shield_wall(me: Vector2, shields: Array, xbows: Array) -> void:
 		e.squad_role = "wall"
 		var p: Vector2 = me + dir * 105.0 + side * off
 		e.squad_spot = p if _clear(p, false) else safe_spot(me, (p - me).angle(), 105.0)
-		e.squad_spot_ms = Time.get_ticks_msec()
+		e.squad_spot_age = 0.0
 	xbows.sort_custom(func(a, b): return side.dot(a.global_position - me) < side.dot(b.global_position - me))
 	for i in xbows.size():
 		var off: float = (float(i) - (xbows.size() - 1) * 0.5) * 55.0
@@ -338,11 +340,11 @@ func _shield_wall(me: Vector2, shields: Array, xbows: Array) -> void:
 		x.squad_role = "behind"
 		var p: Vector2 = me + dir * 225.0 + side * off
 		x.squad_spot = p if _clear(p, false) else safe_spot(me, (p - me).angle(), 225.0)
-		x.squad_spot_ms = Time.get_ticks_msec()
+		x.squad_spot_age = 0.0
 
 ## A hound darts in for a bite and back out; the pack takes turns (staggered by hound).
 func _harry(e: Node, me: Vector2) -> void:
-	var phase := fmod(Time.get_ticks_msec() * 0.001 + float(e.get_instance_id() % 97) * 0.37, 2.6)
+	var phase := fmod(_clock + float(e.get_instance_id() % 97) * 0.37, 2.6)
 	var ang: float = (e.global_position - me).angle() + 0.25 * e._orbit_dir
 	if phase < 0.8 and _harry_in < _harry_cap:   # One at a time (two in a big pack).
 		_harry_in += 1
@@ -370,7 +372,7 @@ func _nearest_to(list: Array, taken: Array, p: Vector2) -> Node:
 func _give(e: Node, role: String, centre: Vector2, ang: float, r: float) -> void:
 	e.squad_role = role
 	e.squad_spot = safe_spot(centre, ang, r, e.temperament == Temperament.BLOODTHIRSTY)
-	e.squad_spot_ms = Time.get_ticks_msec()
+	e.squad_spot_age = 0.0
 
 ## A spot near the wanted one that isn't in a wall, on a pit's edge or where a friend just died.
 ## (The bloodthirsty don't mind the edge.)

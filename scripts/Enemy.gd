@@ -110,7 +110,11 @@ const ORBIT_RADIUS := 105.0
 ## The squad brain's orders (Squad.gd): "flank", "cut", "ring" (or "" for none), and where.
 var squad_role := ""
 var squad_spot := Vector2.INF
-var squad_spot_ms := 0
+## How long ago (game time) the squad gave him that spot. Older than SPOT_FRESH and he stops
+## trusting it. Game time, not the wall clock: on a slow machine the squad still re-plans
+## long before a spot goes stale.
+var squad_spot_age := 0.0
+const SPOT_FRESH := 0.8
 var _edge_push := Vector2.ZERO
 ## How long he's been stuck inside a hazard's rim (see _check_hazards).
 var _rim_t := 0.0
@@ -275,7 +279,7 @@ var cornered := false
 var _alone_t := 0.0
 var _mark_flash := 0.0
 var _bark_cd := 0.0
-static var _last_bark_ms := -100000
+static var _last_bark_frame := -100000
 const FRENZY_TIME := 5.0
 const COWARD_NERVE := 170.0     # Friends this close count as help.
 const COWARD_FLEE := 190.0      # Alone and you come this close: he runs.
@@ -464,6 +468,7 @@ func _physics_process(delta: float) -> void:
 		_be_held(delta)
 		return
 	state_time += delta
+	squad_spot_age += delta
 	hit_flash = maxf(hit_flash - delta, 0.0)
 	_flinch = _flinch.move_toward(Vector2.ZERO, FLINCH_DECAY * delta)
 	crush_t = maxf(crush_t - delta, 0.0)
@@ -1130,7 +1135,7 @@ func _do_chase(delta: float) -> void:
 ## Waiting for an attack slot: go to the spot the squad gave him (a flank, a cut-off, a place
 ## in the ring); without orders, circle the player at a distance like a pack.
 func _orbit(delta: float) -> void:
-	if squad_role != "" and squad_spot != Vector2.INF and Time.get_ticks_msec() - squad_spot_ms < 800:
+	if squad_role != "" and squad_spot != Vector2.INF and squad_spot_age < SPOT_FRESH:
 		if global_position.distance_to(squad_spot) > 10.0:
 			# Go round the player, never through him: step round the circle a bit at a time.
 			var c: Vector2 = player.global_position
@@ -1905,10 +1910,10 @@ func _apply_look() -> void:
 
 ## A shout over his head (a coward's cry for help, a sergeant's order). Kept sparse.
 func bark(text: String, color: Color = Color(1.0, 0.85, 0.6)) -> bool:
-	var now := Time.get_ticks_msec()
-	if _bark_cd > 0.0 or now - _last_bark_ms < 900:
+	var now := Engine.get_physics_frames()   # Game time, not the wall clock.
+	if _bark_cd > 0.0 or now - _last_bark_frame < 54:
 		return false
-	_last_bark_ms = now
+	_last_bark_frame = now
 	_bark_cd = 4.0
 	_mark_flash = 1.5
 	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 18), text, color)

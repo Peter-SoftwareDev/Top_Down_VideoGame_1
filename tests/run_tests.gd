@@ -1266,6 +1266,7 @@ func _run() -> void:
 	await _wave_mods()
 	await _grab_and_throw()
 	_grab_art()
+	await _warden_vs_prisoners()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -3182,12 +3183,16 @@ func _squad() -> void:
 	for e in get_nodes_in_group("enemy"):
 		roles[e.squad_role] = roles.get(e.squad_role, 0) + 1
 	_check("the rest hold the ring round you", roles.get("ring", 0) >= 1, roles)
-	# They go to their spots.
+	# They go to their spots. (The squad's re-planning is paused and the order kept fresh, so
+	# this checks the walk itself, not whether a re-plan happens to swap his role meanwhile.)
 	for e in get_nodes_in_group("enemy"):
 		e.set_physics_process(true)
 	var w: Node = flanker
-	for i in 90:
+	sq.set_physics_process(false)
+	for i in 150:   # He goes round you, not through you: a longer way than the straight line.
+		w.squad_spot_age = 0.0
 		await physics_frame
+	sq.set_physics_process(true)
 	_check("...and go there", w.global_position.distance_to(w.squad_spot) < 40.0, w.global_position.distance_to(w.squad_spot))
 	scene.debug_panel.clear_wave()
 	await _step(3)
@@ -3396,7 +3401,7 @@ func _morale() -> void:
 	await _step(3)
 
 func Enemy_last_bark_reset() -> void:
-	EnemyScript._last_bark_ms = -100000
+	EnemyScript._last_bark_frame = -100000
 
 ## The picture language: icons for everything, racks that show their state, pings.
 func _visuals() -> void:
@@ -4235,3 +4240,35 @@ func _has_pixels(img: Image, r: Rect2i) -> bool:
 			if img.get_pixel(x, y).a > 0.0:
 				return true
 	return false
+## Playtest bug: the prisoners killed the Gaolwarden on their own. He clubs them back now:
+## a pack hurts him, but can't finish him without you.
+func _warden_vs_prisoners() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.debug_start_wave(5)
+	await _step(5)
+	var gw: Node = null
+	for e in get_nodes_in_group("boss"):
+		gw = e
+	for e in get_nodes_in_group("enemy"):
+		if e != gw:
+			e.take_damage(999, "blade", false)
+	p.global_position = gw.global_position + Vector2(0, 900)
+	p.set_physics_process(false)
+	gw._open_cells(5)
+	await _step(2)
+	for pr in get_nodes_in_group("prisoner"):
+		pr.global_position = gw.global_position + Vector2.from_angle(randf() * TAU) * 70.0
+	var hp0: int = gw.health
+	for i in 1500:
+		await physics_frame
+		if gw.is_dying():
+			break
+	p.set_physics_process(true)
+	_check("a pack of prisoners wears the Gaolwarden down, but can't kill him alone", not gw.is_dying() and gw.health < hp0 and gw.health > hp0 / 4, [hp0, gw.health])
+	scene.debug_panel.clear_wave()
+	await _step(5)
