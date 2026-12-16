@@ -1265,6 +1265,7 @@ func _run() -> void:
 	await _breathing_room()
 	await _wave_mods()
 	await _grab_and_throw()
+	await _warden_vs_prisoners()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -4186,3 +4187,36 @@ func _grab_and_throw() -> void:
 	_check("...thrown, it strikes Rift lightning where it lands", v.health < vh or v.shock_flash > 0.0 or v.state == v.State.STUNNED, [vh, v.health, v.state])
 	v.queue_free()
 	await _step(2)
+
+## Playtest bug: the prisoners killed the Gaolwarden on their own. He clubs them back now:
+## a pack hurts him, but can't finish him without you.
+func _warden_vs_prisoners() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.debug_start_wave(5)
+	await _step(5)
+	var gw: Node = null
+	for e in get_nodes_in_group("boss"):
+		gw = e
+	for e in get_nodes_in_group("enemy"):
+		if e != gw:
+			e.take_damage(999, "blade", false)
+	p.global_position = gw.global_position + Vector2(0, 900)
+	p.set_physics_process(false)
+	gw._open_cells(5)
+	await _step(2)
+	for pr in get_nodes_in_group("prisoner"):
+		pr.global_position = gw.global_position + Vector2.from_angle(randf() * TAU) * 70.0
+	var hp0: int = gw.health
+	for i in 1500:
+		await physics_frame
+		if gw.is_dying():
+			break
+	p.set_physics_process(true)
+	_check("a pack of prisoners wears the Gaolwarden down, but can't kill him alone", not gw.is_dying() and gw.health < hp0 and gw.health > hp0 / 4, [hp0, gw.health])
+	scene.debug_panel.clear_wave()
+	await _step(5)

@@ -8,7 +8,9 @@ extends "res://scripts/Boss.gd"
 ## Either way, that's your chance to kick him into his own pit.
 ## MANACLES: thrown cuffs. Caught, you're slowed and can't dodge for a couple of seconds.
 ## THE CELLS: worn down, he unlocks the cells. The prisoners attack whoever's nearest,
-## the Warden included.
+## the Warden included. He doesn't just stand there: each time a prisoner lands a blow, he
+## clubs the nearest one back into line (at most every SWAT_COOLDOWN), so a pack wears him
+## down but can't finish him alone. Lead them in while you fight him too.
 ## Up close he clubs you with the ring of keys.
 ## A fall costs him a third of his health; three and he's done.
 
@@ -28,6 +30,9 @@ const MANACLE_COOLDOWN := 8.0
 const CELLS := Vector2(300, 560)
 
 var _fling_text := ""
+const SWAT_COOLDOWN := 1.5
+const SWAT_REACH := 90.0
+var _swat_cd := 0.0
 
 func _ready() -> void:
 	boss_name = "THE GAOLWARDEN"
@@ -52,6 +57,40 @@ func _ready() -> void:
 	arena_spot = Vector2(560, 760)
 	cds = {"lasso": 1.5, "manacles": 5.0}
 	super._ready()
+
+func _physics_process(delta: float) -> void:
+	_swat_cd = maxf(_swat_cd - delta, 0.0)
+	super._physics_process(delta)
+
+func take_damage(amount: int, cause: String, allow_sneak: bool = true) -> void:
+	super.take_damage(amount, cause, allow_sneak)
+	if cause == "friendly" and state != State.DYING:
+		_swat_prisoner()
+
+## A prisoner got a blow in: the Warden clubs the nearest one, hard.
+func _swat_prisoner() -> void:
+	if _swat_cd > 0.0 or invulnerable or move == "climb":
+		return
+	var best: Node = null
+	var bd := SWAT_REACH
+	for p in get_tree().get_nodes_in_group("prisoner"):
+		if p.is_dying():
+			continue
+		var d := global_position.distance_to(p.global_position)
+		if d < bd:
+			bd = d
+			best = p
+	if best == null:
+		return
+	_swat_cd = SWAT_COOLDOWN
+	var dir: Vector2 = (best.global_position - global_position).normalized()
+	facing = dir
+	best.take_damage(99, "friendly", false)
+	if not best.is_dying():
+		best.apply_knockback(dir * 420.0, 0.6)
+	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "BACK IN LINE!", Color(1.0, 0.55, 0.4))
+	Fx.sparks(best, best.global_position + Vector2(0, -12), dir, "blunt")
+	Sfx.play(self, "hit_blunt", Vector2.INF, 0.0, 0.8)
 
 func _fall_text() -> String:
 	return "INTO HIS OWN PIT!"
