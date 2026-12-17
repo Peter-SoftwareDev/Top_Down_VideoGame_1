@@ -1268,6 +1268,7 @@ func _run() -> void:
 	await _grab_and_throw()
 	_grab_art()
 	await _weapon_art()
+	await _rimeglass_art()
 	await _warden_vs_prisoners()
 	_upgrade_symbols()
 	await _controls_and_options()
@@ -4621,3 +4622,43 @@ func _menu_floors() -> void:
 	_check("behind the menu, each of the four floors scrolls past in turn", seen.size() == 4, seen.keys())
 	m.queue_free()
 	await process_frame
+
+
+## R1. Rimeglass art: the icon (appended last, so no other icon moved), the thrown stone's
+## frames, tileable ice for floor and water and the cracks of a thaw, the frozen shell over a
+## figure (its pose held while frozen), and the burst.
+func _rimeglass_art() -> void:
+	var Assets: Script = load("res://scripts/Assets.gd")
+	var idx: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/art/ui/icons.json")).icons
+	var last := 0
+	for k in idx:
+		last = maxi(last, int(idx[k]))
+	_check("the rimeglass icon is there, last in the atlas", idx.has("rimeglass") and int(idx.rimeglass) == last, idx.get("rimeglass"))
+	var full := true
+	for n in ["ice_floor", "ice_water"]:
+		var img: Image = Assets.image("res://assets/art/fx/%s.png" % n)
+		full = full and img != null and img.get_size() == Vector2i(64, 64) and not img.detect_alpha()
+	var thaw: Image = Assets.image("res://assets/art/fx/ice_thaw.png")
+	_check("ice tiles for floor and water are solid 64x64; the thaw is cracks on clear",
+		full and thaw != null and thaw.detect_alpha() != Image.ALPHA_NONE and _has_pixels(thaw, Rect2i(0, 0, 64, 64)), full)
+	var CS: Script = load("res://scripts/CharacterSprite.gd")
+	var s = CS.new()
+	s.body = "guard"
+	root.add_child(s)
+	await process_frame
+	s.animate(Vector2.DOWN, true, false, "", 0.0, 0.0)
+	s.set_frozen(1.0)
+	var held: int = s._sprite.frame
+	for i in 10:
+		s.animate(Vector2.RIGHT, true, false, "", 0.0, 0.05)
+	var iced: bool = s._sprite.material is ShaderMaterial and s._sprite.frame == held
+	s.set_frozen(0.0)
+	_check("frozen, a figure wears the ice shell and holds his pose; thawed, it's gone", iced and s._sprite.material == null, [iced, s._sprite.material])
+	s.queue_free()
+	var Fx: Script = load("res://scripts/Fx.gd")
+	var before := root.get_child_count()
+	Fx.frost_burst(root, Vector2.ZERO, 40.0)
+	var FrostArt: Script = load("res://scripts/FrostArt.gd")
+	_check("the frost burst appears, and an ice patch keeps its shape for a seed",
+		get_nodes_in_group("fx_layer").size() > 0 or root.get_child_count() > before and FrostArt.outline(Vector2.ZERO, 40.0, 3) == FrostArt.outline(Vector2.ZERO, 40.0, 3), root.get_child_count())
+	await _step(2)

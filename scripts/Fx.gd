@@ -4,6 +4,7 @@ extends RefCounted
 const FloatText = preload("res://scripts/fx/FloatText.gd")
 const Ring = preload("res://scripts/fx/Ring.gd")
 const Sparks = preload("res://scripts/fx/Sparks.gd")
+const FrostBurst = preload("res://scripts/fx/FrostBurst.gd")
 const Pickup = preload("res://scripts/Pickup.gd")
 const L = preload("res://scripts/Layers.gd")
 
@@ -26,6 +27,14 @@ static func ring(node: Node, pos: Vector2, radius: float, color: Color) -> void:
 	r.color = color
 	r.position = pos
 	_layer(node).add_child(r)
+
+## Rimeglass shattering: a snow-white flash, splinters of ice and settling snow over a splash
+## of `radius` (fx/FrostBurst.gd).
+static func frost_burst(node: Node, pos: Vector2, radius: float = 60.0) -> void:
+	var b := FrostBurst.new()
+	b.radius = radius
+	b.position = pos
+	_layer(node).add_child(b)
 
 ## A burst of streaks from a hit, flying mostly along `dir`. `kind`: "steel" (a blade's
 ## sparks), "blunt" (chips and dust), "parry" (a bright shower), "block" (sparks off a shield).
