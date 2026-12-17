@@ -138,6 +138,13 @@ func _let_through() -> void:
 			_release(b)
 			_passing.erase(b)
 
+## Is `pos` over deep water (frozen or not)?
+func _over_water(pos: Vector2) -> bool:
+	for h in get_tree().get_nodes_in_group("hazard"):
+		if h.kill_cause() == "water" and h.inside_rim(pos):
+			return true
+	return false
+
 func _near_water(waters: Array, pos: Vector2) -> bool:
 	for h in waters:
 		var a: Rect2 = Rect2(h.global_position + h.area.position, h.area.size).grow(40.0)
@@ -162,14 +169,27 @@ func _rebuild_nav() -> void:
 		if n.has_method("rebuild"):
 			n.rebuild.call_deferred()
 
-## Pale blue-white ice with a frosty rim and a few cracks; while it's cracking, more cracks and
-## darker water showing through.
+## The art's ice (FrostArt.draw_patch, from the art branch) when it's there; until then, pale
+## blue-white ice with a frosty rim and a few cracks, more of them (and darker) while it cracks.
+const FROST_ART := "res://scripts/FrostArt.gd"
+static var _frost_art: Variant = null
+
 func _draw() -> void:
+	if _frost_art == null and ResourceLoader.exists(FROST_ART):
+		_frost_art = load(FROST_ART)
 	var rng := RandomNumberGenerator.new()
+	var thaw := clampf(1.0 - cracking / CRACK_TIME, 0.0, 1.0) if cracking > 0.0 else 0.0
 	for i in patches.size():
 		var p: Dictionary = patches[i]
 		var c: Vector2 = p.pos
 		var r: float = p.r
+		if _frost_art != null:
+			var over_water := _over_water(c)
+			_frost_art.draw_patch(self, c, r, "water" if over_water else "floor", thaw, _seed + i * 7919)
+			for h in p.holes:
+				draw_circle(h[0], h[1], Color(0.1, 0.2, 0.28, 0.55))
+				draw_arc(h[0], h[1], 0.0, TAU, 24, Color(0.7, 0.85, 1.0, 0.6), 1.5)
+			continue
 		draw_circle(c, r, Color(0.78, 0.9, 1.0, 0.55))
 		draw_circle(c, r * 0.75, Color(0.88, 0.95, 1.0, 0.25))
 		draw_arc(c, r, 0.0, TAU, 48, Color(0.95, 0.98, 1.0, 0.85), 3.0)

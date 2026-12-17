@@ -30,7 +30,7 @@ const MANACLE_COOLDOWN := 8.0
 const CELLS := Vector2(300, 560)
 
 var _fling_text := ""
-const SWAT_COOLDOWN := 1.5
+const SWAT_COOLDOWN := 1.0
 const SWAT_REACH := 90.0
 var _swat_cd := 0.0
 
