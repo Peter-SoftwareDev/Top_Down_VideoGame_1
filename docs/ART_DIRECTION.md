@@ -300,6 +300,10 @@ so frost and Rift lightning never read alike.
   so patches line up. Floor ice is a pale sheet with fine cracks, each with a bright lip on its
   lit side; frozen water is darker and deeper, with trapped bubbles and long straight cracks. A
   patch is a roughened circle with a soft halo of hoarfrost, a bright rim and a slow glint.
+- **Melted holes** (`FrostArt.draw_hole`): fire or steam punches a hole through, and the edge
+  is ragged (ice snaps, it doesn't curve) with a bright broken lip, a splinter or two lying in
+  it, dark water with a slow ripple (or wet floor) showing through, and a darker ring of
+  meltwater soaking the ice round it.
 - **Thaw** (the warning before it breaks): the thaw cracks fade in over the ice, it darkens and
   goes glassy, the rim breaks up and the glint goes out.
 - **Frozen solid** (`shaders/frozen.gdshader` via `CharacterSprite.set_frozen`, switched on by

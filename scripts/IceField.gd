@@ -187,6 +187,6 @@ func _draw() -> void:
 		var r: float = p.r
 		FrostArt.draw_patch(self, c, r, "water" if p.get("water", false) else "floor", thaw, _seed + i * 7919)
 		# Melted holes: dark water (or bare floor) showing through, with a wet edge.
-		for h in p.holes:
-			draw_circle(h[0], h[1], Color(0.1, 0.2, 0.28, 0.55))
-			draw_arc(h[0], h[1], 0.0, TAU, 24, Color(0.7, 0.85, 1.0, 0.6), 1.5)
+		for k in p.holes.size():
+			var h: Array = p.holes[k]
+			FrostArt.draw_hole(self, h[0], h[1], p.get("water", false), _seed + i * 7919 + k * 131)
