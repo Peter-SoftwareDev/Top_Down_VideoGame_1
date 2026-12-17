@@ -1938,6 +1938,10 @@ func flinch(dir: Vector2, px: float) -> void:
 func _draw_tell(kind: String, k: float) -> void:
 	if kind == "" or kind == "ring":
 		return
+	# A degenerate outline (no facing yet, or a reach shorter than his own body) can't be
+	# filled: skip the tell for that frame rather than log triangulation errors.
+	if facing.length() < 0.5 or lunge_reach() < radius + 20.0:
+		return
 	var glint := in_parry_window()
 	var c := tell_color
 	var edge := Color(1, 1, 1, 0.95) if glint else Color(c.r, c.g, c.b, 0.55)
@@ -1955,7 +1959,9 @@ func _draw_tell(kind: String, k: float) -> void:
 			draw_colored_polygon(outline, Color(c.r, c.g, c.b, 0.1))
 			var f := base.lerp(tip, k)
 			var fw := w * (1.0 if f.length() < shoulder.length() else (reach - f.length()) / 14.0)
-			draw_colored_polygon(PackedVector2Array([base + side * w, f + side * fw, f - side * fw, base - side * w]), fill)
+			# Too thin to fill at the very start of the wind-up (and at the very tip).
+			if f.distance_to(base) > 2.0 and fw > 0.5:
+				draw_colored_polygon(PackedVector2Array([base + side * w, f + side * fw, f - side * fw, base - side * w]), fill)
 			outline.append(outline[0])
 			draw_polyline(outline, edge, 2.0 if glint else 1.2)
 		"pounce":

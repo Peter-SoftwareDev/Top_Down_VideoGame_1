@@ -98,8 +98,6 @@ func _freeze_burst() -> void:
 	for p in get_tree().get_nodes_in_group("player"):
 		if p.global_position.distance_to(at) <= splash + 12.0 and p.has_method("freeze"):
 			p.freeze(t)
-	Fx.ring(self, at, r, Color(0.85, 0.95, 1.0, 0.95))
-	Fx.ring(self, at, splash, Color(1.0, 1.0, 1.0, 0.9))
 	Fx.popup(self, at + Vector2(0, -20), "FREEZE!", Color(0.8, 0.92, 1.0))
 	Sfx.play(self, "jar_smash", Vector2.INF, -3.0, 1.8)
 	Sfx.play(self, "steam_hiss", Vector2.INF, -6.0, 0.6)
