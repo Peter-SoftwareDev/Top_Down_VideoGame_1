@@ -204,10 +204,20 @@ def furnace_extras(F, J):
     hx2, hy2 = J["head"]
     rx, ry = R["head_r"]
     F.ellipse((hx2, hy2 - 1.8), rx + 0.6, ry - 1.4, "soot", 0.9, "cap", 1, max_y=hy2 - 1.0)
-    weapons.draw_held(F, J, "hammer")            # a smith's hammer
+    weapons.draw_held(F, J, J.get("tool", "hammer"))    # a smith's hammer, or tongs
+
+
+def _with_tool(fn, tool):
+    """A furnace hand's extras holding `tool` (hammer or tongs): one sheet each."""
+    def one(a, P_or_J, *rest):
+        J = rest[0] if rest else P_or_J
+        J["tool"] = tool
+        return fn(a, P_or_J, *rest)
+    return one
 
 
 def furnace_details(img, P, J):
+    weapons.held_details(img, J, J.get("tool", "hammer"))
     p = _dp(img, P)
     d = J["dir"]
     hx, hy = J["head"]
@@ -687,7 +697,9 @@ def build(what):
     if "hound" in what:
         sheet(HOUND, hound_frame, True).save(os.path.join(OUT, "hound.png"))
     if "furnace" in what:
-        sheet(R, whole(R, "smith", {"hands": 2, "feet": 2}, furnace_extras, furnace_details), True).save(os.path.join(OUT, "furnace_hand.png"))
+        for tool, name in (("hammer", "furnace_hand.png"), ("tongs", "furnace_hand_tongs.png")):
+            sheet(R, whole(R, "smith", {"hands": 2, "feet": 2}, _with_tool(furnace_extras, tool), _with_tool(furnace_details, tool)),
+                  True).save(os.path.join(OUT, name))
     if "touched" in what:
         sheet(R, whole(R, "touched", {"back": 3, "hands": 1, "feet": 1}, touched_extras, touched_details), True).save(os.path.join(OUT, "rift_touched.png"))
     if "bosses" in what:

@@ -33,7 +33,7 @@ func _make_sprite() -> Node2D:
 	var s := CharacterSprite.new()
 	var face: String = GUARD_FACES.pick_random()
 	s.body = face
-	s.gear = {"head": 1, "torso": 1, "back": 1, "hands": 2, "feet": 2, "weapon": WEAPON_TIERS["crossbow"]}   # and a short sword on the hip
+	s.gear = {"head": 1, "torso": 1, "back": 1, "hands": 2, "feet": 2}   # the crossbow (and a sword on the hip): _arm_sprite()
 	return s
 
 func _physics_process(delta: float) -> void:

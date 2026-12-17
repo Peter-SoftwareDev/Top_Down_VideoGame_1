@@ -16,14 +16,20 @@ const Sfx = preload("res://scripts/Sfx.gd")
 const CharacterSprite = preload("res://scripts/CharacterSprite.gd")
 const Body = preload("res://scripts/Body.gd")
 const GUARD_GEAR := {"back": 2, "head": 2, "torso": 2, "hands": 2, "feet": 3}
-## What a man carries: the "weapon" gear tier (tools/pixelart/weapons.py TIERS), by name.
-const WEAPON_TIERS := {"sword": 1, "falchion": 2, "axe": 3, "mace": 4, "cudgel": 5, "spear": 6, "sergeant": 7,
+## How his weapon (`weapon`, GuardArms.gd) is drawn on a layered human: the "weapon" gear tier
+## (tools/pixelart/weapons.py TIERS) for each look (weapon_look()). The Gaoler's club, a furnace
+## hand's hammer or tongs and the Rift-touched's glass are in their own sheets.
+## ("falchion", tier 2, is drawn but no guard carries one yet.)
+const WEAPON_LAYERS := {"sword": 1, "falchion": 2, "axe": 3, "mace": 4, "cudgel": 5, "spear": 6, "sergeant": 7,
 	"short_spear": 8, "crossbow": 9}
-## A basic guard's weapon, picked when he's made: mostly swords, some axes, maces, cudgels, spears.
-const GUARD_WEAPONS := ["sword", "sword", "sword", "falchion", "falchion", "axe", "mace", "cudgel", "spear"]
-## Swords can be left behind for you to throw; each lies on the floor as its own sprite
-## (Thrown.SHEETS). An axe, a mace, a cudgel or a spear isn't dropped.
-const DROPPED_BLADES := {"sword": "blade", "falchion": "blade_falchion", "sergeant": "blade_sergeant"}
+## The sprite a dropped blade lies and flies as (Thrown.SHEETS), by weapon_look(): the sword
+## he carried. Whether he drops it at all is his weapon's (GuardArms "blade").
+const DROP_LOOKS := {"sword": "blade", "sergeant": "blade_sergeant", "glass": "blade_glass"}
+## The attack each weapon plays, so the wind-up says what's coming: a spear drawn back for a long
+## thrust, an axe, a club or a hammer raised high overhead, a mace or cudgel cocked behind the
+## head. Anything else: the sword's strike (cocked over the shoulder, a descending cut).
+const ATTACK_ANIMS := {"spear": "thrust", "tongs": "thrust", "axe": "smash", "club": "smash", "hammer": "smash",
+	"mace": "slash", "cudgel": "slash"}
 ## The Gaolwarden's men share a uniform but not a face: each guard wears one of these bodies
 ## (skin, hair, beard and scars differ; tools/pixelart/humans.py GUARD_FACES).
 const GUARD_FACES := ["guard", "guard_1", "guard_2", "guard_3", "guard_4", "guard_5"]
@@ -202,6 +208,17 @@ var thrown_t := 0.0
 const HELD_RAISE := 6.0
 var drops_blade := true
 var _drops_blade_now := false
+## WEAPON (GuardArms.gd): what he fights with. The art reads it to pick his sprite; the profile
+## changes his reach, wind-up, recovery, tell and what his blows do. Empty for hounds, bosses
+## and prisoners. Main.gd picks one as he joins a wave; otherwise his kind's default.
+const GuardArms = preload("res://scripts/GuardArms.gd")
+const DEFAULT_ARMS := {"Enemy": "sword", "Shieldbearer": "sword", "Crossbowman": "crossbow", "Gaoler": "club", "FurnaceHand": "hammer", "RiftTouched": "glass"}
+var weapon := ""
+var arm_hit := 0.0        # The weapon's own length, added to how close a lunge must come.
+var arm_dmg := 0          # Extra wounds per blow.
+var arm_stagger := 0.0    # Seconds a blow staggers you (blunt weapons).
+var arm_armour := 0       # Extra armour points a blow cracks.
+var _arm_base := {}
 const Grabbable = preload("res://scripts/Grabbable.gd")
 const BLADE_CHANCE := 0.35
 ## Flinch: the sprite jolts back along a blow for a moment (purely visual).
@@ -304,6 +321,9 @@ func _ready() -> void:
 	health = max_health
 	footing = footing_max
 	home = global_position
+	if weapon == "":
+		weapon = DEFAULT_ARMS.get(Temperament.kind_of(self), "")
+	_apply_arms()
 	var body_shape := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if body_shape != null and body_shape.shape is CircleShape2D:
 		body_shape.shape = body_shape.shape.duplicate()
@@ -323,6 +343,7 @@ func _ready() -> void:
 	sprite = _make_sprite()
 	if sprite != null:
 		add_child(sprite)
+		_arm_sprite()
 	overlay = Node2D.new()
 	add_child(overlay)
 	overlay.draw.connect(_draw_overlay)
@@ -352,31 +373,42 @@ func _make_sprite() -> Node2D:
 	var face: String = GUARD_FACES.pick_random()
 	s.body = face
 	s.gear = GUARD_GEAR.duplicate()
-	s.gear["weapon"] = WEAPON_TIERS[GUARD_WEAPONS.pick_random()]
 	return s
 
-## What he has in his hand ("sword", "axe"... or "" for nothing drawn: a hound, the Gaoler).
-func weapon_kind() -> String:
-	if sprite == null or not ("gear" in sprite):
-		return ""
-	var tier := int(sprite.gear.get("weapon", 0))
-	for k: String in WEAPON_TIERS:
-		if WEAPON_TIERS[k] == tier:
-			return k
-	return ""
+## How his weapon looks: his weapon's id, but a sergeant's sword is the better, gilt one.
+## (A Shieldbearer's spear is a short one: see Shieldbearer.gd.)
+func weapon_look() -> String:
+	if weapon == "sword" and temperament == Temperament.SERGEANT:
+		return "sergeant"
+	return weapon
+
+## Put his weapon in his sprite's hand: the weapon layer of a layered human. Characters drawn
+## as one sheet override this (a furnace hand's hammer or tongs).
+func _arm_sprite() -> void:
+	if sprite == null or not ("gear" in sprite) or sprite.sheet_path != "":
+		return
+	var g: Dictionary = sprite.gear.duplicate()
+	var look := weapon_look()
+	if WEAPON_LAYERS.has(look):
+		g["weapon"] = WEAPON_LAYERS[look]
+	else:
+		g.erase("weapon")
+	if g != sprite.gear:
+		sprite.set_all_gear(g)
 
 func _update_sprite(delta: float) -> void:
 	if sprite == null:
 		return
 	var action := ""
 	var phase := 0.0
+	var atk: String = ATTACK_ANIMS.get(weapon, "strike")
 	match state:
 		State.WINDUP:
-			action = "strike"; phase = 0.0                          # hold the wind-up pose
+			action = atk; phase = 0.0                               # hold the wind-up pose
 		State.LUNGE:
-			action = "strike"; phase = 0.4 + 0.6 * clampf(state_time / lunge_time, 0.0, 1.0)
+			action = atk; phase = 0.4 + 0.6 * clampf(state_time / lunge_time, 0.0, 1.0)
 		State.RECOVER:
-			action = "strike"; phase = 1.0
+			action = atk; phase = 1.0
 	var tumbling := state == State.KNOCKED and thrown_t > 0.0
 	if held_by != null:
 		action = "held"            # lifted off his feet, kicking
@@ -656,6 +688,12 @@ func start_hunting() -> void:
 	lunge_speed *= 1.1
 	feint_chance = maxf(feint_chance, 0.25)
 	combo_chance = 0.35
+	if not _arm_base.is_empty():
+		# The same for his unarmed stats, so arming him later (arm()) keeps the hunter's edge.
+		_arm_base.windup_time *= 0.85
+		_arm_base.recover_time *= 0.7
+		_arm_base.lunge_speed *= 1.1
+		_arm_base.feint_chance = maxf(_arm_base.feint_chance, 0.25)
 	_orbit_angle = randf() * TAU
 	_orbit_dir = 1.0 if randf() < 0.5 else -1.0
 	_wake_alert()
@@ -1203,9 +1241,15 @@ func _try_land_lunge() -> void:
 				return
 	if not _player_alive():
 		return
-	if global_position.distance_to(player.global_position) < radius + 12.0 + 8.0:
+	if global_position.distance_to(player.global_position) < radius + 12.0 + 8.0 + arm_hit:
 		lunge_landed = true
-		player.take_damage(lunge_damage + backstab_bonus(), global_position, lunge_knock)
+		if arm_armour > 0 and player.has_method("crack_armour"):
+			player.crack_armour(arm_armour)
+		var before: int = player.health + int(player.get("armor") if player.get("armor") != null else 0)
+		player.take_damage(lunge_damage + backstab_bonus() + arm_dmg, global_position, lunge_knock)
+		var after: int = player.health + int(player.get("armor") if player.get("armor") != null else 0)
+		if arm_stagger > 0.0 and after < before and player.has_method("stagger"):
+			player.stagger(arm_stagger)
 		back_off_t = BACK_OFF_TIME
 
 # --- Hooks for enemy types --------------------------------------------------------
@@ -1650,7 +1694,7 @@ func break_free(shove: bool = true) -> void:
 ## Does he leave his sword behind? Decided as he falls (his body then lies without it).
 ## Only a sword: an axe, a mace, a cudgel or a spear stays with him.
 func _roll_blade_drop() -> bool:
-	if not hunting or not drops_blade or not DROPPED_BLADES.has(weapon_kind()) or randf() >= BLADE_CHANCE:
+	if not hunting or not drops_blade or not DROP_LOOKS.has(weapon_look()) or randf() >= BLADE_CHANCE:
 		return false
 	return Grabbable.blades_lying(get_tree()) < Grabbable.MAX_BLADES and Fx.hazard_at(self, global_position) == ""
 
@@ -1660,7 +1704,7 @@ func _drop_spoils() -> void:
 		return
 	var g := Grabbable.new()
 	g.kind = "blade"
-	g.look = DROPPED_BLADES[weapon_kind()]
+	g.look = DROP_LOOKS[weapon_look()]
 	g.position = global_position + Vector2(randf_range(-10, 10), 6)
 	get_parent().add_child(g)
 
@@ -1792,7 +1836,34 @@ func windup_tell() -> String:
 
 ## Where his lunge will reach, from his centre.
 func lunge_reach() -> float:
-	return radius + lunge_speed * lunge_time
+	return radius + lunge_speed * lunge_time + arm_hit
+
+## Take up weapon `id` (GuardArms.gd), from his unarmed stats: reach, wind-up, recovery, tell...
+func arm(id: String) -> void:
+	weapon = id
+	_apply_arms()
+
+func _apply_arms() -> void:
+	if _arm_base.is_empty():
+		_arm_base = {"attack_range": attack_range, "lunge_speed": lunge_speed, "windup_time": windup_time,
+			"recover_time": recover_time, "lunge_knock": lunge_knock, "feint_chance": feint_chance, "tell": tell}
+	for k in _arm_base:
+		set(k, _arm_base[k])
+	var p := GuardArms.profile(weapon)
+	attack_range += float(p.get("reach", 0.0))
+	lunge_speed *= float(p.get("lunge", 1.0))
+	windup_time *= float(p.get("windup", 1.0))
+	recover_time *= float(p.get("recover", 1.0))
+	lunge_knock *= float(p.get("knock", 1.0))
+	feint_chance = maxf(feint_chance, float(p.get("feint", 0.0)))
+	arm_hit = float(p.get("hit", 0.0))
+	arm_dmg = int(p.get("dmg", 0))
+	arm_stagger = float(p.get("stagger", 0.0))
+	arm_armour = int(p.get("armour", 0))
+	if String(p.get("tell", "")) != "" and tell != "ring":
+		tell = String(p.tell)
+	drops_blade = bool(p.get("blade", false))
+	_arm_sprite()
 
 ## Is he in the last moment of a wind-up, where a slash parries him?
 func in_parry_window() -> bool:
@@ -1848,6 +1919,24 @@ func _draw_tell(kind: String, k: float) -> void:
 					var p := at + Vector2.from_angle(mid + t) * r
 					draw_line(p, p + (at - p) * 0.35, edge, 1.5)
 			draw_line(Vector2.ZERO, at, Color(c.r, c.g, c.b, 0.15 + 0.2 * k), 1.0)
+		"thrust":
+			# A spear: a long, narrow line to its point.
+			var reach := lunge_reach()
+			var w := 5.0
+			var base := facing * (radius * 0.6)
+			var tip := facing * reach
+			var outline := PackedVector2Array([base + side * w, tip - facing * 10.0 + side * w, tip, tip - facing * 10.0 - side * w, base - side * w])
+			draw_colored_polygon(outline, Color(c.r, c.g, c.b, 0.1))
+			draw_line(base, base.lerp(tip, k), Color(c.r, c.g, c.b, 0.35 + 0.4 * k), w * 1.6)
+			outline.append(outline[0])
+			draw_polyline(outline, edge, 2.0 if glint else 1.2)
+		"slam":
+			# An overhead blow: a circle where it will come down, closing as the wind-up runs.
+			var at := facing * (lunge_reach() - 6.0)
+			var r := 26.0
+			draw_circle(at, r, Color(c.r, c.g, c.b, 0.08 + 0.25 * k))
+			draw_arc(at, r, 0.0, TAU, 28, edge, 2.5 if glint else 1.5)
+			draw_arc(at, r * (1.6 - 0.6 * k), 0.0, TAU, 28, Color(c.r, c.g, c.b, 0.5 * k), 1.5)
 		"heavy":
 			# A wide fan: a big swing that catches you to either side.
 			var reach := lunge_reach()
@@ -1930,14 +2019,13 @@ func _apply_look() -> void:
 	var g: Dictionary = sprite.gear.duplicate()
 	var changes: Dictionary = look.get("gear", {})
 	for slot in changes:
-		if slot == "weapon" and not GUARD_WEAPONS.has(weapon_kind()):
-			continue   # A sergeant's sword is for a swordsman, not a crossbowman or a Shieldbearer.
 		if int(changes[slot]) < 0:
 			g.erase(slot)
 		else:
 			g[slot] = int(changes[slot])
 	sprite.dyes = look.get("dyes", {}).duplicate()
 	sprite.set_all_gear(g)
+	_arm_sprite()   # A sergeant's better sword.
 
 ## A shout over his head (a coward's cry for help, a sergeant's order). Kept sparse.
 func bark(text: String, color: Color = Color(1.0, 0.85, 0.6)) -> bool:

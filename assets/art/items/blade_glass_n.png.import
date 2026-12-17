@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cdr0gpbwyarcs"
-path="res://.godot/imported/blade_falchion_n.png-3d1ab61e06e1611604590749f5c27370.ctex"
+uid="uid://2pgrnoqut450"
+path="res://.godot/imported/blade_glass_n.png-021d0c9ecfeaf384e867552af38e92d7.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/art/items/blade_falchion_n.png"
-dest_files=["res://.godot/imported/blade_falchion_n.png-3d1ab61e06e1611604590749f5c27370.ctex"]
+source_file="res://assets/art/items/blade_glass_n.png"
+dest_files=["res://.godot/imported/blade_glass_n.png-021d0c9ecfeaf384e867552af38e92d7.ctex"]
 
 [params]
 

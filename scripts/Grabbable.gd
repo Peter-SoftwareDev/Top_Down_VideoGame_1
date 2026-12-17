@@ -7,7 +7,7 @@ const LIFE := 30.0
 const MAX_BLADES := 6
 
 var kind := "blade"
-## Which sprite it lies as (Thrown.SHEETS): a falchion, a sergeant's sword. "" = the kind's own.
+## Which sprite it lies as (Thrown.SHEETS): a sergeant's sword, a shard of glass. "" = the kind's own.
 var look := ""
 var life := LIFE
 var _angle := 0.0

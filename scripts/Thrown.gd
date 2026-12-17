@@ -21,7 +21,7 @@ const STATS := {
 }
 
 var kind := "crate"
-var look := ""   # Which sprite (a falchion, a sergeant's sword): see draw_thing.
+var look := ""   # Which sprite (a sergeant's sword, glass): see draw_thing.
 var dir := Vector2.RIGHT
 var travelled := 0.0
 var done := false
@@ -105,7 +105,7 @@ func _draw() -> void:
 ## by `angle` (the crate tumbles through 8, the blade turns through 16; the Rift stone pulses).
 ## Falls back to simple shapes if the art is missing.
 const ITEM_DIR := "res://assets/art/items/"
-const SHEETS := {"crate": [32, 8], "blade": [24, 16], "blade_falchion": [24, 16], "blade_sergeant": [24, 16], "rift": [16, 4]}
+const SHEETS := {"crate": [32, 8], "blade": [24, 16], "blade_sergeant": [24, 16], "blade_glass": [24, 16], "rift": [16, 4]}
 static var _tex := {}
 
 static func _sheet(what: String) -> Texture2D:
@@ -128,8 +128,8 @@ static func frame_for(what: String, angle: float) -> int:
 		return int(Time.get_ticks_msec() / 130) % n
 	return posmod(roundi(angle / TAU * n), n)
 
-## `look` picks another sprite for the same kind of thing: "blade_falchion" or "blade_sergeant"
-## for a blade (the sword the guard carried; see Enemy.DROPPED_BLADES).
+## `look` picks another sprite for the same kind of thing: "blade_sergeant"
+## or "blade_glass" for a blade (the one the guard carried; see Enemy.DROP_LOOKS).
 static func draw_thing(ci: CanvasItem, what: String, at: Vector2, angle: float = 0.0, alpha: float = 1.0, look: String = "") -> void:
 	if what == "rift":
 		# Its light, under the stone.

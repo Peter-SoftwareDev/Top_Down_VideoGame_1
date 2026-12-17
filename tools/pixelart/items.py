@@ -10,7 +10,7 @@ head, and in flight.
   blade  16 frames, 22.5 degrees apart: a dead guard's sword, lying at any angle on the floor
          and spinning in the air. Frame 0 points right (+x), point first. Drawn by
          weapons.py, so it is the sword he carried; blade_falchion and blade_sergeant are the
-         falchion and the sergeant's gilt sword.
+         sergeant's gilt sword and the Rift-Touched's shard of glass.
   rift   4 frames: a shard of Rift stone, its teal light pulsing (the game adds a soft glow)
 
   python3 tools/pixelart/items.py
@@ -31,7 +31,7 @@ import weapons
 
 OUT = os.path.join(st.ROOT, "assets", "art", "items")
 # name: (frame size, frames). Keep in step with Thrown.SHEETS.
-SHEETS = {"crate": (32, 8), "blade": (24, 16), "blade_falchion": (24, 16), "blade_sergeant": (24, 16), "rift": (16, 4)}
+SHEETS = {"crate": (32, 8), "blade": (24, 16), "blade_sergeant": (24, 16), "blade_glass": (24, 16), "rift": (16, 4)}
 
 
 def _rot(c, ang):
@@ -94,8 +94,8 @@ def _blade(kind):
 
 
 # The swords a guard can drop (weapons.BLADES), and the sheet each is drawn on (Thrown.SHEETS).
-SHEET_OF = {"sword": "blade", "falchion": "blade_falchion", "sergeant": "blade_sergeant"}
-MID = {"sword": 5.1, "falchion": 4.7, "sergeant": 5.3}     # the middle of the weapon, from the fist
+SHEET_OF = {"sword": "blade", "sergeant": "blade_sergeant", "glass": "blade_glass"}
+MID = {"sword": 5.1, "sergeant": 5.3, "glass": 4.5}     # the middle of the weapon, from the fist
 
 
 def rift(f):
@@ -115,7 +115,7 @@ def rift(f):
     return img
 
 
-FNS = {"crate": crate, "blade": _blade("sword"), "blade_falchion": _blade("falchion"), "blade_sergeant": _blade("sergeant"), "rift": rift}
+FNS = {"crate": crate, "blade": _blade("sword"), "blade_sergeant": _blade("sergeant"), "blade_glass": _blade("glass"), "rift": rift}
 
 
 def build():

@@ -17,6 +17,7 @@ Kinds (the human "weapon" layer's tier is the index in TIERS):
   crossbow   levelled in both hands, with a short sword in its scabbard on the hip
   club       the Gaoler's heavy iron-banded club
   hammer     the Furnace Hand's smith's hammer
+  tongs      or a smith's tongs, a glowing bar of iron in the jaws
   glass      the Rift-Touched's jagged Rift-glass blade, grown out of his forearm
 No religious imagery: guards and pommels are plain wheels, discs and bars.
 """
@@ -93,6 +94,12 @@ def draw(F, kind, grip, u, z, k=1.0, fs=1.0, layer=1, part="wpn"):
     elif kind == "hammer":
         cap((-3.0, 0.0), (8.8, 0.0), 0.65, 0.65, "wood", 0.0, "haft")
         poly([(8.0, -1.6), (10.6, -1.6), (10.6, 3.2), (8.0, 3.2)], "dark_iron", 0.1, "head", round_px=0.6, curve=0.3)
+    elif kind == "tongs":
+        for sgn in (-1, 1):
+            cap((-3.0, sgn * 0.5), (6.0, sgn * 0.4), 0.45, 0.45, "dark_iron", 0.0, "arm%d" % sgn)
+            cap((6.0, sgn * 0.4), (9.6, sgn * 1.3), 0.5, 0.5, "dark_iron", 0.05, "jaw%d" % sgn)
+        cap((6.2, 0.0), (6.2, 0.0), 0.7, 0.7, "dark_iron", 0.1, "rivet")
+        cap((9.4, -2.6), (10.4, 2.6), 0.8, 0.8, "molten", 0.15, "bar")       # a bar of hot iron in the jaws
     elif kind == "glass":
         # Jagged shards of Rift-glass grown out of the forearm and past the fist.
         poly([(-4.0, -1.2), (1.5, -1.6), (4.5, -2.6), (6.0, -1.0), (10.8, -1.8), (13.0, 0.0), (8.5, 1.4),
@@ -155,7 +162,7 @@ _FRONT = {
     "strike": [(0.35, -1.0, 0.8, False), (-0.55, 1.0, 0.8, False), (-0.45, 1.0, 0.85, False)],
     "slash": [(0.6, -1.0, 0.9, False), (-1.0, -0.25, 0.95, False), (-1.0, 0.65, 0.95, False), (-0.3, 1.0, 0.8, False)],
     "thrust": [(0.1, 1.0, 0.5, True), (0.0, 1.0, 0.42, True), (0.0, 1.0, 0.42, True), (0.2, 1.0, 0.7, True)],
-    "smash": [(0.25, -1.0, 0.75, False), (0.2, -1.0, 0.75, False), (0.0, 1.0, 0.55, True), (0.2, 1.0, 0.8, False)],
+    "smash": [(0.25, -1.0, 0.75, False), (0.2, -1.0, 0.75, False), (-0.45, 1.0, 0.85, False), (0.2, 1.0, 0.8, False)],
     "held": [(1.0, -0.3, 1.0, False), (0.6, 1.0, 1.0, False), (1.0, 0.4, 1.0, False), (0.2, 1.0, 1.0, False)],
     "tumble": [(1.0, -1.0, 1.0, False), (1.0, 0.2, 1.0, False), (-0.5, -1.0, 1.0, False), (1.0, 1.0, 1.0, False)],
 }
@@ -164,8 +171,8 @@ _FRONT_POLE = {
     "crouch": [(0.25, -1.0, 0.9, False)] * 4, "kick": [(0.1, -1.0, 0.95, False)] * 4,
     "strike": [(0.4, 0.3, 0.8, False), (-0.45, 1.0, 0.8, False), (-0.35, 1.0, 0.85, False)],
     "slash": [(0.5, -1.0, 0.8, False), (0.0, 1.0, 0.45, True), (-0.3, 1.0, 0.5, True), (0.0, 1.0, 0.6, True)],
-    "thrust": [(0.05, 1.0, 0.45, True), (0.0, 1.0, 0.38, True), (0.0, 1.0, 0.38, True), (0.1, 1.0, 0.55, True)],
-    "smash": [(0.1, -1.0, 0.6, False), (0.1, -1.0, 0.6, False), (0.0, 1.0, 0.45, True), (0.1, 1.0, 0.6, True)],
+    "thrust": [(0.5, -0.6, 0.85, False), (-0.3, 1.0, 0.9, False), (-0.3, 1.0, 0.9, False), (0.1, 1.0, 0.75, False)],
+    "smash": [(0.1, -1.0, 0.6, False), (0.1, -1.0, 0.6, False), (-0.4, 1.0, 0.8, False), (0.1, 1.0, 0.6, True)],
 }
 
 
@@ -199,6 +206,8 @@ def grip(J, kind):
     if kind in POLES and J["anim"] in REST:
         slide = 14.0 if kind == "spear" else 10.0
         hand = (hand[0] + u[0] * slide * fs, hand[1] + u[1] * slide * fs)
+    elif kind in POLES and J["anim"] in ("thrust", "strike") and J["dir"] == "right":
+        hand = (hand[0] - u[0] * 4.0 * fs, hand[1] - u[1] * 4.0 * fs)   # the lunge drives the shaft through his fist
     return hand, u, fs, z
 
 
@@ -232,8 +241,10 @@ def _grip(J, kind):
         x, y, fs, sight = table[anim][f]
         if sight and d == "up":
             y = -y
-        if d == "up" and anim == "strike" and x < 0:
+        if d == "up" and anim in ("strike", "thrust", "smash") and x < 0:
             x = -x            # from behind, the cut comes down outside him, not hidden across his back
+        if d == "up" and pole and anim in ("strike", "thrust", "smash") and f > 0:
+            x, y, fs = 0.55, -1.0, 0.8   # from behind, a spear driven away from you shows past his shoulder
         u = _norm(x * out, y)
     else:
         u, fs = fore, 1.0
