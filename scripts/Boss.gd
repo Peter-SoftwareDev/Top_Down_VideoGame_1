@@ -198,7 +198,7 @@ func shock(stun: float, dmg: int = 1) -> void:
 		return
 	super.shock(stun, dmg)
 
-## Rimeglass only holds a boss for a moment.
+## Frostglass only holds a boss for a moment.
 func freeze(t: float) -> void:
 	super.freeze(minf(t, 1.0))
 

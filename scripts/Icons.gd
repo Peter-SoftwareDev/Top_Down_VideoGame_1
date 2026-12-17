@@ -27,7 +27,7 @@ static func _load() -> void:
 
 ## Stand-ins for icons the art hasn't drawn yet: [the icon to use, a tint]. The real icon wins as
 ## soon as it's in icons.json.
-const FALLBACK := {"rimeglass": ["riftshard", Color(0.8, 0.9, 1.2)]}
+const FALLBACK := {"frostglass": ["riftshard", Color(0.8, 0.9, 1.2)]}
 
 static func has(name: String) -> bool:
 	_load()

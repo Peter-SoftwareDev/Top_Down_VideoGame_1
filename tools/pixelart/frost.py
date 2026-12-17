@@ -1,4 +1,4 @@
-"""Rimeglass ice: tileable textures for frozen floor and frozen water, and the cracks of a thaw.
+"""Frostglass ice: tileable textures for frozen floor and frozen water, and the cracks of a thaw.
 
 Each texture is 64x64 and wraps on both axes (every feature is drawn modulo the tile), so the
 game can lay it over a patch of any shape with world-space UVs (scripts/FrostArt.gd). Colours

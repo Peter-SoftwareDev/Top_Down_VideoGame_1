@@ -160,7 +160,7 @@ func _gifts(level: Node) -> bool:
 	var spots := _open_spots(level, GIFTS, 90.0, 300.0, Vector2(20, 20), 180.0)
 	if spots.is_empty():
 		return false
-	var kinds := ["wasps", "grease", "firepot", "riftshard", "rimeglass"]
+	var kinds := ["wasps", "grease", "firepot", "riftshard", "frostglass"]
 	for p in spots:
 		var d := ItemDrop.new()
 		d.item = kinds[rng.randi() % kinds.size()]

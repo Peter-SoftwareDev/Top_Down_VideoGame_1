@@ -78,7 +78,7 @@ var grace_t := 0.0
 var falls := 0
 ## "Glass" wave (WaveMods.gd): every hit on you does this much more.
 var extra_hurt := 0
-## Frozen solid in a rimeglass splash (yours): seconds left. Dodge or fire breaks you out.
+## Frozen solid in a frostglass splash (yours): seconds left. Dodge or fire breaks you out.
 var frozen_t := 0.0
 ## "Sheer drop" wave (WaveMods.gd): a fall kills you outright.
 var falls_kill := false
@@ -178,7 +178,7 @@ var levels := {}
 var forks := {}
 var mastery := {}
 ## Throwables carried (jar of wasps, bucket of grease).
-var items := {"wasps": 0, "grease": 0, "firepot": 0, "riftshard": 0, "rimeglass": 0}
+var items := {"wasps": 0, "grease": 0, "firepot": 0, "riftshard": 0, "frostglass": 0}
 ## Fire: you burn like anyone else. Roll (dodge) or step in water to put yourself out.
 const BURN_TIME := 4.0
 const BURN_TICK := 1.1
@@ -428,7 +428,7 @@ func _physics_process(delta: float) -> void:
 		if dodge_time <= 0.0:
 			_end_dodge()
 	elif frozen_t > 0.0:
-		# Frozen solid (your own rimeglass's splash): nothing moves but what hits you. A dodge
+		# Frozen solid (your own frostglass's splash): nothing moves but what hits you. A dodge
 		# breaks you out, at the cost of the dodge.
 		frozen_t = maxf(frozen_t - delta, 0.0)
 		velocity = hurt_velocity
@@ -767,7 +767,7 @@ func gear_name() -> String:
 func _update_sprite(delta: float) -> void:
 	if sprite == null:
 		return
-	# Frozen in Rimeglass (frozen_t, set by the frost mechanics): an ice shell, the pose held.
+	# Frozen in Frostglass (frozen_t, set by the frost mechanics): an ice shell, the pose held.
 	var fz: Variant = get("frozen_t")
 	if sprite.has_method("set_frozen"):
 		sprite.set_frozen(clampf(float(fz) / 0.25, 0.0, 1.0) if fz != null else 0.0)
@@ -1807,7 +1807,7 @@ func crack_armour(n: int) -> void:
 	armor = maxi(armor - n, 0)
 	Fx.popup(self, global_position + Vector2(0, -50), "CRACK", Color(0.75, 0.8, 0.9))
 
-## Caught in a rimeglass splash: frozen solid for `t` seconds (not mid-roll).
+## Caught in a frostglass splash: frozen solid for `t` seconds (not mid-roll).
 func freeze(t: float) -> void:
 	if is_dead or god or dodge_time > 0.0:
 		return
@@ -2160,10 +2160,10 @@ func _draw_weapon(o: CanvasItem, hand: Vector2, wd: Vector2, ext: float, alpha: 
 			o.draw_line(hand, pouch, Color(0.7, 0.6, 0.45, alpha), 1.0)
 			o.draw_circle(pouch, 2.5, Color(0.62, 0.6, 0.56, alpha))
 			_draw_target_ring(o)
-		"wasps", "grease", "firepot", "riftshard", "rimeglass":
+		"wasps", "grease", "firepot", "riftshard", "frostglass":
 			var at := hand + aim * (RADIUS + 3.0)
 			if items.get(weapon, 0) > 0:
-				if weapon == "rimeglass":
+				if weapon == "frostglass":
 					o.draw_colored_polygon(PackedVector2Array([at + Vector2(0, -7), at + Vector2(4, 0), at + Vector2(0, 6), at + Vector2(-4, 0)]), Color(0.75, 0.88, 1.0, alpha))
 					o.draw_line(at + Vector2(0, -5), at + Vector2(0, 4), Color(1, 1, 1, alpha), 1.0)
 				elif weapon == "firepot":

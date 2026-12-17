@@ -1,5 +1,5 @@
 extends Node2D
-## A thrown jar of wasps, bucket of grease, fire pot, Rift shard or rimeglass: lobbed over heads
+## A thrown jar of wasps, bucket of grease, fire pot, Rift shard or frostglass: lobbed over heads
 ## to where you aimed, then it bursts into a swarm (WaspCloud), a slick (Grease), a pool of
 ## burning pitch (FireField), a lightning strike (Lightning) or a circle of ice (IceField),
 ## freezing solid whoever's caught in the splash (you included).
@@ -56,7 +56,7 @@ func _burst() -> void:
 		Lightning.strike(self, global_position)
 		queue_free()
 		return
-	if kind == "rimeglass":
+	if kind == "frostglass":
 		_freeze_burst()
 		queue_free()
 		return
@@ -80,7 +80,7 @@ func _burst() -> void:
 	Fx.noise(self, global_position, 160.0)
 	queue_free()
 
-## Rimeglass: a circle of ice, and everyone in the splash frozen solid.
+## Frostglass: a circle of ice, and everyone in the splash frozen solid.
 func _freeze_burst() -> void:
 	var at := global_position
 	var r: float = stats.get("radius", 90.0)
@@ -114,8 +114,8 @@ func _draw() -> void:
 		draw_circle(Vector2(0, -6), 2.5 + randf(), Color(1.0, 0.6, 0.2))
 	elif kind == "riftshard":
 		draw_colored_polygon(PackedVector2Array([Vector2(0, -7), Vector2(4, 0), Vector2(0, 6), Vector2(-4, 0)]), Color(0.56, 0.88, 0.78))
-	elif kind == "rimeglass":
-		Thrown.draw_thing(self, "rimeglass", Vector2.ZERO, t * 9.0)
+	elif kind == "frostglass":
+		Thrown.draw_thing(self, "frostglass", Vector2.ZERO, t * 9.0)
 		draw_set_transform(Vector2(0, -h), 0.0, Vector2.ONE)
 	elif kind == "wasps":
 		draw_circle(Vector2.ZERO, 5.0, Color(0.75, 0.6, 0.3, 0.9))

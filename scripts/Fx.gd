@@ -28,7 +28,7 @@ static func ring(node: Node, pos: Vector2, radius: float, color: Color) -> void:
 	r.position = pos
 	_layer(node).add_child(r)
 
-## Rimeglass shattering: a snow-white flash, splinters of ice and settling snow over a splash
+## Frostglass shattering: a snow-white flash, splinters of ice and settling snow over a splash
 ## of `radius` (fx/FrostBurst.gd).
 static func frost_burst(node: Node, pos: Vector2, radius: float = 60.0) -> void:
 	var b := FrostBurst.new()
@@ -76,11 +76,11 @@ static func inside_hazard_rim(node: Node, pos: Vector2) -> String:
 	for h in node.get_tree().get_nodes_in_group("hazard"):
 		if h.has_method("inside_rim") and h.inside_rim(pos):
 			if h.kill_cause() == "water" and frozen_at(node, pos):
-				continue   # Rimeglass ice: frozen water is floor.
+				continue   # Frostglass ice: frozen water is floor.
 			return h.kill_cause()
 	return ""
 
-## Is there rimeglass ice at `pos` (IceField.gd)?
+## Is there frostglass ice at `pos` (IceField.gd)?
 static func frozen_at(node: Node, pos: Vector2) -> bool:
 	var f := node.get_tree().get_first_node_in_group("ice_field") if node != null and node.is_inside_tree() else null
 	return f != null and f.covers(pos)

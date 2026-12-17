@@ -2,7 +2,7 @@ shader_type canvas_item;
 // Unshaded: frozen is a state you must spot at a glance, so the ice holds its own pale light
 // instead of sinking into the dark like cloth and iron.
 render_mode unshaded;
-// Frozen solid in Rimeglass (CharacterSprite.set_frozen): the figure turns to pale blue-white ice
+// Frozen solid in Frostglass (CharacterSprite.set_frozen): the figure turns to pale blue-white ice
 // (lighter tones lighter), a bright crust of hoarfrost lines the silhouette inside and out, and a
 // few pixels glint. frost 0..1 fades it in and out. Pale blue-white, never the Rift's teal.
 

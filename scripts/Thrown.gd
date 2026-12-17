@@ -109,7 +109,7 @@ func _draw() -> void:
 ## by `angle` (the crate tumbles through 8, the blade turns through 16; the Rift stone pulses).
 ## Falls back to simple shapes if the art is missing.
 const ITEM_DIR := "res://assets/art/items/"
-const SHEETS := {"crate": [32, 8], "blade": [24, 16], "blade_sergeant": [24, 16], "blade_glass": [24, 16], "rift": [16, 4], "rimeglass": [16, 8]}
+const SHEETS := {"crate": [32, 8], "blade": [24, 16], "blade_sergeant": [24, 16], "blade_glass": [24, 16], "rift": [16, 4], "frostglass": [16, 8]}
 static var _tex := {}
 
 static func _sheet(what: String) -> Texture2D:

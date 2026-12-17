@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bt3fv8ck56t28"
-path="res://.godot/imported/rimeglass_n.png-1880c996f40a54063a5398e68848be9a.ctex"
+path="res://.godot/imported/frostglass_n.png-cdab3fb1e58dc3d7fb8514e09a4b8f58.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/art/items/rimeglass_n.png"
-dest_files=["res://.godot/imported/rimeglass_n.png-1880c996f40a54063a5398e68848be9a.ctex"]
+source_file="res://assets/art/items/frostglass_n.png"
+dest_files=["res://.godot/imported/frostglass_n.png-cdab3fb1e58dc3d7fb8514e09a4b8f58.ctex"]
 
 [params]
 

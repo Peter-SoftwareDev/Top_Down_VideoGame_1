@@ -545,9 +545,9 @@ def _lock():
     return F.resolve().image()
 
 
-@icon("rimeglass")
-def _rimeglass():
-    # Rimeglass: a Rift stone gone cold. Pale blue-white and faceted like a gem, frost feathered
+@icon("frostglass")
+def _frostglass():
+    # Frostglass: a Rift stone gone cold. Pale blue-white and faceted like a gem, frost feathered
     # over it, distinct at a glance from the teal Rift shard (a long single splinter).
     F = Frame(SIZE, SIZE)
     F.polygon([(12, 3), (18.5, 8), (18, 16), (12, 21.5), (5.5, 16), (6, 8)], "rime", 0.0, "stone", round_px=0.7, curve=0.3)

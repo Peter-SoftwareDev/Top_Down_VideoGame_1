@@ -1,5 +1,5 @@
 extends Node2D
-## Rimeglass shattering (Fx.frost_burst): a snow-white flash, splinters of ice flying out and
+## Frostglass shattering (Fx.frost_burst): a snow-white flash, splinters of ice flying out and
 ## a cloud of snow settling over the splash. Pale blue-white throughout, never the Rift's teal.
 
 var radius := 60.0

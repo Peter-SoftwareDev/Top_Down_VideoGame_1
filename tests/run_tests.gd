@@ -1279,8 +1279,8 @@ func _run() -> void:
 	await _menu_floors()
 	await _every_light_kicks()
 	await _guard_arms()
-	await _rimeglass()
-	await _rimeglass_art()
+	await _frostglass()
+	await _frostglass_art()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -4684,9 +4684,9 @@ func _every_light_kicks() -> void:
 		lamp.rearm()
 		_check("...and set back, lit, by the next wave", not lamp.knocked and lamp.light.enabled)
 
-## Rimeglass (Throwable.gd, IceField.gd): a frost throwable. Freezes men, turns deep water to
+## Frostglass (Throwable.gd, IceField.gd): a frost throwable. Freezes men, turns deep water to
 ## walkable ice until the next wave, melts under fire, stops lightning.
-func _rimeglass() -> void:
+func _frostglass() -> void:
 	MainScript.use_test_room = false
 	await _combat_scene()
 	MainScript.use_test_room = true
@@ -4697,7 +4697,7 @@ func _rimeglass() -> void:
 	scene._load_floor(1)   # The Cistern.
 	await _step(10)
 	scene.wave_break = 1e9
-	_check("rimeglass is sold on the racks", get_nodes_in_group("rack").any(func(r): return r.item == "rimeglass"))
+	_check("frostglass is sold on the racks", get_nodes_in_group("rack").any(func(r): return r.item == "frostglass"))
 	# The reservoir's edge, and dry floor beside it.
 	var hz: Node2D = null
 	for h in get_nodes_in_group("hazard"):
@@ -4727,12 +4727,12 @@ func _rimeglass() -> void:
 	var gid: int = g.get_instance_id()
 	p.global_position = edge + out * 200.0
 	var t := Throwable.new()
-	t.kind = "rimeglass"
-	t.stats = Arsenal.stats("rimeglass")
+	t.kind = "frostglass"
+	t.stats = Arsenal.stats("frostglass")
 	t.setup(edge, edge)
 	scene.add_child(t)
 	await _step(12)
-	_check("a rimeglass burst freezes the water's edge and the man in the splash", ice.covers(edge - out * 40.0) and g.frozen_t > 0.0 and g.state == g.State.STUNNED, [ice.patches.size(), g.frozen_t, g.state])
+	_check("a frostglass burst freezes the water's edge and the man in the splash", ice.covers(edge - out * 40.0) and g.frozen_t > 0.0 and g.state == g.State.STUNNED, [ice.patches.size(), g.frozen_t, g.state])
 	var attacked := false
 	for i in 30:
 		await physics_frame
@@ -4835,16 +4835,16 @@ func _rimeglass() -> void:
 	await _step(2)
 
 
-## R1. Rimeglass art: the icon (appended last, so no other icon moved), the thrown stone's
+## R1. Frostglass art: the icon (appended last, so no other icon moved), the thrown stone's
 ## frames, tileable ice for floor and water and the cracks of a thaw, the frozen shell over a
 ## figure (its pose held while frozen), and the burst.
-func _rimeglass_art() -> void:
+func _frostglass_art() -> void:
 	var Assets: Script = load("res://scripts/Assets.gd")
 	var idx: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/art/ui/icons.json")).icons
 	var last := 0
 	for k in idx:
 		last = maxi(last, int(idx[k]))
-	_check("the rimeglass icon is there, last in the atlas", idx.has("rimeglass") and int(idx.rimeglass) == last, idx.get("rimeglass"))
+	_check("the frostglass icon is there, last in the atlas", idx.has("frostglass") and int(idx.frostglass) == last, idx.get("frostglass"))
 	var full := true
 	for n in ["ice_floor", "ice_water"]:
 		var img: Image = Assets.image("res://assets/art/fx/%s.png" % n)
