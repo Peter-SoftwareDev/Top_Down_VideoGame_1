@@ -4912,5 +4912,85 @@ func _fiore_master() -> void:
 		shown.get("fendente", [""])[0] == "donna" and shown.get("punta", [""])[0] == "finestra" and shown.get("sottano", [""])[0] == "dente"
 		and shown.get("mezzano", [""])[0] == "coda" and shown.get("punta", ["", ""])[1] == "thrust" and lunging == m.blow, [shown, lunging])
 	_check("the master can't be grabbed", not m.grabbable())
+	# His blows fight differently, and he picks the one the moment calls for.
+	var base: float = m._arm_base.attack_range
+	m._set_state(m.State.ALERT)
+	m.facing = Vector2.LEFT
+	var far: String = m.choose_blow(Vector2.LEFT * (base + 25.0))
+	var side: String = m.choose_blow(Vector2.UP * (base - 6.0))
+	var out: String = m.choose_blow(Vector2.LEFT * (base + 60.0))
+	_check("out of a cut's reach he thrusts; circling him draws the sweep; further off, nothing",
+		far == "punta" and side == "mezzano" and out == "", [far, side, out, base])
+	var reach := {}
+	var wind := {}
+	for b in ["fendente", "punta", "sottano", "mezzano"]:
+		m._set_state(m.State.ALERT)
+		m._chosen = b
+		m.windup_duration = 0.5
+		m._set_state(m.State.WINDUP)
+		reach[b] = m.lunge_reach()
+		wind[b] = m.windup_duration
+	_check("the thrust reaches furthest and comes fastest; the fendente is slowest; the sottano is short",
+		reach.punta > reach.fendente and reach.sottano < reach.fendente and wind.punta < wind.sottano and wind.fendente > wind.mezzano, [reach, wind])
+	# The sweep lands all round him; the sottano catches a roll in close.
+	p.god = false
+	p.health = 9
+	p.max_health = 9
+	p.armor = 0
+	p.invuln = 0.0
+	p.dodge_time = 0.0
+	m._set_state(m.State.ALERT)
+	m._chosen = "mezzano"
+	m._set_state(m.State.WINDUP)
+	m.global_position = p.global_position + Vector2(0, 60)   # You're beside him, 60 off.
+	m.facing = Vector2.LEFT
+	m.lunge_landed = false
+	m._set_state(m.State.LUNGE)
+	m.lunge_landed = false
+	m._try_land_lunge()
+	var swept: bool = p.health < 9
+	p.invuln = 0.0
+	p.dodge_time = 0.2   # Mid-roll, in close.
+	m._set_state(m.State.ALERT)
+	m._chosen = "sottano"
+	m._set_state(m.State.WINDUP)
+	m.global_position = p.global_position + Vector2(30, 0)
+	m._set_state(m.State.LUNGE)
+	m.lunge_landed = false
+	var hp: int = p.health
+	m._try_land_lunge()
+	_check("the sweep catches you beside him, and the rising cut catches you rolling in close", swept and p.health < hp, [swept, hp, p.health])
+	p.god = true
+	# Porta di ferro: a blow into it is turned aside and answered with a fast rising cut.
+	m.global_position = p.global_position + Vector2(40, 0)
+	m._set_state(m.State.ALERT)
+	m.velocity = Vector2.ZERO
+	m._waiting_guard = "ferro"
+	m._counter_cd = 0.0
+	m.health = 10
+	p.aim = Vector2.RIGHT
+	p.swing_dir = Vector2.RIGHT
+	p._swing_arc = 120.0
+	p._swing_reach = 60.0
+	p._resolve_blow(1, 120.0, false, {})
+	_check("porta di ferro: your blow is turned aside, and he answers at once with a rising cut",
+		m.health == 10 and m.state == m.State.WINDUP and m.blow == "sottano" and m.windup_duration < 0.4, [m.health, m.state, m.blow, m.windup_duration])
+	# Posta longa: come too close and he steps back.
+	m._set_state(m.State.ALERT)
+	m._waiting_guard = "longa"
+	m.back_off_t = 0.0
+	m.global_position = p.global_position + Vector2(40, 0)
+	var d0: float = m.global_position.distance_to(p.global_position)
+	for i in 12:
+		m._waiting_guard = "longa"
+		await physics_frame
+	_check("posta longa: come too close and he gives ground to keep you on his point",
+		m.global_position.distance_to(p.global_position) > d0 + 8.0, [d0, m.global_position.distance_to(p.global_position)])
+	# Fiore's exchange: parried, he steps through with a pommel strike.
+	m._set_state(m.State.ALERT)
+	m.step_through_chance = 1.0
+	m.parry(Vector2.RIGHT)
+	_check("parried, he can step through with a pommel strike instead of reeling",
+		m.state == m.State.WINDUP and m.blow == "pommel" and not m.off_balance(), [m.state, m.blow])
 	m.queue_free()
 	await _step(4)
