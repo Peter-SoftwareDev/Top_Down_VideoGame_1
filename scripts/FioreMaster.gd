@@ -27,9 +27,9 @@ const BLOWS := {"fendente": "donna", "punta": "finestra", "sottano": "dente", "m
 const BLOW_TELLS := {"fendente": "heavy", "punta": "thrust", "sottano": "lunge", "mezzano": "heavy", "pommel": "lunge"}
 const WAITING_GUARDS := ["ferro", "longa", "ferro"]
 const ANIMS := ["f_idle", "f_walk", "f_stun", "donna", "finestra", "dente", "ferro", "longa", "coda",
-	"fendente", "punta", "sottano", "mezzano"]
+	"fendente", "punta", "sottano", "mezzano", "pommel"]
 const NFRAMES := {"f_idle": 4, "f_walk": 8, "f_stun": 4, "donna": 2, "finestra": 2, "dente": 2, "ferro": 2,
-	"longa": 2, "coda": 2, "fendente": 4, "punta": 4, "sottano": 4, "mezzano": 4}
+	"longa": 2, "coda": 2, "fendente": 4, "punta": 4, "sottano": 4, "mezzano": 4, "pommel": 4}
 const FPS := {"f_idle": 3.0, "f_walk": 12.0, "f_stun": 6.0, "donna": 2.0, "finestra": 2.0, "dente": 2.0,
 	"ferro": 2.0, "longa": 2.0, "coda": 2.0}
 
@@ -193,12 +193,13 @@ func _update_sprite(delta: float) -> void:
 	var phase := 0.0
 	match state:
 		State.WINDUP:
-			action = BLOWS.get(blow, "ferro")        # the guard that announces the blow
+			# The guard that announces the blow; the pommel strike shows its own gathering.
+			action = "pommel" if blow == "pommel" else BLOWS.get(blow, "ferro")
 		State.LUNGE:
-			action = blow if BLOWS.has(blow) else "sottano"   # (the pommel strike borrows the rising cut)
+			action = blow if (BLOWS.has(blow) or blow == "pommel") else "sottano"
 			phase = 0.25 + 0.75 * clampf(state_time / lunge_time, 0.0, 1.0)
 		State.RECOVER:
-			action = blow if BLOWS.has(blow) else "sottano"; phase = 1.0
+			action = blow if (BLOWS.has(blow) or blow == "pommel") else "sottano"; phase = 1.0
 		State.STUNNED, State.KNOCKED:
 			action = "f_stun"
 		_:

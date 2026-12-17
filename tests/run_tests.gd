@@ -4912,6 +4912,15 @@ func _fiore_master() -> void:
 		shown.get("fendente", [""])[0] == "donna" and shown.get("punta", [""])[0] == "finestra" and shown.get("sottano", [""])[0] == "dente"
 		and shown.get("mezzano", [""])[0] == "coda" and shown.get("punta", ["", ""])[1] == "thrust" and lunging == m.blow, [shown, lunging])
 	_check("the master can't be grabbed", not m.grabbable())
+	m._set_state(m.State.ALERT)
+	m.blow = "pommel"
+	m.state = m.State.WINDUP
+	m._update_sprite(0.016)
+	var gathered: String = m.sprite.anim
+	m.state = m.State.LUNGE
+	m._update_sprite(0.016)
+	_check("his step-through after a parry plays its own pommel strike", gathered == "pommel" and m.sprite.anim == "pommel", [gathered, m.sprite.anim])
+	m._set_state(m.State.ALERT)
 	# His blows fight differently, and he picks the one the moment calls for.
 	var base: float = m._arm_base.attack_range
 	m._set_state(m.State.ALERT)

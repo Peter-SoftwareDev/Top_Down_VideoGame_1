@@ -536,6 +536,10 @@ FIORE_BLOWS = {
                  ((11.5, 0.0, 0.5), (1.0, 0.0, -0.03)), ((7.0, 0.5, -3.0), (0.95, 0.0, 0.25))],
     "sottano":  [((0.5, 3.5, -9.0), (-0.5, 0.2, -0.82)), ((7.0, 1.0, -7.0), (0.95, 0.0, -0.15)),
                  ((8.5, -1.0, 2.0), (0.6, -0.2, 0.76)), ((4.0, -2.0, 6.5), (0.2, -0.2, 0.96))],
+    # Fiore's step-through after a parry: the hilt gathered high, the blade swung back over the
+    # shoulder, and the pommel driven forward into the face off a long step.
+    "pommel":   [((3.0, 2.0, 3.0), (-0.3, 0.3, 0.9)), ((3.0, 0.0, 4.0), (-0.75, 0.1, 0.65)),
+                 ((2.0, -0.5, 4.0), (-0.9, 0.0, 0.42)), ((4.0, 1.0, -1.0), (0.6, 0.0, 0.8))],
     "mezzano":  [((0.5, 5.0, 0.0), (-0.4, 0.9, 0.12)), ((8.0, 3.0, 0.0), (0.7, 0.71, 0.0)),
                  ((9.0, -3.0, 0.0), (0.6, -0.8, 0.0)), ((4.0, -5.0, -2.0), (-0.2, -0.97, -0.1))],
 }
@@ -547,12 +551,13 @@ _FIORE_BLOW_BODY = {  # per frame: (lean, twist, crouch, step)
     "fendente": [(-0.6, -0.8, 0.2, 0.6), (0.2, -0.3, 0.1, 1.2), (1.8, 0.8, 0.35, 2.4), (1.2, 0.6, 0.45, 2.2)],
     "punta":    [(0.2, -0.4, 0.15, 0.6), (2.2, 0.2, 0.35, 2.8), (2.2, 0.2, 0.35, 2.8), (0.8, 0.0, 0.25, 1.4)],
     "sottano":  [(0.3, -0.8, 0.45, 1.0), (1.0, -0.2, 0.35, 1.8), (0.8, 0.5, 0.15, 2.2), (0.0, 0.6, 0.1, 1.6)],
+    "pommel":   [(0.3, -0.3, 0.25, 1.0), (1.2, 0.0, 0.3, 2.0), (2.0, 0.2, 0.35, 2.8), (0.8, 0.0, 0.25, 1.4)],
     "mezzano":  [(0.0, -1.0, 0.25, 0.8), (1.0, -0.2, 0.3, 1.8), (1.4, 0.9, 0.3, 2.2), (0.6, 1.0, 0.25, 1.6)],
 }
 FIORE_ANIMS = ["f_idle", "f_walk", "f_stun", "donna", "finestra", "dente", "ferro", "longa", "coda",
-               "fendente", "punta", "sottano", "mezzano"]
+               "fendente", "punta", "sottano", "mezzano", "pommel"]
 FIORE_NFRAMES = {"f_idle": 4, "f_walk": 8, "f_stun": 4, "donna": 2, "finestra": 2, "dente": 2, "ferro": 2,
-                 "longa": 2, "coda": 2, "fendente": 4, "punta": 4, "sottano": 4, "mezzano": 4}
+                 "longa": 2, "coda": 2, "fendente": 4, "punta": 4, "sottano": 4, "mezzano": 4, "pommel": 4}
 FIORE = set(FIORE_ANIMS)
 
 

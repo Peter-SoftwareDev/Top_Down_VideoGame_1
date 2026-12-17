@@ -3,8 +3,9 @@
 His sheet is his own (people.FIORE_ANIMS rows per direction, 8 columns, 64x60 frames): an
 idle in porta di ferro, a walk in posta breve, a stagger, the six guards he fights from
 (donna, finestra, dente di zenghiaro, porta di ferro, posta longa, coda longa; 2 frames each,
-breathing) and Fiore's four blows (fendente, punta, sottano, mezzano; 4 frames each, from the
-guard that announces it to the end of the blow). Each guard is the tell for its blow:
+breathing), Fiore's four blows (fendente, punta, sottano, mezzano; 4 frames each, from the
+guard that announces it to the end of the blow) and the pommel strike he steps through with
+after a parry (4 frames: gathered, driven, home, recovered). Each guard is the tell for its blow:
     posta di donna -> fendente      posta di finestra -> punta
     dente di zenghiaro -> sottano   coda longa -> mezzano
 Both fists are on the hilt in every frame (people.grip_hand); the longsword is laid along the
@@ -110,7 +111,7 @@ def preview(img, path):
     """The six guards and the four blows, in each facing, at 3x."""
     FW, FH = R["FW"], R["FH"]
     picks = [("donna", 0), ("finestra", 0), ("dente", 0), ("ferro", 0), ("longa", 0), ("coda", 0)]
-    blows = ["fendente", "punta", "sottano", "mezzano"]
+    blows = ["fendente", "punta", "sottano", "mezzano", "pommel"]
     out_rows = []
     for di, d in enumerate(DIRS):
         row = np.zeros((FH, 6 * FW, 4), np.uint8)
