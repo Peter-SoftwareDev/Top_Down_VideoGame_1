@@ -375,6 +375,8 @@ func _apply_loadout(loadout: int) -> void:
 	player.charges = player.secondary_max_charges
 
 func _physics_process(delta: float) -> void:
+	# Between waves you get about faster (to the racks and back before the countdown ends).
+	player.between_waves = mode == "combat" and wave_alive <= 0 and not player.is_dead and not descending
 	if mode != "combat" or player.is_dead or won or descending:
 		return
 	chain_timer = maxf(chain_timer - delta, 0.0)

@@ -80,6 +80,15 @@ var falls := 0
 var extra_hurt := 0
 ## Frozen solid in a rimeglass splash (yours): seconds left. Dodge or fire breaks you out.
 var frozen_t := 0.0
+## Between waves (Main.gd sets this): you move BREAK_SPEED times faster, to shop and get about.
+const BREAK_SPEED := 1.6
+var between_waves := false
+## ICE (rimeglass): on it you're slippery. You speed up and slow down slowly (ICE_ACCEL), and a
+## knock slides you much further.
+const ICE_ACCEL := 520.0
+const ICE_HURT_FRICTION := 0.3
+var on_ice := false
+var _walk_vel := Vector2.ZERO
 ## "Sheer drop" wave (WaveMods.gd): a fall kills you outright.
 var falls_kill := false
 
@@ -455,8 +464,17 @@ func _physics_process(delta: float) -> void:
 			speed *= 0.3
 		if manacled > 0.0:
 			speed *= MANACLE_SLOW
-		velocity = input * speed + hurt_velocity
-		hurt_velocity = hurt_velocity.move_toward(Vector2.ZERO, HURT_FRICTION * delta)
+		if between_waves:
+			speed *= BREAK_SPEED
+		on_ice = Fx.frozen_at(self, global_position)
+		var want := input * speed
+		if on_ice:
+			# Slippery: your feet only slowly catch up with where you want to go.
+			_walk_vel = _walk_vel.move_toward(want, ICE_ACCEL * delta)
+		else:
+			_walk_vel = want
+		velocity = _walk_vel + hurt_velocity
+		hurt_velocity = hurt_velocity.move_toward(Vector2.ZERO, HURT_FRICTION * (ICE_HURT_FRICTION if on_ice else 1.0) * delta)
 		if Input.is_action_just_pressed("dodge") and dodge_cd <= 0.0 and manacled <= 0.0:
 			start_dodge(input if input != Vector2.ZERO else aim)
 		if Input.is_action_just_pressed("gear_preset") and not brawler_kit:
@@ -1170,6 +1188,8 @@ func _shadow_stumble() -> void:
 			Fx.popup(e, e.global_position + Vector2(0, -30), "STUMBLE", Color(0.75, 0.85, 1.0))
 
 func _end_dodge() -> void:
+	if Fx.frozen_at(self, global_position):
+		_walk_vel = dodge_dir * SPEED   # A roll on the ice carries you on, sliding.
 	if upgrades.has("shadowstep") and not knocked:
 		collision_mask = L.PLAYER_MASK
 	if upgrades.has("rollkick"):
