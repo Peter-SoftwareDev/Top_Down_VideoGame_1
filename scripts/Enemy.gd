@@ -1586,8 +1586,6 @@ func _draw_overlay() -> void:
 	var o := overlay
 	var top := -_sprite_height()
 	var windup_k := clampf(state_time / windup_duration, 0.0, 1.0)
-	if frozen_t > 0.0 and state != State.DYING:
-		_draw_frozen(o, top)
 
 	if state == State.WINDUP:
 		var kind := windup_tell()
@@ -1663,14 +1661,6 @@ func freeze(t: float) -> void:
 		_set_state(State.STUNNED)
 		stun_duration = frozen_t
 	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "FROZEN", Color(0.8, 0.92, 1.0))
-
-## The ice shell, drawn round him while he's frozen (placeholder until the art lands).
-func _draw_frozen(o: Node2D, top: float) -> void:
-	var w := radius + 6.0
-	var r := Rect2(Vector2(-w, top - 4.0), Vector2(w * 2.0, -top + 10.0))
-	o.draw_rect(r, Color(0.75, 0.9, 1.0, 0.38))
-	o.draw_rect(r, Color(0.92, 0.98, 1.0, 0.9), false, 2.0)
-	o.draw_line(r.position + Vector2(4, 6), r.position + Vector2(10, 18), Color(1, 1, 1, 0.8), 2.0)
 
 ## --- Grabbed and thrown ---
 

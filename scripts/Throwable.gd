@@ -5,6 +5,7 @@ extends Node2D
 ## freezing solid whoever's caught in the splash (you included).
 
 const Fx = preload("res://scripts/Fx.gd")
+const Thrown = preload("res://scripts/Thrown.gd")
 const Sfx = preload("res://scripts/Sfx.gd")
 const WaspCloud = preload("res://scripts/WaspCloud.gd")
 const Grease = preload("res://scripts/Grease.gd")
@@ -86,6 +87,7 @@ func _freeze_burst() -> void:
 	var splash: float = stats.get("splash", 60.0)
 	var t: float = stats.get("freeze", 3.0)
 	IceField.ensure(self).add_patch(at, r)
+	Fx.frost_burst(self, at, r)
 	# It drinks the heat: fires in the circle go out, and nothing new freezes over them.
 	var field := get_tree().get_first_node_in_group("fire_field")
 	if field != null and field.has_method("douse"):
@@ -115,8 +117,8 @@ func _draw() -> void:
 	elif kind == "riftshard":
 		draw_colored_polygon(PackedVector2Array([Vector2(0, -7), Vector2(4, 0), Vector2(0, 6), Vector2(-4, 0)]), Color(0.56, 0.88, 0.78))
 	elif kind == "rimeglass":
-		draw_colored_polygon(PackedVector2Array([Vector2(0, -7), Vector2(4, 0), Vector2(0, 6), Vector2(-4, 0)]), Color(0.78, 0.9, 1.0))
-		draw_line(Vector2(0, -5), Vector2(0, 4), Color(1, 1, 1), 1.0)
+		Thrown.draw_thing(self, "rimeglass", Vector2.ZERO, t * 9.0)
+		draw_set_transform(Vector2(0, -h), 0.0, Vector2.ONE)
 	elif kind == "wasps":
 		draw_circle(Vector2.ZERO, 5.0, Color(0.75, 0.6, 0.3, 0.9))
 		draw_rect(Rect2(-3, -7, 6, 2), Color(0.5, 0.4, 0.3))

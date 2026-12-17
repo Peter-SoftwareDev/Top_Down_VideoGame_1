@@ -14,6 +14,7 @@ extends Node2D
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
+const FrostArt = preload("res://scripts/FrostArt.gd")
 const Sfx = preload("res://scripts/Sfx.gd")
 
 const CRACK_TIME := 2.0
@@ -64,9 +65,23 @@ func covers(pos: Vector2, margin: float = 0.0) -> bool:
 
 ## A rimeglass burst: a new patch.
 func add_patch(pos: Vector2, r: float) -> void:
-	patches.append({"pos": pos, "r": r, "holes": []})
+	patches.append({"pos": pos, "r": r, "holes": [], "water": _water_at(pos)})
 	_rebuild_nav()
 	queue_redraw()
+
+## Open water under `pos` (ice or no ice): which look the patch takes.
+func _water_at(pos: Vector2) -> bool:
+	var q := PhysicsPointQueryParameters2D.new()
+	q.position = pos
+	q.collision_mask = L.HAZARD_ZONE
+	q.collide_with_areas = true
+	q.collide_with_bodies = false
+	for hit in get_world_2d().direct_space_state.intersect_point(q, 4):
+		var h = hit.collider.get_parent()
+		if h != null and h.has_method("kill_cause") and h.kill_cause() == "water":
+			return true
+	var f := Fx.floor_at(self, pos)
+	return f != null and f.has_method("material_at") and f.material_at(pos) == "water"
 
 ## Fire or steam at `pos`: a hole of radius `r` melts in any ice there.
 func melt_at(pos: Vector2, r: float) -> bool:
@@ -165,24 +180,12 @@ func _rebuild_nav() -> void:
 ## Pale blue-white ice with a frosty rim and a few cracks; while it's cracking, more cracks and
 ## darker water showing through.
 func _draw() -> void:
-	var rng := RandomNumberGenerator.new()
+	var thaw := 1.0 - cracking / CRACK_TIME if cracking > 0.0 else 0.0
 	for i in patches.size():
 		var p: Dictionary = patches[i]
 		var c: Vector2 = p.pos
 		var r: float = p.r
-		draw_circle(c, r, Color(0.78, 0.9, 1.0, 0.55))
-		draw_circle(c, r * 0.75, Color(0.88, 0.95, 1.0, 0.25))
-		draw_arc(c, r, 0.0, TAU, 48, Color(0.95, 0.98, 1.0, 0.85), 3.0)
-		draw_arc(c, r - 5.0, 0.0, TAU, 48, Color(0.95, 0.98, 1.0, 0.3), 2.0)
-		rng.seed = _seed + i * 7919
-		var n := 5 + (14 if cracking > 0.0 else 0)
-		for k in n:
-			var a := rng.randf() * TAU
-			var p0 := c + Vector2.from_angle(a) * rng.randf_range(0.0, r * 0.4)
-			var p1 := p0 + Vector2.from_angle(a + rng.randf_range(-0.5, 0.5)) * rng.randf_range(r * 0.2, r * 0.45)
-			var p2 := p1 + Vector2.from_angle(a + rng.randf_range(-0.7, 0.7)) * rng.randf_range(r * 0.1, r * 0.3)
-			var cc := Color(0.35, 0.5, 0.65, 0.8) if cracking > 0.0 else Color(1.0, 1.0, 1.0, 0.5)
-			draw_polyline(PackedVector2Array([p0, p1, p2]), cc, 1.5 if cracking > 0.0 else 1.0)
+		FrostArt.draw_patch(self, c, r, "water" if p.get("water", false) else "floor", thaw, _seed + i * 7919)
 		# Melted holes: dark water (or bare floor) showing through, with a wet edge.
 		for h in p.holes:
 			draw_circle(h[0], h[1], Color(0.1, 0.2, 0.28, 0.55))

@@ -1983,10 +1983,6 @@ func _draw_overlay() -> void:
 		Icons.draw(o, "hands", at, 0.8)
 	if held_thing != "":
 		Thrown.draw_thing(o, held_thing, Vector2(0, HOLD_OVER.get(held_thing, -40.0)), 0.0, 1.0, held_look)
-	if frozen_t > 0.0:
-		var fr := Rect2(Vector2(-18, -50), Vector2(36, 56))
-		o.draw_rect(fr, Color(0.75, 0.9, 1.0, 0.38))
-		o.draw_rect(fr, Color(0.92, 0.98, 1.0, 0.9), false, 2.0)
 	var hand := Vector2(0, -9)   # Weapons are held at chest height.
 	var alpha := 1.0
 	# Where the weapon points right now, and how far it's pushed out (the pike's lunge).
