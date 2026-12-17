@@ -1,7 +1,6 @@
 extends Control
 ## The main menu, where the game starts: Fight (a run), Tutorial (a guided practice),
-## Options (controls and music), Quit. Behind it, the camera drifts slowly over the Holding
-## Cells by torchlight.
+## Options (controls and music), Quit. Behind it, the camera drifts over each floor in turn.
 
 const Sfx = preload("res://scripts/Sfx.gd")
 const Icons = preload("res://scripts/Icons.gd")
@@ -12,7 +11,6 @@ const MainScript = preload("res://scripts/Main.gd")
 const MusicScript = preload("res://scripts/Music.gd")
 
 const GAME_SCENE := "res://scenes/Main.tscn"
-const BACKDROP := "res://scenes/floors/prison.tscn"
 const GOLD := Color(0.75, 0.62, 0.35)
 
 var _menu: Control
@@ -29,6 +27,10 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST   # Crisp pixel icons.
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_backdrop()
+	var under := CanvasLayer.new()
+	under.layer = 5
+	add_child(under)
+	_backdrop_overlay(under)
 	_layer = CanvasLayer.new()
 	_layer.layer = 10
 	add_child(_layer)
@@ -69,32 +71,89 @@ func _ready() -> void:
 		best.add_child(_label("wave %d" % SaveData.best_wave(), 16, Color(0.85, 0.83, 0.78)))
 	_first.grab_focus.call_deferred()
 
-## The Holding Cells as a backdrop, lit by their own torches, under the game's gloom.
+## Behind the menu, each floor in turn (starting from a random one): the camera drifts across
+## it for a few seconds, its name in the corner, then it fades to the next. A taste of the
+## places a run goes through.
+const SHOW_TIME := 9.0
+const FADE := 1.0
+var _world: Node2D
+var _floor_i := 0
+var _floor_t := 0.0
+var _from := Vector2.ZERO
+var _to := Vector2.ZERO
+var _fader: ColorRect
+var _floor_name: Label
+
 func _backdrop() -> void:
-	if not ResourceLoader.exists(BACKDROP):
-		return
-	var world := Node2D.new()
-	world.process_mode = Node.PROCESS_MODE_DISABLED   # Scenery only: nothing in it runs.
-	var dark := CanvasModulate.new()
-	dark.color = Color(0.36, 0.36, 0.46)
-	world.add_child(dark)
-	var floor_scene: Node2D = load(BACKDROP).instantiate()
-	for n in floor_scene.find_children("*", "", true, false):
-		if n.get_script() != null and String(n.get_script().resource_path).ends_with("Rack.gd"):
-			n.queue_free()   # No price tags on the scenery.
-	world.add_child(floor_scene)
-	add_child(world)
 	_cam = Camera2D.new()
-	_cam.position = Vector2(1100, 700)
 	_cam.zoom = Vector2(0.9, 0.9)
 	_cam.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(_cam)
 	_cam.make_current()
+	_floor_i = randi() % MainScript.FLOOR_SCENES.size()
+	_show_floor(_floor_i)
+
+func _backdrop_overlay(layer_node: CanvasLayer) -> void:
+	_fader = ColorRect.new()
+	_fader.color = Color(0.01, 0.01, 0.015, 1.0)
+	_fader.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_fader.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer_node.add_child(_fader)
+	_floor_name = Label.new()
+	_floor_name.add_theme_font_size_override("font_size", 18)
+	_floor_name.add_theme_color_override("font_color", Color(0.85, 0.78, 0.62))
+	_floor_name.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_floor_name.position = Vector2(24, -48)
+	_floor_name.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	layer_node.add_child(_floor_name)
+	_floor_name.text = _title
+
+var _title := ""
+
+func _show_floor(i: int) -> void:
+	if _world != null:
+		_world.queue_free()
+	var path: String = MainScript.FLOOR_SCENES[i]
+	if not ResourceLoader.exists(path):
+		return
+	_world = Node2D.new()
+	_world.process_mode = Node.PROCESS_MODE_DISABLED   # Scenery only: nothing in it runs.
+	var dark := CanvasModulate.new()
+	dark.color = Color(0.36, 0.36, 0.46)
+	_world.add_child(dark)
+	var floor_scene: Node2D = load(path).instantiate()
+	for n in floor_scene.find_children("*", "", true, false):
+		if n.get_script() != null and String(n.get_script().resource_path).ends_with("Rack.gd"):
+			n.queue_free()   # No price tags on the scenery.
+	_world.add_child(floor_scene)
+	add_child(_world)
+	move_child(_world, 0)
+	_title = String(floor_scene.get("title")).capitalize() if floor_scene.get("title") != null else ""
+	if _floor_name != null:
+		_floor_name.text = _title
+	# A slow drift from one side of the floor towards the other, through the middle.
+	var size: Vector2 = floor_scene.get("size") if floor_scene.get("size") != null else Vector2(2200, 2000)
+	var inset := Vector2(560, 380)
+	var a := Vector2(randf_range(inset.x, size.x * 0.45), randf_range(inset.y, size.y - inset.y))
+	_from = a
+	_to = Vector2(size.x - a.x, size.y - a.y).clamp(inset, size - inset)
+	_floor_t = 0.0
 
 func _process(delta: float) -> void:
 	_t += delta
+	_floor_t += delta
 	if _cam != null:
-		_cam.position = Vector2(1100 + sin(_t * 0.05) * 700.0, 900 + sin(_t * 0.033) * 450.0)
+		var k := clampf(_floor_t / SHOW_TIME, 0.0, 1.0)
+		_cam.position = _from.lerp(_to, k * k * (3.0 - 2.0 * k))
+	if _fader != null:
+		var fade_in := 1.0 - clampf(_floor_t / FADE, 0.0, 1.0)
+		var fade_out := clampf((_floor_t - SHOW_TIME + FADE) / FADE, 0.0, 1.0)
+		_fader.color.a = maxf(fade_in, fade_out)
+		if _floor_name != null:
+			_floor_name.modulate.a = 1.0 - maxf(fade_in, fade_out)
+	if _floor_t >= SHOW_TIME:
+		_floor_i = (_floor_i + 1) % MainScript.FLOOR_SCENES.size()
+		_show_floor(_floor_i)
 
 func play() -> void:
 	MainScript.tutorial = false

@@ -8,6 +8,8 @@ extends Node2D
 
 const Fx = preload("res://scripts/Fx.gd")
 const Sfx = preload("res://scripts/Sfx.gd")
+const Icons = preload("res://scripts/Icons.gd")
+const Player = preload("res://scripts/Player.gd")
 
 signal boarded
 
@@ -78,6 +80,11 @@ func call_down() -> void:
 		Sfx.play(self, "cage_land")
 		Fx.shake(self, 3.0))
 
+## Is the game waiting for you to ride down (a floor's boss is beaten)?
+func _calling() -> bool:
+	var g = get_tree().get_first_node_in_group("game") if is_inside_tree() else null
+	return g != null and g.has_method("cage_ready") and g.cage_ready()
+
 func waiting() -> bool:
 	return mode == Mode.WAITING
 
@@ -112,6 +119,11 @@ func _draw() -> void:
 	var off := Vector2(0, -h * 90.0)
 	var a := 1.0 - h
 	var r := Rect2(off - Vector2.ONE * s * 0.5 * k, Vector2.ONE * s * k)
+	# Waiting to take you down: a pulsing gold glow round the platform, so you can't miss it.
+	if _calling() and h < 0.05:
+		var pulse := 0.5 + 0.5 * sin(_t * 5.0)
+		for g in 3:
+			draw_rect(Rect2(-Vector2.ONE * s * 0.5, Vector2.ONE * s).grow(8.0 + g * 6.0 + pulse * 4.0), Color(1.0, 0.8, 0.35, (0.35 - g * 0.1) * (0.6 + 0.4 * pulse)), false, 4.0)
 	# Shadow on the floor.
 	draw_rect(Rect2(-Vector2.ONE * s * 0.45, Vector2.ONE * s * 0.9), Color(0, 0, 0, 0.35 * a))
 	# Platform planks.
@@ -142,11 +154,11 @@ func _draw() -> void:
 	for i in 14:
 		var p := c + Vector2(swing * i / 14.0, -i * 9.0)
 		draw_rect(Rect2(p - Vector2(2.5, 4.0), Vector2(5.0, 8.0)), Color(0.36, 0.34, 0.34, a * (1.0 - i / 14.0)), false, 1.5)
-	# Prompt.
-	if mode == Mode.WAITING and _player != null and has_player(_player) and get_tree().get_first_node_in_group("game") != null:
-		var g = get_tree().get_first_node_in_group("game")
-		if g.has_method("cage_ready") and g.cage_ready():
-			var key := "X" if _player.get("using_pad") else "F"
-			var font := ThemeDB.fallback_font
-			var txt := "%s  DESCEND" % key
-			draw_string(font, Vector2(-40, -s * 0.5 - 14.0), txt, HORIZONTAL_ALIGNMENT_CENTER, 80, 13, Color(1.0, 0.9, 0.6))
+	# Prompt: the button, over a picture of the cage going down.
+	if mode == Mode.WAITING and _player != null and has_player(_player) and _calling():
+		var y := -s * 0.5 - 26.0
+		draw_rect(Rect2(Vector2(-46, y - 16), Vector2(92, 32)), Color(0.04, 0.035, 0.04, 0.85))
+		draw_rect(Rect2(Vector2(-46, y - 16), Vector2(92, 32)), Color(1.0, 0.85, 0.4, 0.8), false, 1.5)
+		Icons.control(self, "F", "X", Player.using_pad, Vector2(-22, y), 22.0)
+		Icons.draw(self, "cage", Vector2(10, y), 0.9)
+		draw_colored_polygon(PackedVector2Array([Vector2(26, y - 5), Vector2(38, y - 5), Vector2(32, y + 6)]), Color(1.0, 0.85, 0.4))   # down

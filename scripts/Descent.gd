@@ -18,6 +18,7 @@ var depth := 2
 var title := ""
 var subtitle := ""
 var _t := 0.0
+var _scroll := 0.0     # How far the shaft has streamed past: summed each frame, so it never runs backwards.
 var _mid_sent := false
 var _canvas: Control
 var _winch: AudioStreamPlayer
@@ -33,8 +34,15 @@ func _ready() -> void:
 	Sfx.ui(self, "winch", -2.0)
 	Sfx.ui(self, "chain_rattle", -8.0)
 
+## How fast the shaft streams past at `ride` (0..1 through the ride): it winds up, races,
+## and eases to a stop as the cage lands, never reversing.
+static func shaft_speed(ride: float) -> float:
+	return 40.0 + 1500.0 * pow(sin(clampf(ride, 0.0, 1.0) * PI), 1.5)
+
 func _process(delta: float) -> void:
 	_t += delta
+	if _t >= FADE and _t <= FADE + RIDE:
+		_scroll += shaft_speed((_t - FADE) / RIDE) * delta
 	if not _mid_sent and _t >= FADE + RIDE * 0.5:
 		_mid_sent = true
 		midpoint.emit()
@@ -55,8 +63,8 @@ func _draw_ride() -> void:
 		_canvas.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.01, 0.01, 0.015, clampf(_t / FADE, 0.0, 1.0)))
 	if _t >= FADE and _t <= FADE + RIDE:
 		# The shaft: rough rock walls on both sides streaming upward, faster in the middle of the ride.
-		var speed := 600.0 + 900.0 * sin(ride * PI)
-		var scroll := (_t - FADE) * speed
+		var speed := shaft_speed(ride)
+		var scroll := _scroll
 		var glow := Color(0.35, 0.75, 0.7) if depth >= 3 else Color(0.85, 0.55, 0.3)
 		for side: float in [-1.0, 1.0]:
 			var x0 := c.x + side * 230.0

@@ -1273,6 +1273,8 @@ func _run() -> void:
 	await _controls_and_options()
 	await _main_menu()
 	await _tutorial_steps()
+	await _first_steps_and_the_cage()
+	await _menu_floors()
 	await _guard_arms()
 
 	print("FAILURES: %d" % fails)
@@ -4546,3 +4548,71 @@ func _guard_arms() -> void:
 		results.mace[1] > results.cudgel[1] and results.cudgel[1] > 0.0 and results.sword[1] == 0.0 and results.mace[2] < results.cudgel[2], results)
 	g.queue_free()
 	await _step(2)
+
+
+## Playtest: the opening banner stayed too long; the cage ride ran backwards at the end; and
+## nobody could tell they had to take the cage after a floor's boss.
+func _first_steps_and_the_cage() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	_check("a run opens with its banner", scene.hud.message != "" and scene.hud.card_time > 0.0)
+	Input.action_press("move_right")
+	await _step(12)
+	Input.action_release("move_right")
+	await _step(2)
+	_check("...which goes the moment you start moving", scene.hud.message == "" and scene.hud.card_time <= 0.5, [scene.hud.message, scene.hud.card_time])
+	# The descent: the shaft never runs backwards, and it slows right down as the cage lands.
+	var D: Script = load("res://scripts/Descent.gd")
+	var ride = D.new()
+	var last := -1.0
+	var backwards := false
+	var t := 0.0
+	while t < D.FADE * 2.0 + D.RIDE:
+		ride._t = t
+		if t >= D.FADE and t <= D.FADE + D.RIDE:
+			ride._scroll += D.shaft_speed((t - D.FADE) / D.RIDE) / 60.0
+		if ride._scroll < last:
+			backwards = true
+		last = ride._scroll
+		t += 1.0 / 60.0
+	ride.free()
+	_check("the cage ride never runs backwards, and eases to a stop as it lands", not backwards and D.shaft_speed(1.0) < D.shaft_speed(0.5) * 0.1, [backwards, D.shaft_speed(1.0), D.shaft_speed(0.5)])
+	# After a floor's boss: a big card, the cage comes down, the trees' button sends you to it.
+	scene.wave = 5
+	scene.wave_alive = 0
+	scene.cage_due = true
+	scene._wave_cleared()
+	await _step(2)
+	_check("after a floor's boss, a big card says the cage is coming down", scene.hud.card_name == "THE CAGE IS COMING DOWN", scene.hud.card_name)
+	await _step(90)
+	var to_cage: Button = null
+	for c in scene.get_children():
+		if c.get_script() == scene.UpgradeTree:
+			for b in c.find_children("*", "Button", true, false):
+				if b.text == "To the cage":
+					to_cage = b
+	_check("...and the upgrades' Fight button becomes To the cage", to_cage != null)
+	if to_cage != null:
+		to_cage.pressed.emit()
+		await _step(2)
+	_check("...which closes them so you can go", not scene.drafting)
+	scene.cage_due = false
+
+## The main menu's backdrop: every floor in turn, starting from a random one.
+func _menu_floors() -> void:
+	var m: Control = load("res://scenes/Menu.tscn").instantiate()
+	root.add_child(m)
+	await process_frame
+	var seen := {}
+	for i in 4:
+		seen[m._title] = true
+		m._floor_t = m.SHOW_TIME
+		await process_frame
+		await process_frame
+	_check("behind the menu, each of the four floors scrolls past in turn", seen.size() == 4, seen.keys())
+	m.queue_free()
+	await process_frame

@@ -197,7 +197,7 @@ func _process(_delta: float) -> void:
 
 func _countdown_text() -> String:
 	if main.get("cage_due"):
-		return "The cage waits"
+		return "The cage is down: ride it to the next floor"
 	return "%d   (waits while this is open)" % ceili(maxf(main.wave_break, 0.0))
 
 # --- UI ----------------------------------------------------------------------------
@@ -325,12 +325,17 @@ func _build() -> void:
 	_style(shut, false, GOLD)
 	bottom.add_child(shut)
 	var go := Button.new()
-	go.icon = Icons.texture("flag")
 	go.expand_icon = false
-	go.text = "%s  Fight" % ("Y" if pad else "R")
 	go.custom_minimum_size = Vector2(150, 64)
-	go.pressed.connect(ready_now)
-	go.disabled = main.get("cage_due") == true
+	if main.get("cage_due") == true:
+		# No more waves here: the way on is the cage. This closes the trees so you can go to it.
+		go.icon = Icons.texture("cage")
+		go.text = "To the cage"
+		go.pressed.connect(finish)
+	else:
+		go.icon = Icons.texture("flag")
+		go.text = "%s  Fight" % ("Y" if pad else "R")
+		go.pressed.connect(ready_now)
 	_style(go, true, GOLD)
 	bottom.add_child(go)
 	if pad:

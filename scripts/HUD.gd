@@ -10,6 +10,7 @@ const Arsenal = preload("res://scripts/Arsenal.gd")
 var main: Node
 var player: Node
 var message := ""
+var _clear_on_move := false
 var canvas: Control
 ## A tip box near the top (the first waves' tutorial): keyboard and gamepad wording.
 var hint := ""
@@ -33,8 +34,11 @@ func setup(main_node: Node, player_node: Node) -> void:
 	main = main_node
 	player = player_node
 
-func show_message(text: String) -> void:
+## `until_move`: it goes (and the floor's title card with it) the moment you start moving
+## (playtest: the opening banner stayed too long and confused new players).
+func show_message(text: String, until_move: bool = false) -> void:
 	message = text
+	_clear_on_move = until_move and text != ""
 
 ## Show a tip for `seconds`. `pad_text` is the same tip in gamepad buttons.
 func show_hint(text: String, pad_text: String = "", seconds: float = 12.0) -> void:
@@ -55,6 +59,10 @@ func announce_boss(boss_name: String, title: String) -> void:
 func _process(delta: float) -> void:
 	hint_time = maxf(hint_time - delta, 0.0)
 	card_time = maxf(card_time - delta, 0.0)
+	if _clear_on_move and player != null and player.velocity.length() > 30.0:
+		_clear_on_move = false
+		message = ""
+		card_time = minf(card_time, 0.5)   # The title card fades out quickly too.
 	canvas.queue_redraw()
 
 func _text(pos: Vector2, text: String, font_size: int, color: Color) -> void:
@@ -152,6 +160,37 @@ func _draw_hurt_flash(vp: Vector2) -> void:
 ## Bubbles at the screen's edge for racks out of view, each with its item's icon and an arrow.
 ## Between waves: every rack you can afford, and the nearest weapon racks even if you can't yet
 ## (dim) so you learn where they are. Mid-wave: bandages, when you're hurt and can pay.
+## A floor's boss is beaten: the way down. Off screen, a big pulsing arrow at the edge with the
+## cage in it; on screen, an arrow bobbing over the cage until you're standing in it.
+func _draw_cage_pointer(vp: Vector2) -> void:
+	if main.mode != "combat" or player.is_dead or not main.has_method("cage_ready") or not main.cage_ready():
+		return
+	var lv: Node = main.get("level")
+	var cage: Node = lv.cage() if lv != null else null
+	if cage == null or not cage.waiting() or cage.has_player(player):
+		return
+	var xf := canvas.get_viewport().get_canvas_transform()
+	var sp: Vector2 = xf * cage.global_position
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
+	var gold := Color(1.0, 0.82, 0.35)
+	if Rect2(Vector2.ZERO, vp).grow(-30.0).has_point(sp):
+		var bob := sin(Time.get_ticks_msec() * 0.009) * 6.0
+		var tip := sp + Vector2(0, -70 + bob)
+		canvas.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-16, -20), tip + Vector2(-6, -20), tip + Vector2(-6, -40), tip + Vector2(6, -40), tip + Vector2(6, -20), tip + Vector2(16, -20)]), Color(gold, 0.75 + 0.25 * pulse))
+		return
+	var inner := Rect2(Vector2(60, 150), vp - Vector2(120, 150 + 160))
+	var centre := vp * 0.5
+	var dir := (sp - centre).normalized()
+	var tx := (inner.size.x * 0.5) / maxf(absf(dir.x), 0.001)
+	var ty := (inner.size.y * 0.5) / maxf(absf(dir.y), 0.001)
+	var at := centre + dir * minf(tx, ty)
+	canvas.draw_circle(at, 30.0 + pulse * 3.0, Color(0.05, 0.045, 0.05, 0.85))
+	canvas.draw_arc(at, 30.0 + pulse * 3.0, 0.0, TAU, 32, Color(gold, 0.7 + 0.3 * pulse), 3.0)
+	Icons.draw(canvas, "cage", at, 1.5)
+	var tip := at + dir * (44.0 + pulse * 4.0)
+	var side := dir.orthogonal()
+	canvas.draw_colored_polygon(PackedVector2Array([tip, tip - dir * 16.0 + side * 11.0, tip - dir * 16.0 - side * 11.0]), gold)
+
 func _draw_offscreen_racks(vp: Vector2) -> void:
 	if main.mode != "combat" or player.is_dead or main.get("descending"):
 		return
@@ -301,6 +340,7 @@ func _draw_combat_hud(vp: Vector2, light: Color) -> void:
 		_text(Vector2(24, 160), "CRITICAL READY", 14, Color(0.7, 0.95, 1.0))
 	_draw_offscreen_pickups(vp)
 	_draw_offscreen_racks(vp)
+	_draw_cage_pointer(vp)
 	_draw_pickup_prompt()
 	_draw_hotbar(vp)
 	_draw_break(vp)
@@ -592,6 +632,8 @@ func _draw_break(vp: Vector2) -> void:
 	var top := 14.0
 	canvas.draw_rect(Rect2(cx - 150, top, 300, 72), Color(0, 0, 0, 0.55))
 	if main.get("cage_due"):
+		var glow := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
+		canvas.draw_rect(Rect2(cx - 150, top, 300, 72), Color(1.0, 0.82, 0.35, 0.5 + 0.4 * glow), false, 3.0)
 		Icons.draw(canvas, "cage", Vector2(cx - 60, top + 26), 1.6)
 		_text(Vector2(cx - 30, top + 34), "DOWN", 22, Color(1.0, 0.88, 0.6))
 		Icons.control(canvas, "F", "X", pad, Vector2(cx + 70, top + 26), 24.0)

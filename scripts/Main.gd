@@ -297,7 +297,7 @@ func _ready() -> void:
 		if level != null:
 			wave_break = FIRST_BREAK
 			hud.announce_boss(level.title, level.subtitle)
-			hud.show_message("PIT FIGHTS\nFour floors, five waves each, a boss at the bottom of each.\nEnvironment kills and chains score more.")
+			hud.show_message("PIT FIGHTS\nFour floors, five waves each, a boss at the bottom of each.\nEnvironment kills and chains score more.", true)
 		else:
 			hud.show_message("PIT FIGHTS\nSurvive the waves. Environment kills and chains score more.")
 		return
@@ -775,8 +775,9 @@ func _wave_cleared() -> void:
 		Fx.popup(player, player.global_position + Vector2(0, -80), "+1 field dressing", Color(0.6, 1.0, 0.6))
 	if cage_due and level != null and level.cage() != null:
 		level.cage().call_down()
-		hud.show_hint("The cage is coming down for you.\nStep inside and press %s to ride it to the next floor." % "F",
-			"The cage is coming down for you.\nStep inside and press %s to ride it to the next floor." % "X", 20.0)
+		hud.announce_boss("THE CAGE IS COMING DOWN", "Step in and ride it to the next floor")
+		hud.show_hint("Follow the arrow to the cage, step in, press %s." % Controls.remap("F"),
+			"Follow the arrow to the cage, step in, press X.", 30.0)
 	player.armor = player.armor_max
 	Fx.popup(player, player.global_position + Vector2(0, -60), "WAVE %d CLEARED" % wave, Color(0.7, 1.0, 0.6))
 	Sfx.ui(self, "crowd_cheer", -2.0)
