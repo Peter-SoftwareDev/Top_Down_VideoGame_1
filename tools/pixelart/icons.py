@@ -436,6 +436,115 @@ def _cage():
     return F.resolve().image()
 
 
+# --- Upgrade symbols (the upgrade trees draw a base icon with a small badge) -----------------------------
+@icon("flame")
+def _flame():
+    F = Frame(SIZE, SIZE)
+    F.polygon([(12, 2), (17, 9), (19, 15), (16, 21), (8, 21), (5, 15), (8, 9), (10, 11)], "flame", 0.0, "outer", round_px=2.0, curve=0.4)
+    F.polygon([(12, 9), (15, 14), (14, 20), (10, 20), (9, 15)], "flame", 0.1, "inner", round_px=1.5, shade=0.5)
+    return F.resolve().image()
+
+
+@icon("bolt")
+def _bolt():
+    F = Frame(SIZE, SIZE)
+    F.polygon([(14, 1), (6, 13), (11, 13), (8, 23), (18, 9), (13, 9), (17, 1)], "rift", 0.0, "bolt", round_px=0.6, shade=0.3)
+    return F.resolve().image()
+
+
+@icon("fist")
+def _fist():
+    F = Frame(SIZE, SIZE)
+    F.polygon([(6, 8), (18, 8), (19, 16), (16, 21), (8, 21), (5, 16)], "linen", 0.0, "hand", round_px=2.5)
+    for k in range(4):
+        F.ellipse((7.5 + k * 3.2, 8.5), 1.8, 2.4, "linen", 0.1 + k * 0.01, "knuckle%d" % k)
+    F.capsule((4.5, 13), (9, 15), 1.6, 1.4, "linen", 0.2, "thumb")
+    F.polygon([(7, 20), (17, 20), (16, 24), (8, 24)], "leather", 0.0, "cuff", round_px=0.5)
+    return F.resolve().image()
+
+
+@icon("pit")
+def _pit():
+    F = Frame(SIZE, SIZE)
+    F.ellipse((12, 13), 10.0, 7.0, "soot", 0.0, "rim")
+    F.ellipse((12, 14), 8.0, 5.0, "black", 0.1, "hole", flat=True)
+    img = F.resolve().image()
+    for x in range(7, 18):
+        px(img, x, 19, "soot", 4)
+    return img
+
+
+@icon("wall")
+def _wall():
+    F = Frame(SIZE, SIZE)
+    for r in range(4):
+        y = 4 + r * 4.5
+        off = 0 if r % 2 == 0 else 3.5
+        for c in range(4):
+            x = 2 + off + c * 7
+            if x > 19:
+                continue
+            F.polygon([(x, y), (x + 6.2, y), (x + 6.2, y + 3.8), (x, y + 3.8)], "iron", 0.01 * (r * 4 + c), "b%d%d" % (r, c), round_px=0.6)
+    return F.resolve().image()
+
+
+@icon("wing")
+def _wing():
+    """Speed: three swept streaks."""
+    F = Frame(SIZE, SIZE)
+    for k, (y, l) in enumerate(((6, 16), (12, 19), (18, 13))):
+        F.capsule((21, y), (21 - l, y + 2), 1.6, 0.6, "white_cloth", 0.05 * k, "s%d" % k)
+    return F.resolve().image()
+
+
+@icon("star")
+def _star():
+    import math as _m
+    pts = []
+    for k in range(10):
+        r = 10.0 if k % 2 == 0 else 4.2
+        a = -_m.pi / 2 + k * _m.pi / 5
+        pts.append((12 + _m.cos(a) * r, 12.5 + _m.sin(a) * r))
+    F = Frame(SIZE, SIZE)
+    F.polygon(pts, "gold", 0.0, "star", round_px=0.5, shade=0.2)
+    return F.resolve().image()
+
+
+@icon("plus")
+def _plus():
+    F = Frame(SIZE, SIZE)
+    F.polygon([(9, 3), (15, 3), (15, 9), (21, 9), (21, 15), (15, 15), (15, 21), (9, 21), (9, 15), (3, 15), (3, 9), (9, 9)], "moss", 0.0, "plus", round_px=0.8, shade=0.6)
+    return F.resolve().image()
+
+
+@icon("arrow")
+def _arrow():
+    F = Frame(SIZE, SIZE)
+    F.polygon([(12, 2), (21, 12), (15, 12), (15, 22), (9, 22), (9, 12), (3, 12)], "gold", 0.0, "arrow", round_px=0.8, shade=0.2)
+    return F.resolve().image()
+
+
+@icon("arc")
+def _arc():
+    """A sweep: a half circle of motion."""
+    import math as _m
+    F = Frame(SIZE, SIZE)
+    for k in range(7):
+        a0 = _m.pi + k * _m.pi / 7
+        a1 = _m.pi + (k + 1) * _m.pi / 7
+        F.capsule((12 + _m.cos(a0) * 9, 16 + _m.sin(a0) * 9), (12 + _m.cos(a1) * 9, 16 + _m.sin(a1) * 9), 1.8, 1.8, "white_cloth", 0.01 * k, "a%d" % k)
+    return F.resolve().image()
+
+
+@icon("lock")
+def _lock():
+    F = Frame(SIZE, SIZE)
+    F.ellipse((12, 9), 5.5, 6.0, "dark_iron", 0.0, "shackle", hole=((12, 9), 3.2, 3.8))
+    F.polygon([(5, 10), (19, 10), (19, 21), (5, 21)], "bronze", 0.1, "body", round_px=1.5)
+    F.ellipse((12, 15), 1.5, 1.5, "black", 0.2, "hole", flat=True)
+    return F.resolve().image()
+
+
 def build():
     os.makedirs(OUT, exist_ok=True)
     names = list(ICONS)

@@ -5,6 +5,7 @@ extends RefCounted
 ## prompt can show the button itself instead of a sentence about it.
 
 const Assets = preload("res://scripts/Assets.gd")
+const Controls = preload("res://scripts/Controls.gd")
 const DIR := "res://assets/art/ui/"
 
 static var _tex: Texture2D
@@ -103,6 +104,7 @@ static func mouse(ci: CanvasItem, button: String, at: Vector2, h: float = 24.0, 
 static func control(ci: CanvasItem, kb: String, pad: String, using_pad: bool, at: Vector2, h: float = 22.0, tint: Color = Color.WHITE) -> float:
 	if using_pad:
 		return keycap(ci, pad, at, h, tint)
+	kb = Controls.remap(kb)   # Follow a rebind (Options).
 	if kb == "LMB" or kb == "RMB":
 		return mouse(ci, kb.left(1), at, h + 2.0, tint)
 	return keycap(ci, kb, at, h, tint)

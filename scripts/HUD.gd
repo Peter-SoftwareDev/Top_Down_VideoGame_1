@@ -2,6 +2,7 @@ extends CanvasLayer
 
 const Player = preload("res://scripts/Player.gd")
 const Icons = preload("res://scripts/Icons.gd")
+const Controls = preload("res://scripts/Controls.gd")
 const WaveMods = preload("res://scripts/WaveMods.gd")
 const Arsenal = preload("res://scripts/Arsenal.gd")
 ## Health, loadout, cooldowns, room status, kill tally and controls.
@@ -43,7 +44,7 @@ func show_hint(text: String, pad_text: String = "", seconds: float = 12.0) -> vo
 
 ## The button for an action, in whatever you're playing with.
 func key(kb: String, pad: String) -> String:
-	return pad if Player.using_pad else kb
+	return pad if Player.using_pad else Controls.remap(kb)
 
 ## A boss walks in: its name, large, across the top of the screen for a few seconds.
 func announce_boss(boss_name: String, title: String) -> void:

@@ -5,7 +5,8 @@ extends CanvasLayer
 ## its next level can be bought here, and level IV is a fork between two versions.
 ## Weapons themselves are bought from the racks on the map, not here.
 ## It doesn't pause the game: you can walk about behind it (attacks wait until it's closed),
-## and the break before the next wave keeps counting down. Tab closes and reopens it.
+## but the break before the next wave waits while it's open (playtest: too little time to
+## read and choose). Ready starts the wave; Tab closes and reopens it.
 
 const Sfx = preload("res://scripts/Sfx.gd")
 
@@ -196,49 +197,82 @@ func _process(_delta: float) -> void:
 
 func _countdown_text() -> String:
 	if main.get("cage_due"):
-		return "The cage is waiting"
-	return "Next wave in %d" % ceili(maxf(main.wave_break, 0.0))
+		return "The cage waits"
+	return "%d   (waits while this is open)" % ceili(maxf(main.wave_break, 0.0))
 
 # --- UI ----------------------------------------------------------------------------
+# Pictures, not paragraphs: every upgrade is a tile (its symbol, a small badge, its price in
+# coins, pips for ranks). Only the tile you point at (or reach with the d-pad) is put into
+# words, in the card at the bottom. The break waits while this is open (Main.gd).
+
+## Each upgrade's picture: [base icon, badge icon or "" , badge text]. Badge text ("x2")
+## is drawn in place of a badge icon.
+const SYMBOLS := {
+	"kick1": ["boot", "plus", ""], "hobnails": ["boot", "star", ""], "mule": ["boot", "arrow", ""],
+	"charge": ["boot", "", "+1"], "sweep": ["boot", "arc", ""], "wallslam": ["wall", "star", ""],
+	"chargekick": ["fist", "boot", ""], "earthshaker": ["feet", "arc", ""],
+	"hearty": ["heart", "plus", ""], "step": ["feet", "wing", ""], "ironskin": ["shield", "plus", ""],
+	"secondwind": ["heart", "star", ""], "dressing": ["heal", "", ""], "shadowstep": ["feet", "skull", ""],
+	"rollkick": ["wing", "boot", ""], "laststand": ["heart", "fist", ""], "doubledodge": ["wing", "", "x2"],
+	"showman": ["crowd", "hourglass", ""], "patron": ["coin", "", "-10%"], "bloodsport": ["pit", "coin", ""],
+	"interest": ["coin", "plus", ""], "encore": ["crowd", "", "x2"], "drop": ["pit", "heart", ""],
+	"gifts": ["crowd", "firepot", ""], "favourite": ["crowd", "heart", ""], "showstopper": ["crowd", "star", ""],
+	"asbestos": ["flame", "shield", ""], "pyromaniac": ["flame", "coin", ""], "kindling": ["flame", "boot", ""],
+	"insulated": ["bolt", "shield", ""], "bandolier": ["firepot", "plus", ""], "stormcaller": ["bolt", "skull", ""],
+	"flametipped": ["bow", "flame", ""],
+}
+const TREE_ICON := {"BOOT": "boot", "HIDE": "heart", "CROWD": "crowd", "ELEMENTS": "flame"}
+const TILE := Vector2(58, 50)
+
+var _card_icon: Control
+var _card_title: Label
+var _card_text: Label
+var _card_tail: Label
+var _card_sym: Array = []
+var _first_tile: Button = null
 
 func _build() -> void:
 	if _ui != null:
 		_ui.queue_free()
+	_first_tile = null
 	_ui = Control.new()
 	_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_ui)
 	var bg := ColorRect.new()
-	bg.color = Color(0.03, 0.03, 0.05, 0.25)   # See-through: the game goes on behind it.
+	bg.color = Color(0.03, 0.03, 0.05, 0.35)   # See-through: you can still see yourself behind it.
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_ui.add_child(bg)
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 18)
-	margin.add_theme_constant_override("margin_top", 112)   # Below the HUD: health and the wave box stay in view.
+		margin.add_theme_constant_override("margin_" + side, 16)
+	margin.add_theme_constant_override("margin_top", 100)   # Below the HUD: health and the wave box stay in view.
 	_ui.add_child(margin)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 10)
+	column.add_theme_constant_override("separation", 8)
 	margin.add_child(column)
+	# The head: your purse, the (paused) break, and the wave modifiers on offer.
 	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 14)
 	column.add_child(head)
-	head.add_child(_label("Wave %d cleared" % main.wave, 24, Color(0.95, 0.92, 0.85)))
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(30, 0)
-	head.add_child(gap)
-	_timer_label = _label(_countdown_text(), 22, Color(1.0, 0.6, 0.45))
-	head.add_child(_timer_label)
+	head.add_child(_icon_rect("coin", 1.4))
+	head.add_child(_label("%d" % main.purse, 26, Color(1.0, 0.85, 0.4)))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)
-	head.add_child(_label("Points:  %d" % main.purse, 22, Color(1.0, 0.85, 0.4)))
 	var mods := _mods_row()
 	if mods != null:
-		column.add_child(mods)
+		head.add_child(mods)
+	var spacer2 := Control.new()
+	spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(spacer2)
+	head.add_child(_icon_rect("hourglass", 1.2))
+	_timer_label = _label(_countdown_text(), 20, Color(1.0, 0.75, 0.5))
+	head.add_child(_timer_label)
 
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
+	row.add_theme_constant_override("separation", 10)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(row)
 	# Two trees down each side, the middle left clear so you can see yourself walking about.
@@ -246,37 +280,116 @@ func _build() -> void:
 	row.add_child(_tree_column(TREES[1]))
 	var middle := Control.new()
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	middle.size_flags_stretch_ratio = 0.9
+	middle.size_flags_stretch_ratio = 0.6
 	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(middle)
 	row.add_child(_tree_column(TREES[2]))
 	row.add_child(_tree_column(TREES[3]))
 	row.add_child(_weapon_column())
 
+	# The card: what the tile you're pointing at does, in one line.
 	var bottom := HBoxContainer.new()
-	bottom.alignment = BoxContainer.ALIGNMENT_CENTER
-	bottom.add_theme_constant_override("separation", 20)
+	bottom.add_theme_constant_override("separation", 14)
 	column.add_child(bottom)
-	var foot := _label("Forks close their other side for the run.  Deeper steps open as the run goes on.  Only ONE capstone per run.  You can walk about with this open.", 13, Color(0.6, 0.58, 0.54), HORIZONTAL_ALIGNMENT_LEFT, true)
-	foot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	foot.custom_minimum_size = Vector2(200, 0)
-	bottom.add_child(foot)
+	column.add_child(_legend())
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", _box(Color(0.07, 0.065, 0.06, 0.92), Color(0.35, 0.3, 0.22)))
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.custom_minimum_size = Vector2(0, 64)
+	bottom.add_child(card)
+	var ch := HBoxContainer.new()
+	ch.add_theme_constant_override("separation", 12)
+	card.add_child(ch)
+	_card_icon = Control.new()
+	_card_icon.custom_minimum_size = Vector2(56, 56)
+	_card_icon.draw.connect(func() -> void:
+		if not _card_sym.is_empty():
+			_draw_symbol(_card_icon, _card_sym, Vector2(28, 28), 2.0, Color.WHITE))
+	ch.add_child(_card_icon)
+	var cv := VBoxContainer.new()
+	cv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cv.add_theme_constant_override("separation", 2)
+	ch.add_child(cv)
+	_card_title = _label("", 18, Color(0.95, 0.88, 0.65), HORIZONTAL_ALIGNMENT_LEFT)
+	cv.add_child(_card_title)
+	_card_text = _label("", 15, Color(0.85, 0.83, 0.78), HORIZONTAL_ALIGNMENT_LEFT, true)
+	cv.add_child(_card_text)
+	_card_tail = _label("", 15, Color(1.0, 0.85, 0.4), HORIZONTAL_ALIGNMENT_RIGHT)
+	ch.add_child(_card_tail)
+	_show_card([], "", "", "")
 	var pad: bool = player != null and player.get("using_pad")
 	var shut := Button.new()
-	shut.text = "[%s]  Close" % ("Back" if pad else "Tab")
-	shut.custom_minimum_size = Vector2(130, 38)
+	shut.text = "%s  Close" % ("Back" if pad else "Tab")
+	shut.custom_minimum_size = Vector2(120, 64)
 	shut.pressed.connect(finish)
 	_style(shut, false, GOLD)
 	bottom.add_child(shut)
 	var go := Button.new()
-	go.text = "[%s]  Ready: next wave" % ("Y" if pad else "R")
-	go.custom_minimum_size = Vector2(220, 38)
+	go.icon = Icons.texture("flag")
+	go.expand_icon = false
+	go.text = "%s  Fight" % ("Y" if pad else "R")
+	go.custom_minimum_size = Vector2(150, 64)
 	go.pressed.connect(ready_now)
 	go.disabled = main.get("cage_due") == true
 	_style(go, true, GOLD)
 	bottom.add_child(go)
 	if pad:
-		go.grab_focus.call_deferred()   # So the d-pad can move round the buttons.
+		var first: Control = _first_tile if _first_tile != null else go
+		first.focus_mode = Control.FOCUS_ALL
+		first.grab_focus.call_deferred()   # So the d-pad can move round the tiles.
+
+## The key to the tiles' marks, in pictures and a word each.
+func _legend() -> Control:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	for pair in [["lock", "take the one above first"], ["hourglass", "later in the run"], ["star", "capstone: one per run"]]:
+		h.add_child(_icon_rect(pair[0], 0.8))
+		h.add_child(_label(pair[1] + "     ", 12, Color(0.62, 0.6, 0.55)))
+	h.add_child(_label("A fork: pick one side.", 12, Color(0.62, 0.6, 0.55)))
+	return h
+
+func _show_card(sym: Array, title: String, text: String, tail: String) -> void:
+	_card_sym = sym
+	if title == "":
+		title = "Point at a symbol"
+		text = "Its name and what it does show here. Click to buy."
+	_card_title.text = title
+	_card_text.text = text
+	_card_tail.text = tail
+	_card_icon.queue_redraw()
+
+## An upgrade's picture: the base icon, and the badge in a dark disc at its lower right.
+static func _draw_symbol(ci: CanvasItem, sym: Array, at: Vector2, scale: float, tint: Color) -> void:
+	if sym.is_empty():
+		return
+	Icons.draw(ci, sym[0], at + Vector2(-2, -2) * scale, scale * 0.95, tint)
+	var bc := at + Vector2(8, 8) * scale
+	if sym[1] != "" or sym[2] != "":
+		ci.draw_circle(bc, 6.5 * scale, Color(0.05, 0.045, 0.05, 0.92 * tint.a))
+		ci.draw_arc(bc, 6.5 * scale, 0.0, TAU, 20, Color(0.75, 0.62, 0.35, 0.8 * tint.a), 1.0)
+	if sym[1] != "":
+		Icons.draw(ci, sym[1], bc, scale * 0.48, tint)
+	elif sym[2] != "":
+		var font := ThemeDB.fallback_font
+		var fs := int(7.5 * scale)
+		var w := font.get_string_size(sym[2], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		ci.draw_string(font, bc + Vector2(-w * 0.5, fs * 0.36), sym[2], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.9, 0.6, tint.a))
+
+func _icon_rect(name: String, scale: float) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(24, 24) * scale
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func() -> void: Icons.draw(c, name, c.size * 0.5, scale))
+	return c
+
+func _box(bgc: Color, border: Color) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = bgc
+	box.set_border_width_all(1)
+	box.border_color = border
+	box.set_corner_radius_all(4)
+	box.set_content_margin_all(8)
+	return box
 
 ## Risk for reward (WaveMods.gd): the modifiers offered for the next wave, as icon cards. Click
 ## to take one (it lights red), again to drop it. The purse multiplier shows on the right.
@@ -321,127 +434,193 @@ func _update_mods_total() -> void:
 		var m := WaveMods.purse_mult(main.mods_next)
 		_mods_total.text = "Purse  x%.2f" % m if m > 1.0 else ""
 
-func _panel(title: String, sub: String) -> Array:
+func _panel(icon: String, title: String) -> Array:
 	var panel := PanelContainer.new()
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.09, 0.085, 0.08, 0.88)
-	box.set_border_width_all(1)
-	box.border_color = Color(0.25, 0.22, 0.18)
-	box.set_corner_radius_all(4)
-	box.set_content_margin_all(8)
-	panel.add_theme_stylebox_override("panel", box)
+	panel.add_theme_stylebox_override("panel", _box(Color(0.09, 0.085, 0.08, 0.88), Color(0.25, 0.22, 0.18)))
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	panel.size_flags_stretch_ratio = 1.0
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.add_child(scroll)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
+	v.add_theme_constant_override("separation", 3)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.alignment = BoxContainer.ALIGNMENT_BEGIN
 	scroll.add_child(v)
-	var l := _label(title, 18, Color(0.95, 0.85, 0.6))
-	v.add_child(l)
-	v.add_child(_label(sub, 12, Color(0.6, 0.58, 0.54), HORIZONTAL_ALIGNMENT_CENTER, true))
+	var head := HBoxContainer.new()
+	head.alignment = BoxContainer.ALIGNMENT_CENTER
+	head.add_child(_icon_rect(icon, 1.3))
+	head.add_child(_label(title, 16, Color(0.95, 0.85, 0.6)))
+	v.add_child(head)
 	return [panel, v]
 
+## A step: one tile, or a fork's two tiles side by side. A thin line joins it to the step above.
+func _step_row(tiles: Array) -> Control:
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 4)
+	for k in tiles.size():
+		if k > 0:
+			h.add_child(_label("/", 16, GOLD))
+		h.add_child(tiles[k])
+	return h
+
+func _joint() -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(0, 6)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func() -> void: c.draw_line(Vector2(c.size.x * 0.5, 0), Vector2(c.size.x * 0.5, c.size.y), Color(0.4, 0.36, 0.3), 2.0))
+	return c
+
 func _tree_column(t: Dictionary) -> Control:
-	var pv := _panel(t.title, t.sub)
+	var pv := _panel(TREE_ICON.get(t.title, "tree"), t.title)
 	var v: VBoxContainer = pv[1]
 	for i in t.nodes.size():
 		var step: Dictionary = t.nodes[i]
-		if i > 0:
-			v.add_child(_label("|", 12, Color(0.4, 0.38, 0.34)))
-		if step.has("fork"):
-			v.add_child(_option_button(t, i, step.fork[0]))
-			v.add_child(_label("- or -", 11, Color(0.75, 0.62, 0.35)))
-			v.add_child(_option_button(t, i, step.fork[1]))
-		else:
-			v.add_child(_option_button(t, i, step))
+		var tiles := []
+		for o in (step.fork if step.has("fork") else [step]):
+			tiles.append(_option_button(t, i, o))
+		v.add_child(_step_row(tiles))
 	return pv[0]
 
+## One upgrade as a tile. Its state is in the drawing: a tick when taken, a lock or an
+## hourglass when it can't be had yet, crossed out when its fork went the other way, the price
+## red when you're short. The card says the rest.
 func _option_button(t: Dictionary, i: int, o: Dictionary) -> Button:
 	var st := node_state(player, t, i, o, main.wave)
 	var price := next_price(player, o)
 	var ranks := ranks_of(o)
 	var have: int = player.upgrades.get(o.id, 0)
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(0, 52)
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.add_theme_font_size_override("font_size", 12)
-	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var cap: bool = o.get("capstone", false)
+	var can: bool = st == "open" and price <= main.purse
+	var sym: Array = SYMBOLS.get(o.id, ["tree", "", ""])
+	var b := _tile(sym, st, price, can, cap, have, ranks)
+	b.pressed.connect(func() -> void:
+		if can:
+			buy(o.id)
+		else:
+			Sfx.ui(self, "ui"))
 	var tail := ""
 	match st:
-		"owned": tail = "TAKEN"
-		"other": tail = "closed (other branch)"
-		"capstone": tail = "closed (one capstone per run)"
-		"locked": tail = "%d  (locked)" % price
-		"tier": tail = "%d  (after wave %d)" % [price, TIER_WAVE[o.get("tier", 1)]]
-		_: tail = "%d points" % price if price <= main.purse else "%d  (need %d)" % [price, price - main.purse]
-	var name: String = o.name
-	if ranks > 1:
-		name += "  %s/%s" % [Arsenal.ROMAN[mini(have + (0 if st == "owned" else 1), 4)], Arsenal.ROMAN[ranks]]
-	if o.get("capstone", false):
-		name = "CAPSTONE: " + name
-	b.text = "%s  -  %s\n%s" % [name, tail, o.desc]
-	var can: bool = st == "open" and price <= main.purse
-	b.disabled = not can
-	b.pressed.connect(buy.bind(o.id))
-	_style(b, can or st == "owned", GREEN if st == "owned" else (CAPSTONE if o.get("capstone", false) else GOLD))
+		"owned": tail = "Taken"
+		"other": tail = "Closed: you took the other side"
+		"capstone": tail = "Closed: one capstone per run"
+		"locked": tail = "%d   (take the one above first)" % price
+		"tier": tail = "%d   (opens after wave %d)" % [price, TIER_WAVE[o.get("tier", 1)]]
+		_: tail = "%d" % price if price <= main.purse else "%d   (%d short)" % [price, price - main.purse]
+	var title: String = o.name + ("   (rank %d of %d)" % [mini(have + (0 if st == "owned" else 1), ranks), ranks] if ranks > 1 else "")
+	if cap:
+		title += "   (capstone)"
+	var desc: String = String(o.desc).replace("NEW: ", "")
+	_hook_card(b, sym, title, desc, tail)
 	return b
 
+func _tile(sym: Array, st: String, price: int, can: bool, cap: bool, have: int = 0, ranks: int = 1) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = TILE
+	b.focus_mode = Control.FOCUS_ALL
+	var border := Color(0.3, 0.29, 0.28)
+	if st == "owned":
+		border = GREEN
+	elif can:
+		border = CAPSTONE if cap else GOLD
+	var states := {"normal": Color(0.14, 0.13, 0.12), "hover": Color(0.24, 0.21, 0.16), "pressed": Color(0.3, 0.25, 0.17), "focus": Color(0.24, 0.21, 0.16)}
+	for k in states:
+		var box := StyleBoxFlat.new()
+		box.bg_color = states[k] if st != "owned" else Color(0.12, 0.17, 0.12)
+		box.border_color = border if k != "focus" else Color(1.0, 0.95, 0.75)
+		box.set_border_width_all(2 if k != "focus" else 3)
+		box.set_corner_radius_all(6)
+		b.add_theme_stylebox_override(k, box)
+	var dim: bool = st != "open" and st != "owned"
+	b.draw.connect(func() -> void:
+		var c := b.size * 0.5 + Vector2(0, -4)
+		var tint := Color(1, 1, 1, 0.35) if dim else Color.WHITE
+		if st == "open" and not can:
+			tint = Color(1, 1, 1, 0.75)
+		_draw_symbol(b, sym, c, 1.3, tint)
+		# Rank pips along the top.
+		if ranks > 1:
+			for r in ranks:
+				var px := b.size.x * 0.5 + (r - (ranks - 1) * 0.5) * 8.0
+				b.draw_circle(Vector2(px, 6), 2.6, GREEN if r < have else Color(0.3, 0.29, 0.28))
+		if cap:
+			Icons.draw(b, "star", Vector2(9, 9), 0.42)
+		match st:
+			"owned":
+				b.draw_polyline(PackedVector2Array([Vector2(b.size.x - 17, b.size.y - 11), Vector2(b.size.x - 12, b.size.y - 6), Vector2(b.size.x - 4, b.size.y - 16)]), GREEN, 3.0)
+			"locked":
+				Icons.draw(b, "lock", Vector2(b.size.x - 11, 11), 0.6)
+			"tier":
+				Icons.draw(b, "hourglass", Vector2(b.size.x - 11, 11), 0.6)
+			"other", "capstone":
+				b.draw_line(Vector2(10, 10), b.size - Vector2(10, 10), Color(0.75, 0.3, 0.25, 0.8), 3.0)
+		if st != "owned" and st != "other" and st != "capstone" and price >= 0:
+			var font := ThemeDB.fallback_font
+			var txt := "%d" % price
+			var col := Color(1.0, 0.85, 0.4) if can else (Color(0.95, 0.45, 0.35) if st == "open" else Color(0.55, 0.53, 0.5))
+			var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			b.draw_string(font, Vector2((b.size.x - w) * 0.5 + 5, b.size.y - 4), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
+			Icons.draw(b, "coin", Vector2((b.size.x - w) * 0.5 - 3, b.size.y - 8), 0.38))
+	if _first_tile == null and can:
+		_first_tile = b
+	return b
+
+func _hook_card(b: Control, sym: Array, title: String, text: String, tail: String) -> void:
+	b.mouse_entered.connect(func() -> void: _show_card(sym, title, text, tail))
+	b.focus_entered.connect(func() -> void: _show_card(sym, title, text, tail))
+
 func _weapon_column() -> Control:
-	var pv := _panel("WEAPONS", "kills with a weapon unlock its next level")
+	var pv := _panel("sword", "WEAPONS")
 	var v: VBoxContainer = pv[1]
 	var any := false
 	for w in player.owned:
 		if Arsenal.max_level(w) <= 1:
 			continue
-		any = true
+		if not any:
+			any = true
+		else:
+			v.add_child(_joint())
 		var lv: int = player.levels.get(w, 1)
 		var info: Dictionary = Arsenal.WEAPONS[w]
 		var m: int = player.mastery.get(w, 0)
-		var line := "%s   %s" % [info.name, Arsenal.level_name(w, lv, player.forks.get(w, ""))]
-		v.add_child(_label(line, 14, Color(0.92, 0.9, 0.84), HORIZONTAL_ALIGNMENT_LEFT))
 		if lv >= Arsenal.max_level(w):
-			v.add_child(_label("mastered", 12, GREEN, HORIZONTAL_ALIGNMENT_LEFT))
+			var done := _tile([w, "", Arsenal.ROMAN[lv]], "owned", -1, false, false)
+			_hook_card(done, [w, "", Arsenal.ROMAN[lv]], "%s   %s" % [info.name, Arsenal.level_name(w, lv, player.forks.get(w, ""))], "Mastered.", "")
+			v.add_child(_step_row([done]))
 			continue
 		var nxt := lv + 1
 		var need: int = Arsenal.MASTERY_NEED[nxt]
 		var price: int = Arsenal.LEVEL_PRICE[nxt]
-		v.add_child(_label("mastery %d / %d kills" % [mini(m, need), need], 12, Color(0.7, 0.68, 0.62) if m < need else GREEN, HORIZONTAL_ALIGNMENT_LEFT))
+		var ready: bool = m >= need
 		var opts := []
 		if nxt == 4:
 			for f in ["a", "b"]:
 				var fk: Dictionary = info.forks[f]
-				opts.append({"id": "fork:%s:%s" % [w, f], "name": "IV " + fk.name, "desc": fk.desc})
+				opts.append({"id": "fork:%s:%s" % [w, f], "name": "IV  " + fk.name, "desc": fk.desc, "badge": "IV" + f})
 		else:
-			opts.append({"id": "lvl:" + w, "name": "Level " + Arsenal.ROMAN[nxt], "desc": _level_desc(w, nxt)})
-		for k in opts.size():
-			if k > 0:
-				v.add_child(_label("- or -", 11, GOLD))
-			var o: Dictionary = opts[k]
-			var b := Button.new()
-			b.custom_minimum_size = Vector2(0, 46)
-			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			b.add_theme_font_size_override("font_size", 12)
-			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			var can: bool = m >= need and price <= main.purse
-			var tail := "%d points" % price if m >= need else "%d  (needs mastery)" % price
-			if m >= need and price > main.purse:
-				tail = "%d  (need %d)" % [price, price - main.purse]
-			b.text = "%s  -  %s\n%s" % [o.name, tail, o.desc]
-			b.disabled = not can
-			b.pressed.connect(buy.bind(o.id))
-			_style(b, can, GOLD)
-			v.add_child(b)
-		v.add_child(_label(" ", 6, Color.WHITE))
+			opts.append({"id": "lvl:" + w, "name": "Level " + Arsenal.ROMAN[nxt], "desc": _level_desc(w, nxt), "badge": Arsenal.ROMAN[nxt]})
+		var tiles := []
+		for o: Dictionary in opts:
+			var can: bool = ready and price <= main.purse
+			var sym := [w, "", o.badge]
+			var b := _tile(sym, "open" if ready else "locked", price, can, false)
+			var id: String = o.id
+			b.pressed.connect(func() -> void:
+				if can:
+					buy(id)
+				else:
+					Sfx.ui(self, "ui"))
+			var tail := "%d" % price if ready else "%d   (%d / %d kills with it)" % [price, mini(m, need), need]
+			if ready and price > main.purse:
+				tail = "%d   (%d short)" % [price, price - main.purse]
+			_hook_card(b, sym, "%s   %s" % [info.name, o.name], o.desc, tail)
+			tiles.append(b)
+		v.add_child(_step_row(tiles))
 	if not any:
-		v.add_child(_label("Buy a weapon from a rack in the hall. Its upgrades appear here.", 13, Color(0.7, 0.68, 0.62), HORIZONTAL_ALIGNMENT_LEFT, true))
+		v.add_child(_label("Buy a weapon from a rack.", 13, Color(0.7, 0.68, 0.62), HORIZONTAL_ALIGNMENT_CENTER, true))
 	return pv[0]
 
 ## A short line on what the next level changes.

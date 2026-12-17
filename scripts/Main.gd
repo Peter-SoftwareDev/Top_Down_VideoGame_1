@@ -51,6 +51,8 @@ const WAVES_PER_FLOOR := 5
 const FLOOR_PITCH := Vector2(2240, 2040)
 ## Tests use the old single test room (the map in Main.tscn) instead of the floors.
 static var use_test_room := false
+## Set by the main menu's Tutorial button: a guided practice instead of a run (Tutorial.gd).
+static var tutorial := false
 ## The floor you're on (the one you arrived on, once they're joined up).
 var level: Node2D = null
 var floor_index := -1
@@ -82,6 +84,7 @@ const CHALLENGES := [
 ]
 var challenge := {}
 const UpgradeTree = preload("res://scripts/UpgradeTree.gd")
+const Controls = preload("res://scripts/Controls.gd")
 const Rack = preload("res://scripts/Rack.gd")
 ## The Pit Master's racks: [kind, item/slot, tier, position]. The good stuff is in risky spots.
 const RACKS := [
@@ -222,6 +225,7 @@ func _ready() -> void:
 
 	if mode_override != "":
 		mode = mode_override
+	Controls.apply_saved()
 	# Esc pauses; R restarts the room any time (the pause menu handles both).
 	var pause_menu := preload("res://scripts/PauseMenu.gd").new()
 	pause_menu.main = self
@@ -281,6 +285,13 @@ func _ready() -> void:
 		player.secondary_max_charges = 1
 		player.charges = 1
 		wave_break = 2.0
+		if tutorial:
+			# The guided practice: no waves, nothing can hurt you (Tutorial.gd).
+			var tut := preload("res://scripts/Tutorial.gd").new()
+			tut.main = self
+			tut.player = player
+			add_child(tut)
+			return
 		if level != null:
 			wave_break = FIRST_BREAK
 			hud.announce_boss(level.title, level.subtitle)
@@ -372,10 +383,11 @@ func _physics_process(delta: float) -> void:
 			_descend()
 		return
 	if wave_alive <= 0:
-		# The break counts down even with the upgrade trees open; Ready skips the rest of it.
+		# The break waits while the upgrade trees are open (time to choose); Ready skips the rest.
 		if Input.is_action_just_pressed("ready"):
 			ready_up()
-		wave_break -= delta
+		if not drafting or wave_break <= 0.0:
+			wave_break -= delta
 		if wave_break <= 0.0:
 			_spawn_wave()
 
@@ -439,8 +451,8 @@ func _wave_roster(n: int) -> Array:
 	for i in (n - 3) / 4: r.append(TOUCHED_SCENE)
 	return r
 
-## Between waves: the upgrade trees. They don't stop the game: walk about, buy at the racks,
-## and the break keeps counting down. Attacks wait until they're closed.
+## Between waves: the upgrade trees. They don't stop the game: walk about and buy at the racks.
+## The break waits while they're open; attacks wait until they're closed.
 func _open_draft() -> void:
 	if drafting:
 		return
@@ -657,7 +669,8 @@ func _tutorial() -> void:
 		return
 	var t: Array = TIPS.get(wave, [])
 	if not t.is_empty():
-		hud.show_hint(t[0] % t[1], t[0] % t[2], 14.0)
+		var kb: Array = t[1].map(func(k: String) -> String: return Controls.remap(k) if Controls.DEFAULT_LABELS.has(k) else k)
+		hud.show_hint(t[0] % kb, t[0] % t[2], 14.0)
 
 func _process(_delta: float) -> void:
 	if _slow_until_ms > 0 and Time.get_ticks_msec() >= _slow_until_ms:
@@ -732,6 +745,8 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 
 var _cleared_wave := -1
 func _wave_cleared() -> void:
+	if tutorial:
+		return   # Practice guards falling isn't a wave won.
 	if _cleared_wave == wave:
 		return   # Already cleared (a boss's helpers fleeing one by one count down past zero).
 	_cleared_wave = wave

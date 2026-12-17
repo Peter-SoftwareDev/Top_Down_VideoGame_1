@@ -1267,6 +1267,10 @@ func _run() -> void:
 	await _grab_and_throw()
 	_grab_art()
 	await _warden_vs_prisoners()
+	_upgrade_symbols()
+	await _controls_and_options()
+	await _main_menu()
+	await _tutorial_steps()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -2691,7 +2695,7 @@ func _between_waves() -> void:
 	_check("but clicking doesn't swing your weapon", p.primary_cd <= cd and p.combo_step == 0, p.primary_cd)
 	var t0: float = scene.wave_break
 	await _step(60)
-	_check("the break counts down with the trees open", scene.wave_break < t0 - 0.5, [t0, scene.wave_break])
+	_check("the break waits while the trees are open", absf(scene.wave_break - t0) < 0.01, [t0, scene.wave_break])
 	Input.action_press("trees")
 	await _step(2)
 	Input.action_release("trees")
@@ -2702,9 +2706,9 @@ func _between_waves() -> void:
 	Input.action_release("trees")
 	await _step(2)
 	_check("Tab opens them again between waves", scene.drafting and p.menu_open)
-	scene.wave_break = 0.05
+	scene.ready_up()
 	await _step(6)
-	_check("when the break runs out the wave comes in and the trees are put away", scene.wave == 2 and not scene.drafting and not p.menu_open, [scene.wave, scene.drafting])
+	_check("Ready brings the wave in and puts the trees away", scene.wave == 2 and not scene.drafting and not p.menu_open, [scene.wave, scene.drafting])
 	Input.action_press("trees")
 	await _step(2)
 	Input.action_release("trees")
@@ -4272,3 +4276,121 @@ func _warden_vs_prisoners() -> void:
 	_check("a pack of prisoners wears the Gaolwarden down, but can't kill him alone", not gw.is_dying() and gw.health < hp0 and gw.health > hp0 / 4, [hp0, gw.health])
 	scene.debug_panel.clear_wave()
 	await _step(5)
+
+
+## The upgrade trees speak in pictures: every upgrade has a symbol, and its icons exist.
+func _upgrade_symbols() -> void:
+	var UT: Script = load("res://scripts/UpgradeTree.gd")
+	var Ic: Script = load("res://scripts/Icons.gd")
+	var missing := []
+	for t in UT.TREES:
+		for step in t.nodes:
+			for o in (step.fork if step.has("fork") else [step]):
+				var sym: Array = UT.SYMBOLS.get(o.id, [])
+				if sym.is_empty() or not Ic.has(sym[0]) or (sym[1] != "" and not Ic.has(sym[1])):
+					missing.append(o.id)
+	_check("every upgrade has a symbol, drawn from icons that exist", missing.is_empty(), missing)
+
+## Options: rebind a control, see every prompt follow it, swap on a clash, save, reset.
+func _controls_and_options() -> void:
+	var C: Script = load("res://scripts/Controls.gd")
+	C.reset()
+	_check("the default kick is the right mouse button", C.kb_label("secondary") == "RMB" and C.remap("RMB") == "RMB", C.kb_label("secondary"))
+	var k := InputEventKey.new()
+	k.physical_keycode = KEY_K
+	C.rebind("secondary", k)
+	_check("rebind the kick to K: the action and every RMB prompt follow", C.kb_label("secondary") == "K" and C.remap("RMB") == "K"
+		and InputMap.action_has_event("secondary", k), [C.kb_label("secondary"), C.remap("RMB")])
+	var f := InputEventKey.new()
+	f.physical_keycode = KEY_F
+	C.rebind("dodge", f)
+	_check("rebind dodge to F (taken by Buy): the two swap, nothing left unbound", C.kb_label("dodge") == "F" and C.kb_label("interact") == "Space", [C.kb_label("dodge"), C.kb_label("interact")])
+	var esc := InputEventKey.new()
+	esc.physical_keycode = KEY_ESCAPE
+	_check("Esc can't be taken: it always pauses", not C.rebind("grab", esc) and C.kb_label("grab") == "Q", C.kb_label("grab"))
+	InputMap.load_from_project_settings()
+	SaveData.use_file(SaveData.path)   # Read the save back from disk.
+	C.apply_saved()
+	_check("the rebinds are saved and come back next time", C.kb_label("secondary") == "K" and C.kb_label("dodge") == "F", [C.kb_label("secondary"), C.kb_label("dodge")])
+	# The Options screen: a key button per control; click one, press a key, it's bound.
+	var o: Control = load("res://scripts/Options.gd").new()
+	root.add_child(o)
+	await process_frame
+	_check("Options lists every rebindable control", o._buttons.size() == C.REBINDABLE.size(), o._buttons.size())
+	o._start_rebind("grab")
+	var g := InputEventKey.new()
+	g.physical_keycode = KEY_G
+	g.pressed = true
+	o._input(g)
+	_check("...click one, press a key: it's bound, and the button shows it", C.kb_label("grab") == "G" and o._buttons["grab"].text == "G", [C.kb_label("grab"), o._buttons["grab"].text])
+	o.queue_free()
+	C.reset()
+	_check("Reset puts every control back", C.kb_label("secondary") == "RMB" and C.kb_label("dodge") == "Space" and C.kb_label("grab") == "Q")
+	await process_frame
+
+## The main menu: Fight, Tutorial, Options, Quit, over the Holding Cells.
+func _main_menu() -> void:
+	var m: Control = load("res://scenes/Menu.tscn").instantiate()
+	root.add_child(m)
+	for i in 3:
+		await process_frame
+	var names := []
+	for b in m.find_children("*", "Button", true, false):
+		names.append(b.text)
+	_check("the main menu offers Fight, Tutorial, Options and Quit", names == ["Fight", "Tutorial", "Options", "Quit"], names)
+	m.open_options()
+	await process_frame
+	_check("...and Options opens over it", not m._menu.visible and m.find_children("*", "GridContainer", true, false).size() == 1)
+	m.queue_free()
+	await process_frame
+	_check("the game starts at the main menu", ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/Menu.tscn")
+
+## The tutorial: one step at a time, each ticked off when done; no waves, no harm.
+func _tutorial_steps() -> void:
+	MainScript.tutorial = true
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	var tut: Node = null
+	for c in scene.get_children():
+		if c.get_script() == load("res://scripts/Tutorial.gd"):
+			tut = c
+	_check("Tutorial from the menu: a guided practice, you can't be hurt", tut != null and p.god and tut.current() == "move", tut.current() if tut else null)
+	if tut == null:
+		MainScript.tutorial = false
+		return
+	var order := []
+	for i in 7:
+		order.append(tut.current())
+		match tut.current():
+			"move":
+				p.global_position += Vector2(0, 0)
+				tut._moved = 300.0
+			"attack":
+				var gs: Array = tut._live_guards()
+				if not gs.is_empty():
+					gs[0].health -= 3
+			"kick":
+				var gk: Array = tut._live_guards()
+				if not gk.is_empty():
+					gk[0].apply_knockback(Vector2.RIGHT * 300.0, 0.3)
+			"dodge":
+				for d in 2:
+					p.dodge_cd = 0.0
+					p.start_dodge(Vector2.RIGHT)
+					await _step(30)
+			"grab":
+				var gg: Array = tut._live_guards()
+				if not gg.is_empty():
+					gg[0].thrown(Vector2.RIGHT * 500.0)
+			"buy":
+				scene.purse -= 50
+			"trees":
+				scene.toggle_trees()
+		await _step(70)
+	_check("the steps go move, attack, kick, dodge, grab, buy, upgrades", order == ["move", "attack", "kick", "dodge", "grab", "buy", "trees"], order)
+	_check("...then you're ready: Fight or the menu", tut.current() == "done" and tut._end != null, tut.current())
+	_check("...and no wave came while you practised", scene.wave == 0, scene.wave)
+	MainScript.tutorial = false

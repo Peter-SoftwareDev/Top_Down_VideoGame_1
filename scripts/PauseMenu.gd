@@ -1,6 +1,6 @@
 extends CanvasLayer
-## Esc pauses: Resume, Quit, the controls, and a debug button to restart the run from
-## scratch. (Runs are long now: there's no restart key to hit by accident.)
+## Esc pauses: Resume, Options (controls and music), back to the main menu, Quit, and a
+## debug button to restart the run from scratch.
 
 const Sfx = preload("res://scripts/Sfx.gd")
 
@@ -11,6 +11,8 @@ var _resume_button: Button
 var _music_button: Button
 var _soundtrack_button: Button
 const MusicScript = preload("res://scripts/Music.gd")
+const Options = preload("res://scripts/Options.gd")
+const MENU_SCENE := "res://scenes/Menu.tscn"
 const MUSIC_STEPS := [1.0, 0.7, 0.4, 0.0]
 
 func _ready() -> void:
@@ -32,25 +34,27 @@ func _ready() -> void:
 	center.add_child(column)
 	column.add_child(_label("PAUSED", 32, Color(0.95, 0.92, 0.85)))
 	_resume_button = _button(column, "Resume   (Esc)", resume)
-	_music_button = _button(column, _music_text(), cycle_music)
-	_soundtrack_button = _button(column, _soundtrack_text(), cycle_soundtrack)
+	_button(column, "Options", open_options)
 	_button(column, "Restart run   (debug)", restart)
 	if main != null and main.mode != "combat":
 		_button(column, "Change loadout", change_loadout)
+	_button(column, "Quit to menu", quit_to_menu)
 	_button(column, "Quit to desktop", quit)
-	var controls := _label("\n".join([
-		"WASD move   |   Mouse aim",
-		"LMB attack (hold to draw a bow)   |   RMB kick",
-		"1-9 / mouse wheel switch weapon   |   F buy at a rack, pick up gear",
-		"Space dodge   |   C / Ctrl crouch",
-		"Attack into a guard's wind-up to PARRY",
-		"Kick guards into pits, water and each other",
-		"Kick a brazier over to spill burning coals; kick a Rift coil to charge the iron",
-		"Hold a bow or crossbow near a flame to light the shot",
-		"On fire? Roll (Space) or step in water",
-		"G try on gear (sandbox)",
-	]), 14, Color(0.68, 0.66, 0.6))
-	column.add_child(controls)
+
+## Options (controls and music) over the pause menu; back here when it closes.
+func open_options() -> void:
+	_panel.visible = false
+	var o := Options.new()
+	o.closed.connect(func() -> void:
+		_panel.visible = true
+		_resume_button.grab_focus.call_deferred())
+	add_child(o)
+
+func quit_to_menu() -> void:
+	open = false
+	get_tree().paused = false
+	Engine.time_scale = 1.0
+	get_tree().change_scene_to_file(MENU_SCENE)
 
 func _music_text() -> String:
 	var v := MusicScript.volume_setting()
@@ -64,7 +68,8 @@ func cycle_music() -> void:
 		if absf(MUSIC_STEPS[k] - v) < 0.05:
 			i = k
 	MusicScript.set_volume_setting(MUSIC_STEPS[(i + 1) % MUSIC_STEPS.size()])
-	_music_button.text = _music_text()
+	if _music_button != null:
+		_music_button.text = _music_text()
 
 func _soundtrack_text() -> String:
 	return "Soundtrack: " + MusicScript.SOUNDTRACKS[MusicScript.soundtrack_setting()][1]
@@ -74,7 +79,8 @@ func cycle_soundtrack() -> void:
 	var names: Array = MusicScript.SOUNDTRACKS.keys()
 	var i := names.find(MusicScript.soundtrack_setting())
 	MusicScript.set_soundtrack_setting(names[(i + 1) % names.size()], get_tree())
-	_soundtrack_button.text = _soundtrack_text()
+	if _soundtrack_button != null:
+		_soundtrack_button.text = _soundtrack_text()
 
 func _label(text: String, size: int, color: Color) -> Label:
 	var l := Label.new()
@@ -96,6 +102,8 @@ func _button(parent: Control, text: String, action: Callable) -> Button:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("menu"):
+		if not _panel.visible and open:
+			return   # Options is open over us: it handles Esc.
 		get_viewport().set_input_as_handled()
 		if open:
 			resume()

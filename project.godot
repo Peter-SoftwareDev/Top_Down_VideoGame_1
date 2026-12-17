@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Top Down Dungeon"
 config/description="M0 combat sandbox"
-run/main_scene="uid://d2c5j7sa4yb7v"
+run/main_scene="res://scenes/Menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 
