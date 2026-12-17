@@ -12,6 +12,7 @@ head, and in flight.
          weapons.py, so it is the sword he carried; blade_falchion and blade_sergeant are the
          sergeant's gilt sword and the Rift-Touched's shard of glass.
   rift   4 frames: a shard of Rift stone, its teal light pulsing (the game adds a soft glow)
+  rimeglass  8 frames: a Rift stone gone cold, pale blue-white and faceted, turning in the air
 
   python3 tools/pixelart/items.py
 Outputs: assets/art/items/<thing>.png and <thing>_n.png, and a preview sheet
@@ -31,7 +32,7 @@ import weapons
 
 OUT = os.path.join(st.ROOT, "assets", "art", "items")
 # name: (frame size, frames). Keep in step with Thrown.SHEETS.
-SHEETS = {"crate": (32, 8), "blade": (24, 16), "blade_sergeant": (24, 16), "blade_glass": (24, 16), "rift": (16, 4)}
+SHEETS = {"crate": (32, 8), "blade": (24, 16), "blade_sergeant": (24, 16), "blade_glass": (24, 16), "rift": (16, 4), "rimeglass": (16, 8)}
 
 
 def _rot(c, ang):
@@ -115,7 +116,27 @@ def rift(f):
     return img
 
 
-FNS = {"crate": crate, "blade": _blade("sword"), "blade_sergeant": _blade("sergeant"), "blade_glass": _blade("glass"), "rift": rift}
+def rimeglass(f):
+    """Rimeglass: a cold Rift stone, pale blue-white and faceted, turning in the air (45 degrees a
+    frame). Frosty glints on the lit facets."""
+    S, _ = SHEETS["rimeglass"]
+    F = Frame(S, S)
+    R = _rot(S / 2, f * math.tau / 8)
+    r = 5.6
+    out = [R(r * math.cos(a), r * 1.05 * math.sin(a)) for a in [math.tau * k / 6 - math.pi / 2 for k in range(6)]]
+    F.polygon(out, "rime", 0.0, "stone", round_px=0.5, curve=0.3)
+    c = R(0, 0.6)
+    F.polygon([out[0], out[1], c, out[5]], "rime", 0.15, "top", round_px=0.3, flat=True, shade=0.35)
+    F.polygon([out[1], out[2], out[3], c], "rime", 0.1, "right", round_px=0.3, flat=True, shade=-0.15)
+    img = F.resolve().image()
+    x, y = R(-1.5, -2.5)
+    put(img, x, y, col("rime", 6))
+    x, y = R(2.0, 1.5)
+    put(img, x, y, col("rime", 6))
+    return img
+
+
+FNS = {"crate": crate, "blade": _blade("sword"), "blade_sergeant": _blade("sergeant"), "blade_glass": _blade("glass"), "rift": rift, "rimeglass": rimeglass}
 
 
 def build():

@@ -403,6 +403,10 @@ func _arm_sprite() -> void:
 func _update_sprite(delta: float) -> void:
 	if sprite == null:
 		return
+	# Frozen in Rimeglass (frozen_t, set by the frost mechanics): an ice shell, the pose held.
+	var fz: Variant = get("frozen_t")
+	if sprite.has_method("set_frozen"):
+		sprite.set_frozen(clampf(float(fz) / 0.25, 0.0, 1.0) if fz != null else 0.0)
 	var action := ""
 	var phase := 0.0
 	var atk: String = ATTACK_ANIMS.get(weapon, "strike")
@@ -1331,6 +1335,13 @@ func _do_knocked(delta: float) -> void:
 	for i in get_slide_collision_count():
 		var col := get_slide_collision(i)
 		var other = col.get_collider()
+		# Sent flying into a Rift coil or a brazier: it goes off, or over.
+		if other is Node and other.get_parent() != null and speed_before > 250.0:
+			var thing: Node = other.get_parent()
+			if thing.has_method("shot"):
+				thing.shot(self)
+			elif thing.has_method("kicked") and thing.is_in_group("torch"):
+				thing.kicked(knock_velocity, self)
 		if other is Node and other.has_method("apply_knockback"):
 			if other != self and not knock_hits.has(other) and not other.is_dying():
 				knock_hits.append(other)
@@ -1575,8 +1586,6 @@ func _draw_overlay() -> void:
 	var o := overlay
 	var top := -_sprite_height()
 	var windup_k := clampf(state_time / windup_duration, 0.0, 1.0)
-	if frozen_t > 0.0 and state != State.DYING and not (sprite != null and sprite.has_method("set_frozen")):
-		_draw_frozen(o, top)   # Placeholder: the art's ice shell (CharacterSprite.set_frozen) replaces it.
 
 	if state == State.WINDUP:
 		var kind := windup_tell()
@@ -1652,14 +1661,6 @@ func freeze(t: float) -> void:
 		_set_state(State.STUNNED)
 		stun_duration = frozen_t
 	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "FROZEN", Color(0.8, 0.92, 1.0))
-
-## The ice shell, drawn round him while he's frozen (placeholder until the art lands).
-func _draw_frozen(o: Node2D, top: float) -> void:
-	var w := radius + 6.0
-	var r := Rect2(Vector2(-w, top - 4.0), Vector2(w * 2.0, -top + 10.0))
-	o.draw_rect(r, Color(0.75, 0.9, 1.0, 0.38))
-	o.draw_rect(r, Color(0.92, 0.98, 1.0, 0.9), false, 2.0)
-	o.draw_line(r.position + Vector2(4, 6), r.position + Vector2(10, 18), Color(1, 1, 1, 0.8), 2.0)
 
 ## --- Grabbed and thrown ---
 

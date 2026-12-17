@@ -29,7 +29,7 @@ var spin := 0.0
 
 func _ready() -> void:
 	collision_layer = 0
-	collision_mask = L.PROJECTILE_MASK | L.PROP
+	collision_mask = L.PROJECTILE_MASK | L.PROP | L.TORCH
 	var cs := CollisionShape2D.new()
 	var c := CircleShape2D.new()
 	c.radius = float(STATS[kind].r)
@@ -37,6 +37,10 @@ func _ready() -> void:
 	add_child(cs)
 	z_index = 6
 	body_entered.connect(_on_body_entered)
+	area_entered.connect(func(a: Area2D) -> void:
+		if not done and a.get_parent().has_method("shot"):
+			a.get_parent().shot(self)   # A Rift coil: set it off.
+			_land(global_position - dir * 10.0))
 
 func _physics_process(delta: float) -> void:
 	if done:
@@ -105,7 +109,7 @@ func _draw() -> void:
 ## by `angle` (the crate tumbles through 8, the blade turns through 16; the Rift stone pulses).
 ## Falls back to simple shapes if the art is missing.
 const ITEM_DIR := "res://assets/art/items/"
-const SHEETS := {"crate": [32, 8], "blade": [24, 16], "blade_sergeant": [24, 16], "blade_glass": [24, 16], "rift": [16, 4]}
+const SHEETS := {"crate": [32, 8], "blade": [24, 16], "blade_sergeant": [24, 16], "blade_glass": [24, 16], "rift": [16, 4], "rimeglass": [16, 8]}
 static var _tex := {}
 
 static func _sheet(what: String) -> Texture2D:

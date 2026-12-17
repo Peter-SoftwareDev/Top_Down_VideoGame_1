@@ -286,6 +286,31 @@ selective outline as the people, so a room and the people in it look painted by 
   through the waterless desert to the Sunwall's foot: wherever it ends, another barrier begins.
 - **Secret things stay off it**: the wyrmkite riders' eyries.
 
+## Rimeglass (frost)
+
+A Rift stone gone cold. Its colour is the `rime` ramp, **pale blue-white, never the Rift's teal**,
+so frost and Rift lightning never read alike.
+
+- **The stone** (icon `rimeglass`, appended last in `icons.py`; thrown sprite `items.py`
+  `rimeglass`, 8 turning frames, drawn by `Thrown.draw_thing`): a faceted gem, lit top facet
+  bright, the shadow facet cool, frost glints. The Rift shard is a long single splinter; this is
+  a squat cut stone.
+- **Ice** (`tools/pixelart/frost.py` → `assets/art/fx/ice_floor.png`, `ice_water.png`,
+  `ice_thaw.png`; drawn by `FrostArt.draw_patch`): tileable 64x64 textures laid in world space,
+  so patches line up. Floor ice is a pale sheet with fine cracks, each with a bright lip on its
+  lit side; frozen water is darker and deeper, with trapped bubbles and long straight cracks. A
+  patch is a roughened circle with a soft halo of hoarfrost, a bright rim and a slow glint.
+- **Thaw** (the warning before it breaks): the thaw cracks fade in over the ice, it darkens and
+  goes glassy, the rim breaks up and the glint goes out.
+- **Frozen solid** (`shaders/frozen.gdshader` via `CharacterSprite.set_frozen`, switched on by
+  `frozen_t` in `Enemy`/`Player._update_sprite`): the figure turns to ice (light tones lighter),
+  a crust of hoarfrost lines the silhouette inside and a rind of ice one pixel outside, a few
+  pixels glint, motes of frost drift up, and **the pose holds**. It is unshaded: frozen is a
+  state to spot at a glance, so the ice keeps its own pale light instead of sinking into the dark.
+  Works on every CharacterSprite (humans, the Gaoler, hounds, the player).
+- **The burst** (`Fx.frost_burst`): a white flash squashed onto the floor, a frosty ring, ice
+  splinters thrown out and snow settling over the splash.
+
 ## Icons and the HUD
 
 The HUD and the racks speak in pictures first, words second (`tools/pixelart/icons.py`,

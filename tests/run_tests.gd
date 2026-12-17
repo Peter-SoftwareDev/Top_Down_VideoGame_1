@@ -1277,8 +1277,10 @@ func _run() -> void:
 	await _tutorial_steps()
 	await _first_steps_and_the_cage()
 	await _menu_floors()
+	await _every_light_kicks()
 	await _guard_arms()
 	await _rimeglass()
+	await _rimeglass_art()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -1510,15 +1512,35 @@ func _elements() -> void:
 	var on_iron: bool = floor_node.material_at(p.global_position) == "iron"
 	p.charges = 1
 	p.use_secondary()
-	_check("kicking a coil discharges it", not coil.charged)
+	_check("kicking a coil overloads it: a moment's warning before it goes", coil.charged and coil.fuse > 0.0, coil.fuse)
+	await _step(int(coil.FUSE * 60.0) + 4)
+	_check("...then it discharges", not coil.charged)
 	_check("lightning runs across the plating to a guard 300px away", g.health < ghp and g.state == g.State.STUNNED, [far, ghp, g.health, g.state])
 	_check("a guard off the iron, out of reach, is untouched", g_stone.health == shp, [shp, g_stone.health])
 	if on_iron:
 		_check("standing on the same plates, it gets you too", p.health < php, [php, p.health])
 	coil.kicked(Vector2.RIGHT)
+	await _step(int(coil.FUSE * 60.0) + 4)
 	_check("a spent coil does nothing until it's recharged", g.health == ghp - 1)
 	coil.rearm()
 	_check("between waves the coil is recharged", coil.charged)
+	# Set it off from a distance: a sling stone, or a guard thrown into it.
+	var stone: Node2D = load("res://scripts/Rock.gd").new()
+	stone.setup(coil.global_position + Vector2(-90, -14), coil.global_position + Vector2(40, -14))
+	scene.add_child(stone)
+	await _step(12)
+	_check("a stone thrown at a coil sets it off from a distance", coil.fuse > 0.0 or not coil.charged, coil.fuse)
+	await _step(int(coil.FUSE * 60.0) + 4)
+	coil.rearm()
+	var flung = _guard(coil.global_position + Vector2(-70, 0))
+	await _step(2)
+	flung.thrown(Vector2.RIGHT * 700.0)
+	await _step(20)
+	_check("...and so does a man thrown into it", coil.fuse > 0.0 or not coil.charged, coil.fuse)
+	await _step(int(coil.FUSE * 60.0) + 4)
+	if is_instance_valid(flung):
+		flung.queue_free()
+	coil.rearm()
 
 	# L2. Arcs leap far to armoured guards, but only short hops to ordinary ones.
 	await _fresh()
@@ -1832,7 +1854,7 @@ func _sounds() -> void:
 	var looped: bool = hum != null and hum.stream is AudioStreamWAV and hum.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD
 	var humming: bool = hum != null and hum.playing
 	coil.kicked(Vector2.DOWN, p)
-	await process_frame
+	await _step(int(coil.FUSE * 60.0) + 4)
 	await process_frame
 	_check("a charged coil hums on a loop and goes quiet once spent", looped and humming and not coil.humming, [looped, humming])
 
@@ -4625,6 +4647,43 @@ func _menu_floors() -> void:
 	m.queue_free()
 	await process_frame
 
+
+## Playtest: every flame you can see can be kicked: braziers tip, wall torches fall, candles are
+## snuffed and lantern posts go over; all set back between waves.
+func _every_light_kicks() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var lights := 0
+	var unkickable := []
+	for t in get_nodes_in_group("torch"):
+		lights += 1
+		if not t.is_in_group("kickable"):
+			unkickable.append(t.name)
+	for d in get_nodes_in_group("decor"):
+		if d.light != null:
+			lights += 1
+			if not d.is_in_group("kickable"):
+				unkickable.append(d.name)
+	_check("every light on the floor can be kicked", lights > 0 and unkickable.is_empty(), [lights, unkickable])
+	var wall_torch: Node = null
+	for t in get_nodes_in_group("torch"):
+		if not t.brazier and t.lit:
+			wall_torch = t
+	if wall_torch != null:
+		_check("kick a wall torch: it falls from its bracket and goes out", wall_torch.kicked(Vector2.DOWN) and wall_torch.tipped and not wall_torch.lit)
+		wall_torch.rearm()
+		_check("...and it's back in its bracket, lit, by the next wave", not wall_torch.tipped and wall_torch.lit)
+	var lamp: Node = null
+	for d in get_nodes_in_group("decor"):
+		if d.light != null:
+			lamp = d
+	if lamp != null:
+		_check("kick a candle or lantern: knocked over and snuffed", lamp.kicked(Vector2.RIGHT) and lamp.knocked and not lamp.light.enabled)
+		lamp.rearm()
+		_check("...and set back, lit, by the next wave", not lamp.knocked and lamp.light.enabled)
+
 ## Rimeglass (Throwable.gd, IceField.gd): a frost throwable. Freezes men, turns deep water to
 ## walkable ice until the next wave, melts under fire, stops lightning.
 func _rimeglass() -> void:
@@ -4773,4 +4832,44 @@ func _rimeglass() -> void:
 	for e in [c]:
 		if is_instance_valid(e):
 			e.queue_free()
+	await _step(2)
+
+
+## R1. Rimeglass art: the icon (appended last, so no other icon moved), the thrown stone's
+## frames, tileable ice for floor and water and the cracks of a thaw, the frozen shell over a
+## figure (its pose held while frozen), and the burst.
+func _rimeglass_art() -> void:
+	var Assets: Script = load("res://scripts/Assets.gd")
+	var idx: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/art/ui/icons.json")).icons
+	var last := 0
+	for k in idx:
+		last = maxi(last, int(idx[k]))
+	_check("the rimeglass icon is there, last in the atlas", idx.has("rimeglass") and int(idx.rimeglass) == last, idx.get("rimeglass"))
+	var full := true
+	for n in ["ice_floor", "ice_water"]:
+		var img: Image = Assets.image("res://assets/art/fx/%s.png" % n)
+		full = full and img != null and img.get_size() == Vector2i(64, 64) and not img.detect_alpha()
+	var thaw: Image = Assets.image("res://assets/art/fx/ice_thaw.png")
+	_check("ice tiles for floor and water are solid 64x64; the thaw is cracks on clear",
+		full and thaw != null and thaw.detect_alpha() != Image.ALPHA_NONE and _has_pixels(thaw, Rect2i(0, 0, 64, 64)), full)
+	var CS: Script = load("res://scripts/CharacterSprite.gd")
+	var s = CS.new()
+	s.body = "guard"
+	root.add_child(s)
+	await process_frame
+	s.animate(Vector2.DOWN, true, false, "", 0.0, 0.0)
+	s.set_frozen(1.0)
+	var held: int = s._sprite.frame
+	for i in 10:
+		s.animate(Vector2.RIGHT, true, false, "", 0.0, 0.05)
+	var iced: bool = s._sprite.material is ShaderMaterial and s._sprite.frame == held
+	s.set_frozen(0.0)
+	_check("frozen, a figure wears the ice shell and holds his pose; thawed, it's gone", iced and s._sprite.material == null, [iced, s._sprite.material])
+	s.queue_free()
+	var Fx: Script = load("res://scripts/Fx.gd")
+	var before := root.get_child_count()
+	Fx.frost_burst(root, Vector2.ZERO, 40.0)
+	var FrostArt: Script = load("res://scripts/FrostArt.gd")
+	_check("the frost burst appears, and an ice patch keeps its shape for a seed",
+		get_nodes_in_group("fx_layer").size() > 0 or root.get_child_count() > before and FrostArt.outline(Vector2.ZERO, 40.0, 3) == FrostArt.outline(Vector2.ZERO, 40.0, 3), root.get_child_count())
 	await _step(2)

@@ -64,6 +64,10 @@ func _on_area_entered(area: Area2D) -> void:
 
 ## Returns true if `torch` was a lit torch or brazier and the rock put it out.
 func _hit_torch(torch: Node) -> bool:
+	if not done and torch != null and torch.has_method("shot"):
+		torch.shot(self)   # A Rift coil: the hit sets it off.
+		_land(HIT_NOISE_RADIUS, global_position - dir * 18.0)
+		return true
 	if done or torch == null or not torch.has_method("extinguish") or not torch.lit:
 		return false
 	torch.extinguish()

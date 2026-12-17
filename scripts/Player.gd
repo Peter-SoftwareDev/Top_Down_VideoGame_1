@@ -767,6 +767,10 @@ func gear_name() -> String:
 func _update_sprite(delta: float) -> void:
 	if sprite == null:
 		return
+	# Frozen in Rimeglass (frozen_t, set by the frost mechanics): an ice shell, the pose held.
+	var fz: Variant = get("frozen_t")
+	if sprite.has_method("set_frozen"):
+		sprite.set_frozen(clampf(float(fz) / 0.25, 0.0, 1.0) if fz != null else 0.0)
 	var moving := velocity.length() > 20.0
 	var action := ""
 	var phase := 0.0
@@ -1979,10 +1983,6 @@ func _draw_overlay() -> void:
 		Icons.draw(o, "hands", at, 0.8)
 	if held_thing != "":
 		Thrown.draw_thing(o, held_thing, Vector2(0, HOLD_OVER.get(held_thing, -40.0)), 0.0, 1.0, held_look)
-	if frozen_t > 0.0 and not (sprite != null and sprite.has_method("set_frozen")):
-		var fr := Rect2(Vector2(-18, -50), Vector2(36, 56))
-		o.draw_rect(fr, Color(0.75, 0.9, 1.0, 0.38))
-		o.draw_rect(fr, Color(0.92, 0.98, 1.0, 0.9), false, 2.0)
 	var hand := Vector2(0, -9)   # Weapons are held at chest height.
 	var alpha := 1.0
 	# Where the weapon points right now, and how far it's pushed out (the pike's lunge).

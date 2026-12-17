@@ -545,6 +545,23 @@ def _lock():
     return F.resolve().image()
 
 
+@icon("rimeglass")
+def _rimeglass():
+    # Rimeglass: a Rift stone gone cold. Pale blue-white and faceted like a gem, frost feathered
+    # over it, distinct at a glance from the teal Rift shard (a long single splinter).
+    F = Frame(SIZE, SIZE)
+    F.polygon([(12, 3), (18.5, 8), (18, 16), (12, 21.5), (5.5, 16), (6, 8)], "rime", 0.0, "stone", round_px=0.7, curve=0.3)
+    F.polygon([(12, 3), (18.5, 8), (12, 10.5), (6, 8)], "rime", 0.15, "top", round_px=0.4, flat=True, shade=0.35)
+    F.polygon([(6, 8), (12, 10.5), (12, 21.5), (5.5, 16)], "rime", 0.1, "left", round_px=0.4, flat=True, shade=0.12)
+    F.polygon([(12, 10.5), (18.5, 8), (18, 16), (12, 21.5)], "rime", 0.1, "right", round_px=0.4, flat=True, shade=-0.15)
+    img = F.resolve().image()
+    for (x, y) in ((9, 6), (10, 6), (14, 13), (8, 12)):
+        px(img, x, y, "rime", 6)                                         # frost glints
+    for (x, y) in ((4, 5), (20, 18), (19, 4)):
+        px(img, x, y, "rime", 5)                                         # motes of frost round it
+    return img
+
+
 def build():
     os.makedirs(OUT, exist_ok=True)
     names = list(ICONS)
