@@ -177,8 +177,8 @@ func _rebuild_nav() -> void:
 		if n.has_method("rebuild"):
 			n.rebuild.call_deferred()
 
-## Pale blue-white ice with a frosty rim and a few cracks; while it's cracking, more cracks and
-## darker water showing through.
+## The ice, drawn with the art (FrostArt.draw_patch): frozen water or frozen floor, cracking
+## as it thaws.
 func _draw() -> void:
 	var thaw := 1.0 - cracking / CRACK_TIME if cracking > 0.0 else 0.0
 	for i in patches.size():
