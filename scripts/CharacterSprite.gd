@@ -59,6 +59,12 @@ var anim := "idle"
 var _phase := 0.0
 var _t := 0.0
 var _sprite: Sprite2D
+## Frozen in Rimeglass (0..1): an ice shell over the figure (shaders/frozen.gdshader), frost
+## motes drifting off it, and the pose held still. See set_frozen().
+var frozen := 0.0
+var _frost_fx: Node2D
+const FROZEN_SHADER := preload("res://shaders/frozen.gdshader")
+const FrostArt = preload("res://scripts/FrostArt.gd")
 
 func _ready() -> void:
 	_sprite = Sprite2D.new()
@@ -219,6 +225,10 @@ func _normal_map(img: Image) -> Image:
 ## far through the action we are, so attacks play in step with the game rather than on a timer.
 ## Looping actions ("carry", "carry_over", "held", "tumble") ignore phase and play on a clock.
 func animate(facing: Vector2, moving: bool, crouching: bool, action: String, phase: float, delta: float) -> void:
+	if frozen > 0.0:
+		if _frost_fx != null:
+			_frost_fx.queue_redraw()
+		return   # Frozen solid: the pose holds.
 	var new_dir := dir
 	if facing.length() > 0.01:
 		if absf(facing.x) > absf(facing.y) * 1.1:
@@ -238,6 +248,34 @@ func animate(facing: Vector2, moving: bool, crouching: bool, action: String, pha
 	if not (anim == "crouch" and not moving):
 		_t += delta
 	_apply_frame()
+
+## Frozen solid (k 0..1; 0 = thawed): the ice shell fades in, motes of frost drift off him, and
+## while frozen his pose holds (animate() stops changing the frame).
+func set_frozen(k: float) -> void:
+	k = clampf(k, 0.0, 1.0)
+	if _sprite == null or k == frozen:
+		if k > 0.0 and _frost_fx != null:
+			_frost_fx.queue_redraw()
+		return
+	frozen = k
+	if k > 0.0 and not (_sprite.material is ShaderMaterial):
+		var m := ShaderMaterial.new()
+		m.shader = FROZEN_SHADER
+		_sprite.material = m
+	if _sprite.material is ShaderMaterial:
+		(_sprite.material as ShaderMaterial).set_shader_parameter("frost", k)
+		if k == 0.0:
+			_sprite.material = null
+	if _frost_fx == null:
+		_frost_fx = Node2D.new()
+		_frost_fx.z_index = 1
+		add_child(_frost_fx)
+		_frost_fx.draw.connect(_draw_frost)
+	_frost_fx.queue_redraw()
+
+func _draw_frost() -> void:
+	if frozen > 0.0:
+		FrostArt.draw_frost_motes(_frost_fx, Vector2(0, -lift), float(frame_size.x) * 0.4, Time.get_ticks_msec() * 0.001, int(6 * frozen))
 
 func _apply_frame() -> void:
 	if _sprite == null or _sprite.texture == null:

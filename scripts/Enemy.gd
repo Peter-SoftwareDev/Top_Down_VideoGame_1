@@ -403,6 +403,10 @@ func _arm_sprite() -> void:
 func _update_sprite(delta: float) -> void:
 	if sprite == null:
 		return
+	# Frozen in Rimeglass (frozen_t, set by the frost mechanics): an ice shell, the pose held.
+	var fz: Variant = get("frozen_t")
+	if sprite.has_method("set_frozen"):
+		sprite.set_frozen(clampf(float(fz) / 0.25, 0.0, 1.0) if fz != null else 0.0)
 	var action := ""
 	var phase := 0.0
 	var atk: String = ATTACK_ANIMS.get(weapon, "strike")
