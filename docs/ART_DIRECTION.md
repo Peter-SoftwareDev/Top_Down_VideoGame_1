@@ -170,6 +170,31 @@ older age, Rift glass, forge heat in the seams.
 Plate is metal (reflected horizon band, sharp glint); mail is a duller, matte grey (`mail`
 ramp) so the two read apart at a glance.
 
+**Weapons in hand** (`tools/pixelart/weapons.py`). Every guard is armed, in every animation
+row. A weapon is drawn in its own coordinates (along it from the fist, across it) and laid into
+the frame at the weapon hand, at an angle picked per animation frame, so it follows the pose:
+hanging point-down and a little forward at rest, swinging with the arm on the walk, cocked
+back over the shoulder on the wind-up and brought down in a descending cut on the strike,
+flailing loose when he's lifted off his feet or thrown. Facing you or away it is foreshortened
+when it points along your line of sight, and drawn behind the head when raised. On the human
+paper-doll it is its own layer ("weapon", the tier = the index in `weapons.TIERS`), between
+the cloak and the helmet. The human frame is 48x56 and the Gaoler's 56x60 so a weapon held out
+or raised stays inside the frame.
+
+| Who | Carries | What makes it read |
+|---|---|---|
+| Guard (a look variant each, `Enemy.GUARD_WEAPONS`) | arming sword (most), falchion, bearded axe, flanged mace, cudgel, boar spear | the cross guard and bright fuller on a sword; the falchion's blade widening to a clipped point; the axe's hooked beard; the mace's flanges; the cudgel's swell and iron band; the spear's leaf head and lugs, **gripped low and stood upright beside him at rest**, levelled to attack |
+| Sergeant | a longer sword with a gilt guard and pommel and a blue grip | gold where the others are iron and bronze, the blue of his sash |
+| Shieldbearer | a short spear, held behind the shield | the same leaf head on a shorter shaft |
+| Crossbowman | a crossbow levelled in both hands; a short sword in its scabbard on the off hip | the prod across the stock; the scabbard's iron chape |
+| Gaoler | a heavy iron-banded club | twice banded, thick at the end, scaled to the brute |
+| Furnace Hand | a smith's hammer | a square iron head on a short haft (the bellows are drawn by the game) |
+| Rift-Touched | a jagged blade of Rift glass grown out of his forearm | teal crystal from the elbow past the fist, a brighter core |
+
+A sword he drops is drawn from the same shapes (`tools/pixelart/items.py`: `blade`,
+`blade_falchion`, `blade_sergeant`), so the one on the floor is the one he carried. Axes, maces,
+cudgels and spears aren't dropped. Pommels and guards are plain wheels, discs and bars.
+
 **Temperament colours** (`scripts/Temperament.gd`, `CharacterSprite._dye`). A coward, a
 bloodthirsty or a sly guard, and the sergeant's cloak, are recoloured at runtime by hue: only
 saturated cloth near the target hue changes; grey metal, mail, leather and outlines don't.

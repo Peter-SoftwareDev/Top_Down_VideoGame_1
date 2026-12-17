@@ -33,7 +33,7 @@ func _make_sprite() -> Node2D:
 	var s := CharacterSprite.new()
 	var face: String = GUARD_FACES.pick_random()
 	s.body = face
-	s.gear = {"head": 1, "torso": 1, "back": 1, "hands": 2, "feet": 2}
+	s.gear = {"head": 1, "torso": 1, "back": 1, "hands": 2, "feet": 2, "weapon": WEAPON_TIERS["crossbow"]}   # and a short sword on the hip
 	return s
 
 func _physics_process(delta: float) -> void:
@@ -127,10 +127,8 @@ func _do_chase(delta: float) -> void:
 func _draw_overlay_extra(o: Node2D) -> void:
 	if state == State.DYING:
 		return
-	# The crossbow, and the aiming line while he draws a bead on you.
+	# The aiming line while he draws a bead on you (the crossbow itself is in his sprite).
 	var hand := Vector2(0, -9)
-	o.draw_line(hand, hand + facing * 16.0, Color(0.45, 0.32, 0.2), 3.0)
-	o.draw_line(hand + facing * 12.0 + facing.orthogonal() * 6.0, hand + facing * 12.0 - facing.orthogonal() * 6.0, Color(0.55, 0.45, 0.35), 2.0)
 	if state == State.WINDUP:
 		var k := clampf(state_time / windup_duration, 0.0, 1.0)
 		var locked := _locked != Vector2.ZERO

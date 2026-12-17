@@ -1266,6 +1266,7 @@ func _run() -> void:
 	await _wave_mods()
 	await _grab_and_throw()
 	_grab_art()
+	await _weapon_art()
 	await _warden_vs_prisoners()
 
 	print("FAILURES: %d" % fails)
@@ -4203,9 +4204,9 @@ func _grab_art() -> void:
 	var CS: Script = load("res://scripts/CharacterSprite.gd")
 	var Assets: Script = load("res://scripts/Assets.gd")
 	var anims: Array = CS.ANIMS
-	var sheets := {"res://assets/art/chars/human/body_prisoner.png": Vector2i(32, 44),
-		"res://assets/art/chars/human/body_guard.png": Vector2i(32, 44),
-		"res://assets/art/chars/gaoler.png": Vector2i(40, 52),
+	var sheets := {"res://assets/art/chars/human/body_prisoner.png": Vector2i(48, 56),
+		"res://assets/art/chars/human/body_guard.png": Vector2i(48, 56),
+		"res://assets/art/chars/gaoler.png": Vector2i(56, 60),
 		"res://assets/art/chars/hound.png": Vector2i(40, 28)}
 	var new_anims := ["grab", "carry", "carry_walk", "carry_over", "carry_over_walk", "heave", "held", "tumble"]
 	for path: String in sheets:
@@ -4272,3 +4273,69 @@ func _warden_vs_prisoners() -> void:
 	_check("a pack of prisoners wears the Gaolwarden down, but can't kill him alone", not gw.is_dying() and gw.health < hp0 and gw.health > hp0 / 4, [hp0, gw.health])
 	scene.debug_panel.clear_wave()
 	await _step(5)
+
+
+## W1. Guards are armed: every weapon layer shows in every frame a guard plays (all three
+## facings), each kind of guard carries the right thing, a sergeant has the better sword, and
+## only swords are left behind to throw, each lying as the sword he carried.
+func _weapon_art() -> void:
+	var CS: Script = load("res://scripts/CharacterSprite.gd")
+	var Assets: Script = load("res://scripts/Assets.gd")
+	var EnemyScript: Script = load("res://scripts/Enemy.gd")
+	var anims: Array = CS.ANIMS
+	var played := ["idle", "walk", "crouch", "strike", "kick", "held", "tumble"]
+	for w: String in EnemyScript.WEAPON_TIERS:
+		var path := "res://assets/art/chars/human/weapon_%d.png" % EnemyScript.WEAPON_TIERS[w]
+		var img: Image = Assets.image(path)
+		var empty: Array[String] = []
+		if img == null or img.get_size() != Vector2i(CS.COLS * 48, CS.ROWS * 56):
+			_check("the %s layer is a full sheet" % w, false, img.get_size() if img else "missing")
+			continue
+		for di in CS.DIRS.size():
+			for a: String in played:
+				var row: int = di * anims.size() + anims.find(a)
+				for f in int(CS.NFRAMES[a]):
+					if not _has_pixels(img, Rect2i(f * 48, row * 56, 48, 56)):
+						empty.append("%s %s %d" % [CS.DIRS[di], a, f])
+		_check("the %s is in his hand in every frame he plays" % w, empty.is_empty(), empty)
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	var p = scene.player
+	p.god = true
+	var home: Vector2 = p.global_position
+	var g = await _job_dummy("res://scenes/Enemy.tscn", home + Vector2(120, 0), Vector2.LEFT)
+	_check("a guard carries a guard's weapon", g.weapon_kind() in EnemyScript.GUARD_WEAPONS, g.weapon_kind())
+	g.set_temperament("sergeant")
+	_check("...and a sergeant the better sword", g.weapon_kind() == "sergeant" and g.sprite.gear.get("weapon") == 7, g.weapon_kind())
+	var sb = await _job_dummy("res://scenes/Shieldbearer.tscn", home + Vector2(-120, 0), Vector2.RIGHT)
+	var xb = await _job_dummy("res://scenes/Crossbowman.tscn", home + Vector2(0, 120), Vector2.UP)
+	xb.set_temperament("sergeant")
+	_check("a Shieldbearer carries a short spear, a crossbowman his crossbow (even as a sergeant)",
+		sb.weapon_kind() == "short_spear" and xb.weapon_kind() == "crossbow", [sb.weapon_kind(), xb.weapon_kind()])
+	g.sprite.set_gear("weapon", EnemyScript.WEAPON_TIERS["axe"])
+	var any_axe := false
+	for i in 40:
+		any_axe = any_axe or g._roll_blade_drop()
+	g.sprite.set_gear("weapon", EnemyScript.WEAPON_TIERS["falchion"])
+	var any_falchion := false
+	for i in 40:
+		any_falchion = any_falchion or g._roll_blade_drop()
+	_check("an axe is never left to throw; a sword sometimes is", not any_axe and any_falchion, [any_axe, any_falchion])
+	g._drops_blade_now = true
+	g._drop_spoils()
+	var lying := ""
+	for n in get_nodes_in_group("grabbable"):
+		lying = n.look
+	_check("...and his falchion lies on the floor as a falchion", lying == "blade_falchion", lying)
+	var Th: Script = load("res://scripts/Thrown.gd")
+	var missing: Array = []
+	for k: String in EnemyScript.DROPPED_BLADES:
+		if not Th.SHEETS.has(EnemyScript.DROPPED_BLADES[k]):
+			missing.append(k)
+	_check("every sword that can be dropped has its sprite", missing.is_empty(), missing)
+	for n in [g, sb, xb]:
+		n.queue_free()
+	for n in get_nodes_in_group("grabbable"):
+		n.queue_free()
+	await _step(4)

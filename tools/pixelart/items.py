@@ -8,7 +8,9 @@ head, and in flight.
   crate  8 frames, 45 degrees apart: a plank box seen from above and in front, tumbling end
          over end in flight (the frame follows the spin angle)
   blade  16 frames, 22.5 degrees apart: a dead guard's sword, lying at any angle on the floor
-         and spinning in the air. Frame 0 points right (+x), point first.
+         and spinning in the air. Frame 0 points right (+x), point first. Drawn by
+         weapons.py, so it is the sword he carried; blade_falchion and blade_sergeant are the
+         falchion and the sergeant's gilt sword.
   rift   4 frames: a shard of Rift stone, its teal light pulsing (the game adds a soft glow)
 
   python3 tools/pixelart/items.py
@@ -25,10 +27,11 @@ import style_test as st
 from sprite_engine import Frame, put, col
 from characters import outline
 from decor import normal_map
+import weapons
 
 OUT = os.path.join(st.ROOT, "assets", "art", "items")
 # name: (frame size, frames). Keep in step with Thrown.SHEETS.
-SHEETS = {"crate": (32, 8), "blade": (24, 16), "rift": (16, 4)}
+SHEETS = {"crate": (32, 8), "blade": (24, 16), "blade_falchion": (24, 16), "blade_sergeant": (24, 16), "rift": (16, 4)}
 
 
 def _rot(c, ang):
@@ -73,21 +76,26 @@ def crate(f):
     return img
 
 
-def blade(f):
-    """A guard's arming sword, point to +x at frame 0, turned 22.5 degrees a frame."""
-    S, _ = SHEETS["blade"]
-    F = Frame(S, S)
-    R = _rot(S / 2, f * math.tau / 16)
-    F.polygon([R(-1.5, -1.1), R(8.5, -0.9), R(10.8, 0.0), R(8.5, 0.9), R(-1.5, 1.1)], "iron", 0.1, "blade", round_px=0.4, curve=0.5)
-    F.capsule(R(-2.0, -3.6), R(-2.0, 3.6), 0.8, 0.8, "dark_iron", 0.3, "guard")
-    F.capsule(R(-2.8, 0.0), R(-6.6, 0.0), 0.9, 0.9, "dark_leather", 0.2, "grip")
-    F.ellipse(R(-7.6, 0.0), 1.3, 1.3, "bronze", 0.25, "pommel")
-    img = F.resolve().image()
-    # The fuller: a bright line down the middle of the blade.
-    for t in np.linspace(0.0, 7.0, 15):
-        x, y = R(t, 0.0)
-        put(img, x, y, col("iron", 6))
-    return img
+def _blade(kind):
+    """A guard's sword (weapons.py, the same drawing as in his hand), point to +x at frame 0,
+    turned 22.5 degrees a frame, centred on the frame."""
+    def one(f):
+        S, _ = SHEETS[SHEET_OF[kind]]
+        F = Frame(S, S)
+        a = f * math.tau / 16
+        u = (math.cos(a), math.sin(a))
+        mid = MID[kind]
+        g = (S / 2 - u[0] * mid, S / 2 - u[1] * mid)
+        weapons.draw(F, kind, g, u, 0.0, layer=0)
+        img = F.resolve().image()
+        weapons.details(img, kind, g, u)
+        return img
+    return one
+
+
+# The swords a guard can drop (weapons.BLADES), and the sheet each is drawn on (Thrown.SHEETS).
+SHEET_OF = {"sword": "blade", "falchion": "blade_falchion", "sergeant": "blade_sergeant"}
+MID = {"sword": 5.1, "falchion": 4.7, "sergeant": 5.3}     # the middle of the weapon, from the fist
 
 
 def rift(f):
@@ -107,7 +115,7 @@ def rift(f):
     return img
 
 
-FNS = {"crate": crate, "blade": blade, "rift": rift}
+FNS = {"crate": crate, "blade": _blade("sword"), "blade_falchion": _blade("falchion"), "blade_sergeant": _blade("sergeant"), "rift": rift}
 
 
 def build():

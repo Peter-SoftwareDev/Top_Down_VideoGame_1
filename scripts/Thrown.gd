@@ -21,6 +21,7 @@ const STATS := {
 }
 
 var kind := "crate"
+var look := ""   # Which sprite (a falchion, a sergeant's sword): see draw_thing.
 var dir := Vector2.RIGHT
 var travelled := 0.0
 var done := false
@@ -86,6 +87,7 @@ func _land(at: Vector2) -> void:
 			if Fx.hazard_at(self, at) == "":
 				var g := Grabbable.new()
 				g.kind = "blade"
+				g.look = look
 				g.position = at
 				get_parent().add_child.call_deferred(g)
 				Sfx.play(self, "clang", at, -8.0, 1.4)
@@ -96,14 +98,14 @@ func _land(at: Vector2) -> void:
 	queue_free.call_deferred()
 
 func _draw() -> void:
-	draw_thing(self, kind, Vector2.ZERO, spin)
+	draw_thing(self, kind, Vector2.ZERO, spin, 1.0, look)
 
 ## How each thing looks, on the floor, carried over your head, or in the air. The art is in
 ## assets/art/items/ (tools/pixelart/items.py): one strip of frames per thing, the frame picked
 ## by `angle` (the crate tumbles through 8, the blade turns through 16; the Rift stone pulses).
 ## Falls back to simple shapes if the art is missing.
 const ITEM_DIR := "res://assets/art/items/"
-const SHEETS := {"crate": [32, 8], "blade": [24, 16], "rift": [16, 4]}
+const SHEETS := {"crate": [32, 8], "blade": [24, 16], "blade_falchion": [24, 16], "blade_sergeant": [24, 16], "rift": [16, 4]}
 static var _tex := {}
 
 static func _sheet(what: String) -> Texture2D:
@@ -126,16 +128,19 @@ static func frame_for(what: String, angle: float) -> int:
 		return int(Time.get_ticks_msec() / 130) % n
 	return posmod(roundi(angle / TAU * n), n)
 
-static func draw_thing(ci: CanvasItem, what: String, at: Vector2, angle: float = 0.0, alpha: float = 1.0) -> void:
+## `look` picks another sprite for the same kind of thing: "blade_falchion" or "blade_sergeant"
+## for a blade (the sword the guard carried; see Enemy.DROPPED_BLADES).
+static func draw_thing(ci: CanvasItem, what: String, at: Vector2, angle: float = 0.0, alpha: float = 1.0, look: String = "") -> void:
 	if what == "rift":
 		# Its light, under the stone.
 		var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.012)
 		ci.draw_circle(at, 10.0, Color(0.56, 0.88, 0.78, 0.18 * pulse * alpha))
 		ci.draw_circle(at, 6.0, Color(0.6, 0.95, 0.85, 0.22 * pulse * alpha))
-	var tex := _sheet(what) if SHEETS.has(what) else null
+	var sheet := look if SHEETS.has(look) else what
+	var tex := _sheet(sheet) if SHEETS.has(sheet) else null
 	if tex != null:
-		var size: int = SHEETS[what][0]
-		var src := Rect2(frame_for(what, angle) * size, 0, size, size)
+		var size: int = SHEETS[sheet][0]
+		var src := Rect2(frame_for(sheet, angle) * size, 0, size, size)
 		var half := Vector2(size, size) * 0.5
 		ci.draw_texture_rect_region(tex, Rect2((at - half).round(), Vector2(size, size)), src, Color(1, 1, 1, alpha))
 		return

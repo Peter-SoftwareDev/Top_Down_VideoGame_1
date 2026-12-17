@@ -28,6 +28,7 @@ from sprite_engine import Frame, put, col, lerp, add, RGB
 import people
 from people import DIRS, ANIMS, NFRAMES, HUMAN, BRUTE, BOSS, BLOAT
 import humans
+import weapons
 from humans import LOOKS, GEAR, limbs
 
 ROOT = st.ROOT
@@ -36,9 +37,9 @@ PREV = st.OUT
 COLS, ROWS = 8, len(DIRS) * len(ANIMS)
 # How the game stacks the human layers for each facing (keep in step with CharacterSprite.ORDER).
 LAYER_ORDER = {
-    "down": ["body", "feet", "torso", "hands", "back", "head"],
-    "right": ["back", "body", "feet", "torso", "hands", "head"],
-    "up": ["body", "feet", "torso", "hands", "back", "head"],
+    "down": ["body", "feet", "torso", "hands", "back", "weapon", "head"],
+    "right": ["back", "body", "feet", "torso", "hands", "weapon", "head"],
+    "up": ["body", "feet", "torso", "hands", "weapon", "back", "head"],
 }
 OUTLINE = np.array([13, 11, 20])
 
@@ -167,9 +168,11 @@ def gaoler_extras(F, J):
         F.polygon([(hx - w, hy - 6), (hx + w, hy - 6), (hx + w + 1.2, hy + 8), (hx - w - 1.2, hy + 8)], "dark_leather", 0.8, "apron", 1, round_px=1.4, curve=0.4)
         kx = hx + (R["waist_hw"] + 0.5 if d == "down" else R["side_waist"] - 1.0)
         F.ellipse((kx, hy + 1.5), 2.4, 2.4, "bronze", 0.6, "keyring", 1)
+    weapons.draw_held(F, J, "club", k=1.2)       # a heavy iron-banded club
 
 
 def gaoler_details(img, P, J):
+    weapons.held_details(img, J, "club", k=1.2)
     p = _dp(img, P)
     d = J["dir"]
     cx, cy = J["chest"]
@@ -201,6 +204,7 @@ def furnace_extras(F, J):
     hx2, hy2 = J["head"]
     rx, ry = R["head_r"]
     F.ellipse((hx2, hy2 - 1.8), rx + 0.6, ry - 1.4, "soot", 0.9, "cap", 1, max_y=hy2 - 1.0)
+    weapons.draw_held(F, J, "hammer")            # a smith's hammer
 
 
 def furnace_details(img, P, J):
@@ -235,9 +239,11 @@ def touched_extras(F, J):
         if d == "right" and ox > 1:
             continue
         F.polygon([(hx + ox - 0.9, hy - ry + 1.0), (hx + ox + 0.4, hy - ry - 3.2 - (k == 1) * 1.2), (hx + ox + 1.0, hy - ry + 1.2)], "rift", 0.95, "crown%d" % k, 1, round_px=0.5)
+    weapons.draw_held(F, J, "glass")             # a jagged blade of Rift-glass grown from the arm
 
 
 def touched_details(img, P, J):
+    weapons.held_details(img, J, "glass")
     p = _dp(img, P, layer=0)
     d = J["dir"]
     cx, cy = J["chest"]
@@ -672,7 +678,8 @@ def build(what):
         for slot in GEAR:
             # Tier 4 is guard-only: the Shieldbearer's nasal helm and brigandine, and the
             # sergeant's cloak and sash.
-            for t in ([0, 1, 2, 3] if slot == "hands" else [1, 2, 3, 4] if slot in ("head", "torso", "back") else [1, 2, 3]):
+            for t in ([0, 1, 2, 3] if slot == "hands" else [1, 2, 3, 4] if slot in ("head", "torso", "back")
+                      else range(1, len(weapons.TIERS)) if slot == "weapon" else [1, 2, 3]):
                 sheet(R, human_layer("prisoner", slot, t)).save(os.path.join(hum, f"{slot}_{t}.png"))
                 print("  human", slot, t)
     if "gaoler" in what:

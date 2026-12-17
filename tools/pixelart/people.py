@@ -58,6 +58,17 @@ def _foot_room(R, dy=1.0):
 
 for _R in (HUMAN, BRUTE, BOSS):
     _foot_room(_R)
+
+
+def _weapon_room(R, top, fw):
+    """Widen the frame and add headroom so a weapon held out in a thrust, or raised over the
+    head for a smash, stays inside it (the figure stays centred; the game's `lift` follows)."""
+    _foot_room(R, -top)
+    R["FW"], R["FH"], R["cx"] = fw, R["FH"] + top, fw / 2.0
+
+
+_weapon_room(HUMAN, 12, 48)      # 32x44 -> 48x56
+_weapon_room(BRUTE, 8, 56)       # 40x52 -> 56x60
 BLOAT = dict(BOSS, chest_hw=10.4, waist_hw=11.6, hip_hw=5.8, side_chest=8.0, side_waist=9.6,
              head_r=(5.0, 5.0), arm_r=(3.4, 2.4), leg_r=(4.0, 2.6), hand_r=2.6)
 

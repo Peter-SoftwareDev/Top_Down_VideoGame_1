@@ -7,6 +7,8 @@ const LIFE := 30.0
 const MAX_BLADES := 6
 
 var kind := "blade"
+## Which sprite it lies as (Thrown.SHEETS): a falchion, a sergeant's sword. "" = the kind's own.
+var look := ""
 var life := LIFE
 var _angle := 0.0
 
@@ -27,7 +29,7 @@ func _draw() -> void:
 	draw_set_transform(Vector2(0, 3), 0.0, Vector2(1.0, 0.4))
 	draw_circle(Vector2.ZERO, 9.0, Color(0, 0, 0, 0.3 * a))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	load("res://scripts/Thrown.gd").draw_thing(self, kind, Vector2.ZERO, _angle, a)
+	load("res://scripts/Thrown.gd").draw_thing(self, kind, Vector2.ZERO, _angle, a, look)
 
 ## How many blades are lying about (a cap, so the floor doesn't fill with them).
 static func blades_lying(tree: SceneTree) -> int:

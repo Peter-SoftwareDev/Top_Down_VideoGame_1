@@ -6,6 +6,7 @@ keeps only its own frontmost pixels, so layers stack in the game exactly as rend
 import math
 import numpy as np
 from sprite_engine import Frame, put, col, lerp, add, RGB
+import weapons
 
 # What each body looks like: period clothing in undyed and plant-dyed cloth.
 LOOKS = {
@@ -734,7 +735,13 @@ def draw_foot_gear(F, J, tier):
             draw_foot(F, J, L, "dark_iron", 1, z + 0.05, "sabaton_" + sl, grow=0.45)
 
 
-GEAR = {"back": draw_back, "head": draw_head_gear, "torso": draw_torso_gear, "hands": draw_hand_gear, "feet": draw_foot_gear}
+def draw_weapon(F, J, tier):
+    """The weapon in his hand (tier = index in weapons.TIERS), held to suit the pose."""
+    weapons.draw_held(F, J, weapons.TIERS[tier])
+
+
+GEAR = {"back": draw_back, "head": draw_head_gear, "torso": draw_torso_gear, "hands": draw_hand_gear, "feet": draw_foot_gear,
+        "weapon": draw_weapon}
 
 
 def _tone_of(mat):
@@ -771,6 +778,9 @@ def gear_details(img, P, J, slot, tier):
     """Hand-placed touches on a gear layer: lacing, belts, rivets, the key, trims, cross-garters."""
     d = J["dir"]
     on = P.mask(layer=1)
+    if slot == "weapon":
+        weapons.held_details(img, J, weapons.TIERS[tier], on=on)
+        return
     def p(x, y, c):
         x, y = int(round(x)), int(round(y))
         if 0 <= y < img.shape[0] and 0 <= x < img.shape[1] and on[y, x]:

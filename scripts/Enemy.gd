@@ -16,6 +16,14 @@ const Sfx = preload("res://scripts/Sfx.gd")
 const CharacterSprite = preload("res://scripts/CharacterSprite.gd")
 const Body = preload("res://scripts/Body.gd")
 const GUARD_GEAR := {"back": 2, "head": 2, "torso": 2, "hands": 2, "feet": 3}
+## What a man carries: the "weapon" gear tier (tools/pixelart/weapons.py TIERS), by name.
+const WEAPON_TIERS := {"sword": 1, "falchion": 2, "axe": 3, "mace": 4, "cudgel": 5, "spear": 6, "sergeant": 7,
+	"short_spear": 8, "crossbow": 9}
+## A basic guard's weapon, picked when he's made: mostly swords, some axes, maces, cudgels, spears.
+const GUARD_WEAPONS := ["sword", "sword", "sword", "falchion", "falchion", "axe", "mace", "cudgel", "spear"]
+## Swords can be left behind for you to throw; each lies on the floor as its own sprite
+## (Thrown.SHEETS). An axe, a mace, a cudgel or a spear isn't dropped.
+const DROPPED_BLADES := {"sword": "blade", "falchion": "blade_falchion", "sergeant": "blade_sergeant"}
 ## The Gaolwarden's men share a uniform but not a face: each guard wears one of these bodies
 ## (skin, hair, beard and scars differ; tools/pixelart/humans.py GUARD_FACES).
 const GUARD_FACES := ["guard", "guard_1", "guard_2", "guard_3", "guard_4", "guard_5"]
@@ -193,6 +201,7 @@ var thrown_t := 0.0
 ## How high a held man is lifted off his shadow, in pixels.
 const HELD_RAISE := 6.0
 var drops_blade := true
+var _drops_blade_now := false
 const Grabbable = preload("res://scripts/Grabbable.gd")
 const BLADE_CHANCE := 0.35
 ## Flinch: the sprite jolts back along a blow for a moment (purely visual).
@@ -321,9 +330,12 @@ func _ready() -> void:
 ## Leave a body behind, with the same look as this guard.
 func _spawn_body() -> void:
 	var b := Body.new()
+	_drops_blade_now = _roll_blade_drop()
 	if sprite != null:
 		b.look = {"body": sprite.body, "gear": sprite.gear.duplicate(), "dyes": sprite.dyes.duplicate(), "sheet_path": sprite.sheet_path,
 			"frame_size": sprite.frame_size, "lift": sprite.lift}
+		if _drops_blade_now:
+			b.look.gear.erase("weapon")   # It's lying beside him instead.
 	b.weight = _body_weight()
 	b.radius = radius
 	b.position = global_position
@@ -340,7 +352,18 @@ func _make_sprite() -> Node2D:
 	var face: String = GUARD_FACES.pick_random()
 	s.body = face
 	s.gear = GUARD_GEAR.duplicate()
+	s.gear["weapon"] = WEAPON_TIERS[GUARD_WEAPONS.pick_random()]
 	return s
+
+## What he has in his hand ("sword", "axe"... or "" for nothing drawn: a hound, the Gaoler).
+func weapon_kind() -> String:
+	if sprite == null or not ("gear" in sprite):
+		return ""
+	var tier := int(sprite.gear.get("weapon", 0))
+	for k: String in WEAPON_TIERS:
+		if WEAPON_TIERS[k] == tier:
+			return k
+	return ""
 
 func _update_sprite(delta: float) -> void:
 	if sprite == null:
@@ -1624,14 +1647,20 @@ func break_free(shove: bool = true) -> void:
 		Fx.ring(self, global_position, radius + 14.0, Color(1.0, 0.5, 0.4, 0.8))
 		_voice("shout", -4.0)
 
+## Does he leave his sword behind? Decided as he falls (his body then lies without it).
+## Only a sword: an axe, a mace, a cudgel or a spear stays with him.
+func _roll_blade_drop() -> bool:
+	if not hunting or not drops_blade or not DROPPED_BLADES.has(weapon_kind()) or randf() >= BLADE_CHANCE:
+		return false
+	return Grabbable.blades_lying(get_tree()) < Grabbable.MAX_BLADES and Fx.hazard_at(self, global_position) == ""
+
 ## What he leaves behind to throw: sometimes his blade.
 func _drop_spoils() -> void:
-	if not hunting or not drops_blade or randf() >= BLADE_CHANCE:
-		return
-	if Grabbable.blades_lying(get_tree()) >= Grabbable.MAX_BLADES or Fx.hazard_at(self, global_position) != "":
+	if not _drops_blade_now:
 		return
 	var g := Grabbable.new()
 	g.kind = "blade"
+	g.look = DROPPED_BLADES[weapon_kind()]
 	g.position = global_position + Vector2(randf_range(-10, 10), 6)
 	get_parent().add_child(g)
 
@@ -1901,6 +1930,8 @@ func _apply_look() -> void:
 	var g: Dictionary = sprite.gear.duplicate()
 	var changes: Dictionary = look.get("gear", {})
 	for slot in changes:
+		if slot == "weapon" and not GUARD_WEAPONS.has(weapon_kind()):
+			continue   # A sergeant's sword is for a swordsman, not a crossbowman or a Shieldbearer.
 		if int(changes[slot]) < 0:
 			g.erase(slot)
 		else:
