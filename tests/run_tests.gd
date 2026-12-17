@@ -11,6 +11,7 @@ const PlayerScript = preload("res://scripts/Player.gd")
 const Fx = preload("res://scripts/Fx.gd")
 const Bolt = preload("res://scripts/Bolt.gd")
 const Grabbable = preload("res://scripts/Grabbable.gd")
+const GuardArms = preload("res://scripts/GuardArms.gd")
 const Arsenal = preload("res://scripts/Arsenal.gd")
 const MusicScript = preload("res://scripts/Music.gd")
 const Temperament = preload("res://scripts/Temperament.gd")
@@ -1267,6 +1268,7 @@ func _run() -> void:
 	await _grab_and_throw()
 	_grab_art()
 	await _warden_vs_prisoners()
+	await _guard_arms()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -4272,3 +4274,70 @@ func _warden_vs_prisoners() -> void:
 	_check("a pack of prisoners wears the Gaolwarden down, but can't kill him alone", not gw.is_dying() and gw.health < hp0 and gw.health > hp0 / 4, [hp0, gw.health])
 	scene.debug_panel.clear_wave()
 	await _step(5)
+
+## Guards fight by what they carry (GuardArms.gd).
+func _guard_arms() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	var defaults := {}
+	for path in ["res://scenes/Enemy.tscn", "res://scenes/Shieldbearer.tscn", "res://scenes/Crossbowman.tscn", "res://scenes/Gaoler.tscn", "res://scenes/FurnaceHand.tscn", "res://scenes/RiftTouched.tscn", "res://scenes/Hound.tscn"]:
+		var e = scene.debug_panel.spawn(path)
+		defaults[Temperament.kind_of(e)] = e.weapon
+		e.queue_free()
+	_check("every kind carries its own weapon by default (hounds none)",
+		defaults == {"Enemy": "sword", "Shieldbearer": "sword", "Crossbowman": "crossbow", "Gaoler": "club", "FurnaceHand": "hammer", "RiftTouched": "glass", "Hound": ""}, defaults)
+	var rng := RandomNumberGenerator.new()
+	var early := {}
+	var late := {}
+	for i in 200:
+		early[GuardArms.pick("Enemy", 1, rng)] = true
+		late[GuardArms.pick("Enemy", 8, rng)] = true
+	_check("wave 1 guards carry swords; later waves bring spears, axes, maces and cudgels too",
+		early.keys() == ["sword"] and late.has("spear") and late.has("axe") and late.has("mace") and late.has("cudgel"), [early.keys(), late.keys()])
+	await _step(2)
+	# Each profile against a swordsman.
+	var g = await _job_dummy("res://scenes/Enemy.tscn", p.global_position + Vector2(300, 0), Vector2.LEFT)
+	var sw := {"range": g.attack_range, "reach": g.lunge_reach(), "windup": g.windup_time, "recover": g.recover_time}
+	g.arm("spear")
+	_check("spear: strikes from further back, but is slow to recover; a narrow thrust",
+		g.attack_range > sw.range + 20.0 and g.lunge_reach() > sw.reach * 1.3 and g.recover_time > sw.recover and g.windup_tell() == "thrust" and not g.drops_blade,
+		[g.attack_range, g.lunge_reach(), g.recover_time, g.windup_tell()])
+	g.arm("axe")
+	_check("axe: a slower wind-up, a wide cleave", g.windup_time > sw.windup * 1.3 and g.windup_tell() == "heavy" and g.arm_dmg == 1, [g.windup_time, g.windup_tell()])
+	g.arm("glass")
+	_check("glass: fast and erratic", g.windup_time < sw.windup and g.feint_chance >= 0.5 and g.drops_blade, [g.windup_time, g.feint_chance])
+	g.arm("hammer")
+	_check("hammer: a slam where it comes down", g.windup_tell() == "slam" and g.arm_dmg == 1, g.windup_tell())
+	g.arm("sword")
+	_check("...and back to a sword: today's speed and reach, and a blade to drop",
+		is_equal_approx(g.attack_range, sw.range) and is_equal_approx(g.windup_time, sw.windup) and g.drops_blade, [g.attack_range, g.windup_time])
+	# Blows: an axe hits harder; a mace staggers you and cracks armour; a cudgel staggers less.
+	var results := {}
+	for w in ["sword", "axe", "mace", "cudgel"]:
+		g.arm(w)
+		p.god = false
+		p.health = 6
+		p.max_health = 6
+		p.armor = 2
+		p.armor_max = 2
+		p.invuln = 0.0
+		p.manacled = 0.0
+		p.dodge_time = 0.0
+		g.global_position = p.global_position + Vector2(24, 0)
+		g.lunge_dir = Vector2.LEFT
+		g.lunge_landed = false
+		g._set_state(g.State.LUNGE)
+		g._try_land_lunge()
+		results[w] = [6 + 2 - p.health - p.armor, p.manacled, p.armor]
+		p.god = true
+		g._set_state(g.State.ALERT)
+	_check("an axe hits for one more than a sword", results.axe[0] == results.sword[0] + 1, results)
+	_check("a mace staggers you and cracks armour; a cudgel staggers you less, and a sword not at all",
+		results.mace[1] > results.cudgel[1] and results.cudgel[1] > 0.0 and results.sword[1] == 0.0 and results.mace[2] < results.cudgel[2], results)
+	g.queue_free()
+	await _step(2)

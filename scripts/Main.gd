@@ -124,6 +124,8 @@ var temper_rng := RandomNumberGenerator.new()
 ## Wave modifiers (WaveMods.gd): offered for the next wave, chosen ones, and the wave's own.
 const WaveMods = preload("res://scripts/WaveMods.gd")
 var mod_rng := RandomNumberGenerator.new()
+const GuardArms = preload("res://scripts/GuardArms.gd")
+var arms_rng := RandomNumberGenerator.new()
 var mods_offered: Array = []
 var mods_next: Array = []
 var mods_active: Array = []
@@ -562,8 +564,12 @@ func toggle_mod(id: String) -> void:
 		mods_next.append(id)
 	Sfx.ui(self, "coins" if mods_next.has(id) else "ui", -6.0)
 
-## Wave-dependent stats for a hunter about to join.
+## Wave-dependent stats for a hunter about to join, and what he carries (GuardArms.gd).
 func _dress_for_wave(e: Node, sc: Variant) -> void:
+	if sc is PackedScene:
+		var w := GuardArms.pick((sc as PackedScene).resource_path.get_file().get_basename(), wave, arms_rng)
+		if w != "":
+			e.weapon = w
 	if sc == GUARD_SCENE:
 		e.max_health = 3 + wave / 4
 		e.footing_max = 4.0 + floorf(wave / 8.0)   # Steadier men later on.

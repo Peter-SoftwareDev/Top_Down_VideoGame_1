@@ -1763,6 +1763,21 @@ func yank(push: Vector2) -> void:
 	collision_mask = L.PLAYER_KNOCK_MASK
 
 ## Shackled: half speed and no dodging for `t` seconds.
+## A blunt blow (a mace, a cudgel, a hammer; GuardArms.gd): dazed for `t` seconds, slowed and
+## unable to dodge, like a manacle but shorter.
+func stagger(t: float) -> void:
+	if is_dead or god:
+		return
+	manacled = maxf(manacled, t)
+	Fx.ring(self, global_position + Vector2(0, -20), 18.0, Color(0.9, 0.9, 0.6, 0.9))
+
+## A mace cracks armour as well as hurting: `n` points of it gone before the blow lands.
+func crack_armour(n: int) -> void:
+	if armor <= 0 or god or invuln > 0.0 or dodge_time > 0.0:
+		return
+	armor = maxi(armor - n, 0)
+	Fx.popup(self, global_position + Vector2(0, -50), "CRACK", Color(0.75, 0.8, 0.9))
+
 func manacle(t: float) -> void:
 	if is_dead or god:
 		return
