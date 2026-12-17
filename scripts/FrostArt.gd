@@ -6,6 +6,9 @@ extends RefCounted
 ##       a sheet of ice: an irregular round patch tiled with the ice texture in world space,
 ##       a frosty rim and a moving glint. thaw (0..1) is the warning before it breaks: the
 ##       cracks spread over it, it darkens and turns glassy, and the rim breaks up.
+##   FrostArt.draw_hole(ci, centre, radius, water, seed)
+##       a hole melted through the ice (by fire or steam): water (or wet floor) showing through
+##       a ragged, broken edge, with a darker ring of meltwater round it.
 ##   FrostArt.draw_frost_motes(ci, centre, radius, t)
 ##       a few drifting motes of frost (round a frozen man, or over fresh ice).
 ##
@@ -76,3 +79,31 @@ static func draw_frost_motes(ci: CanvasItem, centre: Vector2, radius: float, t: 
 		var life := fposmod(t * 0.6 + ph * 0.31, 1.0)
 		var p := centre + Vector2(cos(ph) * radius * 0.7, sin(ph) * radius * 0.35) + Vector2(sin(t * 2.0 + ph) * 2.0, -life * 14.0)
 		ci.draw_rect(Rect2(p.round(), Vector2.ONE * (2.0 if i % 3 == 0 else 1.0)), Color(RIM.r, RIM.g, RIM.b, 0.9 * (1.0 - life)))
+
+static func draw_hole(ci: CanvasItem, centre: Vector2, radius: float, water: bool = true, seed: int = 0) -> void:
+	# The broken edge: much rougher than a patch's rim (ice snaps, it doesn't curve).
+	var n := 18
+	var pts := PackedVector2Array()
+	for i in n:
+		var a := TAU * i / n
+		var jag := 0.78 + 0.22 * fposmod(sin(float(i * 37 + seed) * 12.9898) * 43758.5453, 1.0)
+		pts.append(centre + Vector2.from_angle(a) * radius * jag)
+	# Meltwater soaking the ice round it.
+	ci.draw_circle(centre, radius * 1.22, Color(DEEP.r, DEEP.g, DEEP.b, 0.35))
+	# What shows through: dark water with a slow ripple, or bare wet floor.
+	if water:
+		ci.draw_colored_polygon(pts, Color(0.07, 0.14, 0.2, 0.92))
+		var t := Time.get_ticks_msec() * 0.001 + seed
+		var k := fposmod(t * 0.5, 1.0)
+		ci.draw_arc(centre, radius * (0.2 + 0.5 * k), 0.0, TAU, 20, Color(0.5, 0.65, 0.78, 0.35 * (1.0 - k)), 1.0)
+	else:
+		ci.draw_colored_polygon(pts, Color(0.08, 0.07, 0.08, 0.55))
+	# The broken lip: a bright edge of ice, with a splinter or two lying in the hole.
+	var closed := pts.duplicate()
+	closed.append(pts[0])
+	ci.draw_polyline(closed, Color(RIM.r, RIM.g, RIM.b, 0.85), 1.5)
+	for i in range(0, n, 6):
+		var a := TAU * (i + 0.5) / n
+		var p := centre + Vector2.from_angle(a) * radius * 0.55
+		var d := Vector2.from_angle(a + 1.3) * 2.5
+		ci.draw_colored_polygon(PackedVector2Array([p - d, p + d.orthogonal() * 0.5, p + d]), Color(0.8, 0.88, 0.95, 0.8))
