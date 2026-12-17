@@ -7,7 +7,8 @@ extends Node2D
 ## shades them. Change gear with set_gear() and the look updates immediately.
 ## Non-human characters use one ready-made sheet (sheet_path) instead.
 ##
-## Sheet layout (from tools/pixelart/characters.py): 8 columns x 48 rows. For each direction
+## Sheet layout (from tools/pixelart/characters.py): 8 columns x 48 rows of 48x56 frames for
+## humans (wide and tall enough for a weapon held out or raised). For each direction
 ## (down, up, right; left = right mirrored): idle(4), walk(8), crouch(4), strike(3), kick(4),
 ## slash(4), thrust(4), smash(4), then grab and throw: grab(4), carry(4), carry_walk(8),
 ## carry_over(4), carry_over_walk(8), heave(4), held(4), tumble(4).
@@ -31,9 +32,9 @@ const CARRIES := ["carry", "carry_over"]
 ## tools/pixelart/humans.py), so the order only settles gear against gear. Facing you, the
 ## cloak comes after the torso and hands: what shows of it is the drape over the shoulders.
 const ORDER := {
-	"down": ["body", "feet", "torso", "hands", "back", "head"],
-	"right": ["back", "body", "feet", "torso", "hands", "head"],
-	"up": ["body", "feet", "torso", "hands", "back", "head"],
+	"down": ["body", "feet", "torso", "hands", "back", "weapon", "head"],
+	"right": ["back", "body", "feet", "torso", "hands", "weapon", "head"],
+	"up": ["body", "feet", "torso", "hands", "weapon", "back", "head"],
 }
 const OUTLINE := Color(0.051, 0.043, 0.078)
 
@@ -42,9 +43,9 @@ const OUTLINE := Color(0.051, 0.043, 0.078)
 @export var body: String = "prisoner"
 ## A ready-made sheet for non-humans (the Gaoler, hounds). Leave empty for a layered human.
 @export_file("*.png") var sheet_path: String = ""
-@export var frame_size: Vector2i = Vector2i(32, 44)
+@export var frame_size: Vector2i = Vector2i(48, 56)
 ## How far above the node's origin the sprite's centre sits (feet near the origin).
-@export var lift: float = 15.0
+@export var lift: float = 21.0
 
 var gear := {}
 ## Cloth dyes per layer: slot -> [hue 0..1 (or < 0 to keep the hue), saturation x, value x].
@@ -68,7 +69,7 @@ func _ready() -> void:
 	add_child(_sprite)
 	rebuild()
 
-## Equip `tier` in `slot` (back, head, torso, hands, feet). Tier < 0 removes it.
+## Equip `tier` in `slot` (back, head, torso, hands, feet, weapon). Tier < 0 removes it.
 func set_gear(slot: String, tier: int) -> void:
 	if tier < 0:
 		gear.erase(slot)

@@ -28,8 +28,19 @@ func _ready() -> void:
 
 func _make_sprite() -> Node2D:
 	var s := CharacterSprite.new()
-	s.sheet_path = "res://assets/art/chars/furnace_hand.png"
+	s.sheet_path = SHEETS.get(weapon, SHEETS.hammer)
 	return s
+
+## A furnace hand carries a smith's hammer or a pair of tongs: one sheet each.
+const SHEETS := {"hammer": "res://assets/art/chars/furnace_hand.png", "tongs": "res://assets/art/chars/furnace_hand_tongs.png"}
+
+func _arm_sprite() -> void:
+	if sprite == null:
+		return
+	var path: String = SHEETS.get(weapon, SHEETS.hammer)
+	if sprite.sheet_path != path:
+		sprite.sheet_path = path
+		sprite.rebuild()
 
 func ignite() -> void:
 	pass   # Fireproof.

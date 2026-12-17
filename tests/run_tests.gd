@@ -11,6 +11,7 @@ const PlayerScript = preload("res://scripts/Player.gd")
 const Fx = preload("res://scripts/Fx.gd")
 const Bolt = preload("res://scripts/Bolt.gd")
 const Grabbable = preload("res://scripts/Grabbable.gd")
+const GuardArms = preload("res://scripts/GuardArms.gd")
 const Arsenal = preload("res://scripts/Arsenal.gd")
 const MusicScript = preload("res://scripts/Music.gd")
 const Temperament = preload("res://scripts/Temperament.gd")
@@ -1266,11 +1267,13 @@ func _run() -> void:
 	await _wave_mods()
 	await _grab_and_throw()
 	_grab_art()
+	await _weapon_art()
 	await _warden_vs_prisoners()
 	_upgrade_symbols()
 	await _controls_and_options()
 	await _main_menu()
 	await _tutorial_steps()
+	await _guard_arms()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -4207,9 +4210,9 @@ func _grab_art() -> void:
 	var CS: Script = load("res://scripts/CharacterSprite.gd")
 	var Assets: Script = load("res://scripts/Assets.gd")
 	var anims: Array = CS.ANIMS
-	var sheets := {"res://assets/art/chars/human/body_prisoner.png": Vector2i(32, 44),
-		"res://assets/art/chars/human/body_guard.png": Vector2i(32, 44),
-		"res://assets/art/chars/gaoler.png": Vector2i(40, 52),
+	var sheets := {"res://assets/art/chars/human/body_prisoner.png": Vector2i(48, 56),
+		"res://assets/art/chars/human/body_guard.png": Vector2i(48, 56),
+		"res://assets/art/chars/gaoler.png": Vector2i(56, 60),
 		"res://assets/art/chars/hound.png": Vector2i(40, 28)}
 	var new_anims := ["grab", "carry", "carry_walk", "carry_over", "carry_over_walk", "heave", "held", "tumble"]
 	for path: String in sheets:
@@ -4348,6 +4351,95 @@ func _main_menu() -> void:
 ## The tutorial: one step at a time, each ticked off when done; no waves, no harm.
 func _tutorial_steps() -> void:
 	MainScript.tutorial = true
+
+## W1. Guards are armed: every weapon layer shows in every frame a guard plays (all three
+## facings, every attack), the sprite follows his weapon (Enemy.weapon, GuardArms.gd), a
+## sergeant has the better sword, the wind-up shows which weapon is coming, and a dropped blade
+## lies as the one he carried.
+func _weapon_art() -> void:
+	var CS: Script = load("res://scripts/CharacterSprite.gd")
+	var Assets: Script = load("res://scripts/Assets.gd")
+	var EnemyScript: Script = load("res://scripts/Enemy.gd")
+	var anims: Array = CS.ANIMS
+	var played := ["idle", "walk", "crouch", "strike", "kick", "slash", "thrust", "smash", "held", "tumble"]
+	for w: String in EnemyScript.WEAPON_LAYERS:
+		var path := "res://assets/art/chars/human/weapon_%d.png" % EnemyScript.WEAPON_LAYERS[w]
+		var img: Image = Assets.image(path)
+		var empty: Array[String] = []
+		if img == null or img.get_size() != Vector2i(CS.COLS * 48, CS.ROWS * 56):
+			_check("the %s layer is a full sheet" % w, false, img.get_size() if img else "missing")
+			continue
+		for di in CS.DIRS.size():
+			for a: String in played:
+				var row: int = di * anims.size() + anims.find(a)
+				for f in int(CS.NFRAMES[a]):
+					if not _has_pixels(img, Rect2i(f * 48, row * 56, 48, 56)):
+						empty.append("%s %s %d" % [CS.DIRS[di], a, f])
+		_check("the %s is in his hand in every frame he plays" % w, empty.is_empty(), empty)
+	var tongs: Image = Assets.image("res://assets/art/chars/furnace_hand_tongs.png")
+	_check("a furnace hand with tongs has his own sheet", tongs != null and tongs.get_size() == Vector2i(CS.COLS * 48, CS.ROWS * 56), tongs.get_size() if tongs else "missing")
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	var p = scene.player
+	p.god = true
+	var home: Vector2 = p.global_position
+	var g = await _job_dummy("res://scenes/Enemy.tscn", home + Vector2(120, 0), Vector2.LEFT)
+	var drawn := {}
+	for w in ["sword", "spear", "axe", "mace", "cudgel"]:
+		g.arm(w)
+		drawn[w] = g.sprite.gear.get("weapon", 0)
+	_check("a guard is drawn with the weapon he fights with", drawn == {"sword": 1, "spear": 6, "axe": 3, "mace": 4, "cudgel": 5}, drawn)
+	var poses := {}
+	for w in ["sword", "spear", "axe", "mace"]:
+		g.arm(w)
+		g._set_state(g.State.WINDUP)
+		g._update_sprite(0.016)
+		poses[w] = g.sprite.anim
+	g._set_state(g.State.ALERT)
+	_check("the wind-up shows what's coming: a cut, a long thrust, an axe raised high, a mace cocked back",
+		poses == {"sword": "strike", "spear": "thrust", "axe": "smash", "mace": "slash"}, poses)
+	g.arm("sword")
+	g.set_temperament("sergeant")
+	_check("...and a sergeant has the better sword", g.weapon_look() == "sergeant" and g.sprite.gear.get("weapon") == 7, g.weapon_look())
+	g.arm("axe")
+	var any_axe := false
+	for i in 40:
+		any_axe = any_axe or g._roll_blade_drop()
+	g.arm("sword")
+	var any_sword := false
+	for i in 40:
+		any_sword = any_sword or g._roll_blade_drop()
+	_check("an axe is never left to throw; a sword sometimes is", not any_axe and any_sword, [any_axe, any_sword])
+	g._drops_blade_now = true
+	g._drop_spoils()
+	var lying := ""
+	for n in get_nodes_in_group("grabbable"):
+		lying = n.look
+	_check("...and the sergeant's sword lies on the floor as his gilt sword", lying == "blade_sergeant", lying)
+	var sb = await _job_dummy("res://scenes/Shieldbearer.tscn", home + Vector2(-120, 0), Vector2.RIGHT)
+	sb.arm("spear")
+	var xb = await _job_dummy("res://scenes/Crossbowman.tscn", home + Vector2(0, 120), Vector2.UP)
+	var fh = await _job_dummy("res://scenes/FurnaceHand.tscn", home + Vector2(0, -120), Vector2.DOWN)
+	fh.arm("tongs")
+	_check("a Shieldbearer's spear is a short one, a crossbowman holds his crossbow, a furnace hand his tongs",
+		sb.sprite.gear.get("weapon") == 8 and xb.sprite.gear.get("weapon") == 9 and fh.sprite.sheet_path.ends_with("furnace_hand_tongs.png"),
+		[sb.sprite.gear.get("weapon"), xb.sprite.gear.get("weapon"), fh.sprite.sheet_path])
+	var Th: Script = load("res://scripts/Thrown.gd")
+	var missing: Array = []
+	for k: String in EnemyScript.DROP_LOOKS:
+		if not Th.SHEETS.has(EnemyScript.DROP_LOOKS[k]):
+			missing.append(k)
+	_check("every blade that can be dropped has its sprite", missing.is_empty(), missing)
+	for n in [g, sb, xb, fh]:
+		n.queue_free()
+	for n in get_nodes_in_group("grabbable"):
+		n.queue_free()
+	await _step(4)
+
+
+## Guards fight by what they carry (GuardArms.gd).
+func _guard_arms() -> void:
 	MainScript.use_test_room = false
 	await _combat_scene()
 	MainScript.use_test_room = true
@@ -4394,3 +4486,63 @@ func _tutorial_steps() -> void:
 	_check("...then you're ready: Fight or the menu", tut.current() == "done" and tut._end != null, tut.current())
 	_check("...and no wave came while you practised", scene.wave == 0, scene.wave)
 	MainScript.tutorial = false
+
+	p.god = true
+	scene.wave_break = 1e9
+	var defaults := {}
+	for path in ["res://scenes/Enemy.tscn", "res://scenes/Shieldbearer.tscn", "res://scenes/Crossbowman.tscn", "res://scenes/Gaoler.tscn", "res://scenes/FurnaceHand.tscn", "res://scenes/RiftTouched.tscn", "res://scenes/Hound.tscn"]:
+		var e = scene.debug_panel.spawn(path)
+		defaults[Temperament.kind_of(e)] = e.weapon
+		e.queue_free()
+	_check("every kind carries its own weapon by default (hounds none)",
+		defaults == {"Enemy": "sword", "Shieldbearer": "sword", "Crossbowman": "crossbow", "Gaoler": "club", "FurnaceHand": "hammer", "RiftTouched": "glass", "Hound": ""}, defaults)
+	var rng := RandomNumberGenerator.new()
+	var early := {}
+	var late := {}
+	for i in 200:
+		early[GuardArms.pick("Enemy", 1, rng)] = true
+		late[GuardArms.pick("Enemy", 8, rng)] = true
+	_check("wave 1 guards carry swords; later waves bring spears, axes, maces and cudgels too",
+		early.keys() == ["sword"] and late.has("spear") and late.has("axe") and late.has("mace") and late.has("cudgel"), [early.keys(), late.keys()])
+	await _step(2)
+	# Each profile against a swordsman.
+	var g = await _job_dummy("res://scenes/Enemy.tscn", p.global_position + Vector2(300, 0), Vector2.LEFT)
+	var sw := {"range": g.attack_range, "reach": g.lunge_reach(), "windup": g.windup_time, "recover": g.recover_time}
+	g.arm("spear")
+	_check("spear: strikes from further back, but is slow to recover; a narrow thrust",
+		g.attack_range > sw.range + 20.0 and g.lunge_reach() > sw.reach * 1.3 and g.recover_time > sw.recover and g.windup_tell() == "thrust" and not g.drops_blade,
+		[g.attack_range, g.lunge_reach(), g.recover_time, g.windup_tell()])
+	g.arm("axe")
+	_check("axe: a slower wind-up, a wide cleave", g.windup_time > sw.windup * 1.3 and g.windup_tell() == "heavy" and g.arm_dmg == 1, [g.windup_time, g.windup_tell()])
+	g.arm("glass")
+	_check("glass: fast and erratic", g.windup_time < sw.windup and g.feint_chance >= 0.5 and g.drops_blade, [g.windup_time, g.feint_chance])
+	g.arm("hammer")
+	_check("hammer: a slam where it comes down", g.windup_tell() == "slam" and g.arm_dmg == 1, g.windup_tell())
+	g.arm("sword")
+	_check("...and back to a sword: today's speed and reach, and a blade to drop",
+		is_equal_approx(g.attack_range, sw.range) and is_equal_approx(g.windup_time, sw.windup) and g.drops_blade, [g.attack_range, g.windup_time])
+	# Blows: an axe hits harder; a mace staggers you and cracks armour; a cudgel staggers less.
+	var results := {}
+	for w in ["sword", "axe", "mace", "cudgel"]:
+		g.arm(w)
+		p.god = false
+		p.health = 6
+		p.max_health = 6
+		p.armor = 2
+		p.armor_max = 2
+		p.invuln = 0.0
+		p.manacled = 0.0
+		p.dodge_time = 0.0
+		g.global_position = p.global_position + Vector2(24, 0)
+		g.lunge_dir = Vector2.LEFT
+		g.lunge_landed = false
+		g._set_state(g.State.LUNGE)
+		g._try_land_lunge()
+		results[w] = [6 + 2 - p.health - p.armor, p.manacled, p.armor]
+		p.god = true
+		g._set_state(g.State.ALERT)
+	_check("an axe hits for one more than a sword", results.axe[0] == results.sword[0] + 1, results)
+	_check("a mace staggers you and cracks armour; a cudgel staggers you less, and a sword not at all",
+		results.mace[1] > results.cudgel[1] and results.cudgel[1] > 0.0 and results.sword[1] == 0.0 and results.mace[2] < results.cudgel[2], results)
+	g.queue_free()
+	await _step(2)

@@ -29,6 +29,10 @@ func _make_sprite() -> Node2D:
 	s.gear = {"head": 4, "torso": 4, "hands": 2, "feet": 3}
 	return s
 
+## Behind a shield, a spear is a short one.
+func weapon_look() -> String:
+	return "short_spear" if weapon == "spear" else super.weapon_look()
+
 ## Hit from the side or behind, he swings round to put the shield in your face a moment later.
 const TURN_DELAY := 0.3
 var _turn_t := 0.0

@@ -93,6 +93,7 @@ var held: Node = null       # A man, while you hold him.
 ## hands (the carry_over animation) hold it from below.
 const HOLD_OVER := {"crate": -46.0, "blade": -38.0, "rift": -40.0}
 var held_thing := ""        # Or a thing: "crate", "blade", "rift".
+var held_look := ""         # Which sprite it shows (a sergeant's sword, glass): Thrown.draw_thing.
 var grab_target: Node = null   # What a grab would take right now (a hand shows over it).
 const SWING_FX_TIME := 0.15
 const HURT_FRICTION := 1400.0
@@ -1262,10 +1263,12 @@ func try_grab() -> bool:
 		Sfx.play(self, "hit_blunt", Vector2.INF, -6.0, 0.8)
 	elif t.is_in_group("crate"):
 		held_thing = "crate"
+		held_look = ""
 		t.queue_free()
 		Sfx.play(self, "crate_hit", Vector2.INF, -4.0)
 	else:
 		held_thing = t.kind
+		held_look = String(t.get("look")) if t.get("look") != null else ""
 		t.queue_free()
 		Sfx.play(self, "equip", Vector2.INF, -4.0)
 	return true
@@ -1285,10 +1288,12 @@ func throw_held() -> void:
 	else:
 		var t := Thrown.new()
 		t.kind = held_thing
+		t.look = held_look
 		t.dir = aim
 		t.position = global_position + aim * 16.0
 		get_parent().add_child(t)
 		held_thing = ""
+		held_look = ""
 
 ## Let go without throwing (a dodge): a man shakes free; a thing drops at your feet.
 func drop_held() -> void:
@@ -1300,9 +1305,11 @@ func drop_held() -> void:
 	elif held_thing != "":
 		var g := Grabbable.new()
 		g.kind = held_thing
+		g.look = held_look
 		g.position = global_position + aim * 14.0
 		get_parent().add_child(g)
 		held_thing = ""
+		held_look = ""
 
 # --- Committed attacks ---------------------------------------------------------------
 
@@ -1763,6 +1770,21 @@ func yank(push: Vector2) -> void:
 	collision_mask = L.PLAYER_KNOCK_MASK
 
 ## Shackled: half speed and no dodging for `t` seconds.
+## A blunt blow (a mace, a cudgel, a hammer; GuardArms.gd): dazed for `t` seconds, slowed and
+## unable to dodge, like a manacle but shorter.
+func stagger(t: float) -> void:
+	if is_dead or god:
+		return
+	manacled = maxf(manacled, t)
+	Fx.ring(self, global_position + Vector2(0, -20), 18.0, Color(0.9, 0.9, 0.6, 0.9))
+
+## A mace cracks armour as well as hurting: `n` points of it gone before the blow lands.
+func crack_armour(n: int) -> void:
+	if armor <= 0 or god or invuln > 0.0 or dodge_time > 0.0:
+		return
+	armor = maxi(armor - n, 0)
+	Fx.popup(self, global_position + Vector2(0, -50), "CRACK", Color(0.75, 0.8, 0.9))
+
 func manacle(t: float) -> void:
 	if is_dead or god:
 		return
@@ -1930,7 +1952,7 @@ func _draw_overlay() -> void:
 		o.draw_arc(at, 9.5, 0.0, TAU, 24, Color(0.93, 0.84, 0.62, 0.85), 1.5)
 		Icons.draw(o, "hands", at, 0.8)
 	if held_thing != "":
-		Thrown.draw_thing(o, held_thing, Vector2(0, HOLD_OVER.get(held_thing, -40.0)))
+		Thrown.draw_thing(o, held_thing, Vector2(0, HOLD_OVER.get(held_thing, -40.0)), 0.0, 1.0, held_look)
 	var hand := Vector2(0, -9)   # Weapons are held at chest height.
 	var alpha := 1.0
 	# Where the weapon points right now, and how far it's pushed out (the pike's lunge).
