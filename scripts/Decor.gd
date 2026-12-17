@@ -6,10 +6,13 @@ extends Node2D
 ## tools/pixelart/decor.py): "floor" kinds lie flat and centred on the node; "stand" kinds stand
 ## with their bottom edge on the node; "wall" kinds hang on a wall's face, bottom edge on the
 ## node. Some have a low solid base (you walk round them, guards see over them) and candles and
-## lanterns give off a little light. Purely decorative otherwise: nothing to pick up or break.
+## lanterns give off a little light. Those lights can be kicked (every flame you can see can):
+## candles are knocked flat and snuffed, a candelabra or a lantern post goes over and spills
+## its flame (it lights straw and oil there). They're set back between waves (rearm).
 
 const L = preload("res://scripts/Layers.gd")
 const Assets = preload("res://scripts/Assets.gd")
+const Sfx = preload("res://scripts/Sfx.gd")
 const Fx = preload("res://scripts/Fx.gd")
 const DIR := "res://assets/art/decor/"
 
@@ -28,6 +31,10 @@ static var _tex: Dictionary = {}
 
 var light: PointLight2D
 var _t := 0.0
+## Kicked over (a light): snuffed and lying down until the next wave.
+var knocked := false
+## Used by the player's kick (see Player._in_arc).
+var radius := 12.0
 
 static func meta() -> Dictionary:
 	if _meta.is_empty():
@@ -95,6 +102,7 @@ func _ready() -> void:
 		light.height = 20.0
 		light.position = Vector2(0, -_size().y * 0.7)
 		add_child(light)
+		add_to_group("kickable")
 		set_process(true)
 	else:
 		set_process(false)
@@ -103,6 +111,33 @@ func _process(delta: float) -> void:
 	_t += delta
 	if light != null:
 		light.energy = 0.75 + 0.08 * sin(_t * 9.0) + 0.05 * sin(_t * 23.0)
+
+## Kicked: a light goes over. Returns true if anything happened.
+func kicked(dir: Vector2, _by: Node = null) -> bool:
+	if light == null or knocked:
+		return false
+	knocked = true
+	light.enabled = false
+	var side := 1.0 if dir.x >= 0.0 else -1.0
+	var tall := _size().y > 24.0
+	if tall:
+		rotation = side * 1.35   # Over it goes, the way you kicked.
+	Sfx.play(self, "brazier_crash" if tall else "douse", Vector2.INF, -8.0 if tall else -4.0, 1.4)
+	Fx.popup(self, global_position + Vector2(0, -26), "CRASH!" if tall else "snuffed", Color(1.0, 0.7, 0.35) if tall else Color(0.75, 0.72, 0.7))
+	var field := get_tree().get_first_node_in_group("fire_field")
+	if field != null and tall:
+		field.ignite_area(global_position + Vector2(side * _size().y * 0.8, 0), 20.0, field.FUEL.spark)
+	queue_redraw()
+	return true
+
+## Stood back up and relit between waves.
+func rearm() -> void:
+	if light == null:
+		return
+	knocked = false
+	rotation = 0.0
+	light.enabled = true
+	queue_redraw()
 
 func _size() -> Vector2:
 	var s: Variant = info().get("size", [16, 16])
@@ -128,6 +163,6 @@ func _draw() -> void:
 	# (a rect with a negative width is drawn a whole width to the side, not mirrored in place).
 	if flip:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1, 1))
-	draw_texture_rect(texture_for(kind), rect, false)
+	draw_texture_rect(texture_for(kind), rect, false, Color(0.55, 0.5, 0.48) if knocked else Color.WHITE)
 	if flip:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

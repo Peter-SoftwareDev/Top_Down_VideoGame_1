@@ -1309,6 +1309,13 @@ func _do_knocked(delta: float) -> void:
 	for i in get_slide_collision_count():
 		var col := get_slide_collision(i)
 		var other = col.get_collider()
+		# Sent flying into a Rift coil or a brazier: it goes off, or over.
+		if other is Node and other.get_parent() != null and speed_before > 250.0:
+			var thing: Node = other.get_parent()
+			if thing.has_method("shot"):
+				thing.shot(self)
+			elif thing.has_method("kicked") and thing.is_in_group("torch"):
+				thing.kicked(knock_velocity, self)
 		if other is Node and other.has_method("apply_knockback"):
 			if other != self and not knock_hits.has(other) and not other.is_dying():
 				knock_hits.append(other)

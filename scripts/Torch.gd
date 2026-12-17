@@ -7,8 +7,9 @@ extends Node2D
 ## a guard who comes to look will light it again.
 ##
 ## Kick a lit brazier and it tips over, spraying burning coals the way you kicked: anyone in
-## the spray catches fire. In the wave game the Pit Master's staff set them upright again
-## between waves.
+## the spray catches fire. Kick a wall torch and it falls from its bracket and lands burning
+## a step away (it lights straw and oil there). In the wave game the Pit Master's staff set
+## them all back between waves.
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
@@ -40,8 +41,8 @@ func _ready() -> void:
 	if Engine.is_editor_hint():
 		return
 	add_to_group("torch")
+	add_to_group("kickable")   # Every flame you can see can be kicked (playtest).
 	if brazier:
-		add_to_group("kickable")
 		_crackle = Sfx.loop(self, "fire", -16.0)
 	light = PointLight2D.new()
 	light.texture = Fx.radial_texture()
@@ -87,8 +88,10 @@ func extinguish() -> void:
 
 ## Kicked: a brazier goes over and spills its coals. Returns true if anything happened.
 func kicked(dir: Vector2, _by: Node = null) -> bool:
-	if not brazier or tipped:
+	if tipped:
 		return false
+	if not brazier:
+		return _knock_down(dir)
 	tipped = true
 	tip_dir = dir.normalized()
 	Fx.popup(self, global_position + Vector2(0, -24), "CRASH!", Color(1.0, 0.7, 0.35))
@@ -105,10 +108,26 @@ func kicked(dir: Vector2, _by: Node = null) -> bool:
 	queue_redraw()
 	return true
 
-## Set upright and lit again (between waves).
+## A wall torch knocked out of its bracket: it lands a step away, still burning for a moment,
+## and sets light to anything that burns there.
+const DROP_DIST := 26.0
+func _knock_down(dir: Vector2) -> bool:
+	tipped = true
+	tip_dir = dir.normalized() if dir != Vector2.ZERO else Vector2.DOWN
+	Fx.popup(self, global_position + Vector2(0, -22), "KNOCKED DOWN!", Color(1.0, 0.7, 0.35))
+	Sfx.play(self, "brazier_crash", Vector2.INF, -6.0, 1.3)
+	Fx.noise(self, global_position, DOUSE_NOISE)
+	if lit:
+		lit = false
+		light.enabled = false
+		var field := get_tree().get_first_node_in_group("fire_field")
+		if field != null:
+			field.ignite_area(global_position + tip_dir * DROP_DIST, 18.0, field.FUEL.spark)
+	queue_redraw()
+	return true
+
+## Set upright and lit again (between waves): braziers stood back up, torches back in their brackets.
 func rearm() -> void:
-	if not brazier:
-		return
 	tipped = false
 	lit = true
 	if light != null:
@@ -161,6 +180,13 @@ func _draw() -> void:
 		else:
 			draw_circle(Vector2.ZERO, 7.0, Color(0.25, 0.22, 0.2))
 			draw_circle(Vector2(2, 1), 1.5, Color(0.6, 0.25, 0.1))
+		return
+	if tipped:
+		# Knocked out of the bracket: the empty bracket, and the torch on the floor a step away.
+		draw_rect(Rect2(-3, -2, 6, 4), Color(0.22, 0.2, 0.19))
+		var at := tip_dir * DROP_DIST
+		draw_line(at - tip_dir.orthogonal() * 7.0, at + tip_dir.orthogonal() * 7.0, Color(0.3, 0.25, 0.2), 4.0)
+		draw_circle(at + tip_dir.orthogonal() * 7.0, 2.0, Color(0.25, 0.22, 0.2))
 		return
 	draw_rect(Rect2(-4, -4, 8, 10), Color(0.3, 0.25, 0.2))
 	if lit:

@@ -1275,6 +1275,7 @@ func _run() -> void:
 	await _tutorial_steps()
 	await _first_steps_and_the_cage()
 	await _menu_floors()
+	await _every_light_kicks()
 	await _guard_arms()
 
 	print("FAILURES: %d" % fails)
@@ -1507,15 +1508,35 @@ func _elements() -> void:
 	var on_iron: bool = floor_node.material_at(p.global_position) == "iron"
 	p.charges = 1
 	p.use_secondary()
-	_check("kicking a coil discharges it", not coil.charged)
+	_check("kicking a coil overloads it: a moment's warning before it goes", coil.charged and coil.fuse > 0.0, coil.fuse)
+	await _step(int(coil.FUSE * 60.0) + 4)
+	_check("...then it discharges", not coil.charged)
 	_check("lightning runs across the plating to a guard 300px away", g.health < ghp and g.state == g.State.STUNNED, [far, ghp, g.health, g.state])
 	_check("a guard off the iron, out of reach, is untouched", g_stone.health == shp, [shp, g_stone.health])
 	if on_iron:
 		_check("standing on the same plates, it gets you too", p.health < php, [php, p.health])
 	coil.kicked(Vector2.RIGHT)
+	await _step(int(coil.FUSE * 60.0) + 4)
 	_check("a spent coil does nothing until it's recharged", g.health == ghp - 1)
 	coil.rearm()
 	_check("between waves the coil is recharged", coil.charged)
+	# Set it off from a distance: a sling stone, or a guard thrown into it.
+	var stone: Node2D = load("res://scripts/Rock.gd").new()
+	stone.setup(coil.global_position + Vector2(-90, -14), coil.global_position + Vector2(40, -14))
+	scene.add_child(stone)
+	await _step(12)
+	_check("a stone thrown at a coil sets it off from a distance", coil.fuse > 0.0 or not coil.charged, coil.fuse)
+	await _step(int(coil.FUSE * 60.0) + 4)
+	coil.rearm()
+	var flung = _guard(coil.global_position + Vector2(-70, 0))
+	await _step(2)
+	flung.thrown(Vector2.RIGHT * 700.0)
+	await _step(20)
+	_check("...and so does a man thrown into it", coil.fuse > 0.0 or not coil.charged, coil.fuse)
+	await _step(int(coil.FUSE * 60.0) + 4)
+	if is_instance_valid(flung):
+		flung.queue_free()
+	coil.rearm()
 
 	# L2. Arcs leap far to armoured guards, but only short hops to ordinary ones.
 	await _fresh()
@@ -1829,7 +1850,7 @@ func _sounds() -> void:
 	var looped: bool = hum != null and hum.stream is AudioStreamWAV and hum.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD
 	var humming: bool = hum != null and hum.playing
 	coil.kicked(Vector2.DOWN, p)
-	await process_frame
+	await _step(int(coil.FUSE * 60.0) + 4)
 	await process_frame
 	_check("a charged coil hums on a loop and goes quiet once spent", looped and humming and not coil.humming, [looped, humming])
 
@@ -4621,3 +4642,40 @@ func _menu_floors() -> void:
 	_check("behind the menu, each of the four floors scrolls past in turn", seen.size() == 4, seen.keys())
 	m.queue_free()
 	await process_frame
+
+
+## Playtest: every flame you can see can be kicked: braziers tip, wall torches fall, candles are
+## snuffed and lantern posts go over; all set back between waves.
+func _every_light_kicks() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var lights := 0
+	var unkickable := []
+	for t in get_nodes_in_group("torch"):
+		lights += 1
+		if not t.is_in_group("kickable"):
+			unkickable.append(t.name)
+	for d in get_nodes_in_group("decor"):
+		if d.light != null:
+			lights += 1
+			if not d.is_in_group("kickable"):
+				unkickable.append(d.name)
+	_check("every light on the floor can be kicked", lights > 0 and unkickable.is_empty(), [lights, unkickable])
+	var wall_torch: Node = null
+	for t in get_nodes_in_group("torch"):
+		if not t.brazier and t.lit:
+			wall_torch = t
+	if wall_torch != null:
+		_check("kick a wall torch: it falls from its bracket and goes out", wall_torch.kicked(Vector2.DOWN) and wall_torch.tipped and not wall_torch.lit)
+		wall_torch.rearm()
+		_check("...and it's back in its bracket, lit, by the next wave", not wall_torch.tipped and wall_torch.lit)
+	var lamp: Node = null
+	for d in get_nodes_in_group("decor"):
+		if d.light != null:
+			lamp = d
+	if lamp != null:
+		_check("kick a candle or lantern: knocked over and snuffed", lamp.kicked(Vector2.RIGHT) and lamp.knocked and not lamp.light.enabled)
+		lamp.rearm()
+		_check("...and set back, lit, by the next wave", not lamp.knocked and lamp.light.enabled)
