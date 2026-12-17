@@ -1,13 +1,15 @@
 extends Node2D
-## A thrown jar of wasps, bucket of grease, fire pot or Rift shard: lobbed over heads to
-## where you aimed, then it bursts into a swarm (WaspCloud), a slick (Grease), a pool of
-## burning pitch (FireField) or a lightning strike (Lightning).
+## A thrown jar of wasps, bucket of grease, fire pot, Rift shard or rimeglass: lobbed over heads
+## to where you aimed, then it bursts into a swarm (WaspCloud), a slick (Grease), a pool of
+## burning pitch (FireField), a lightning strike (Lightning) or a circle of ice (IceField),
+## freezing solid whoever's caught in the splash (you included).
 
 const Fx = preload("res://scripts/Fx.gd")
 const Sfx = preload("res://scripts/Sfx.gd")
 const WaspCloud = preload("res://scripts/WaspCloud.gd")
 const Grease = preload("res://scripts/Grease.gd")
 const Lightning = preload("res://scripts/Lightning.gd")
+const IceField = preload("res://scripts/IceField.gd")
 
 const SPEED := 520.0
 
@@ -53,6 +55,10 @@ func _burst() -> void:
 		Lightning.strike(self, global_position)
 		queue_free()
 		return
+	if kind == "rimeglass":
+		_freeze_burst()
+		queue_free()
+		return
 	var fx: Node2D
 	if kind == "wasps":
 		var c := WaspCloud.new()
@@ -73,6 +79,30 @@ func _burst() -> void:
 	Fx.noise(self, global_position, 160.0)
 	queue_free()
 
+## Rimeglass: a circle of ice, and everyone in the splash frozen solid.
+func _freeze_burst() -> void:
+	var at := global_position
+	var r: float = stats.get("radius", 90.0)
+	var splash: float = stats.get("splash", 60.0)
+	var t: float = stats.get("freeze", 3.0)
+	IceField.ensure(self).add_patch(at, r)
+	# It drinks the heat: fires in the circle go out, and nothing new freezes over them.
+	var field := get_tree().get_first_node_in_group("fire_field")
+	if field != null and field.has_method("douse"):
+		field.douse(at, r)
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if not e.is_dying() and e.global_position.distance_to(at) <= splash + float(e.radius) and e.has_method("freeze"):
+			e.freeze(t)
+	for p in get_tree().get_nodes_in_group("player"):
+		if p.global_position.distance_to(at) <= splash + 12.0 and p.has_method("freeze"):
+			p.freeze(t)
+	Fx.ring(self, at, r, Color(0.85, 0.95, 1.0, 0.95))
+	Fx.ring(self, at, splash, Color(1.0, 1.0, 1.0, 0.9))
+	Fx.popup(self, at + Vector2(0, -20), "FREEZE!", Color(0.8, 0.92, 1.0))
+	Sfx.play(self, "jar_smash", Vector2.INF, -3.0, 1.8)
+	Sfx.play(self, "steam_hiss", Vector2.INF, -6.0, 0.6)
+	Fx.noise(self, at, 160.0)
+
 func _draw() -> void:
 	var k := clampf(t / flight_time, 0.0, 1.0)
 	var h := sin(k * PI) * 26.0
@@ -84,6 +114,9 @@ func _draw() -> void:
 		draw_circle(Vector2(0, -6), 2.5 + randf(), Color(1.0, 0.6, 0.2))
 	elif kind == "riftshard":
 		draw_colored_polygon(PackedVector2Array([Vector2(0, -7), Vector2(4, 0), Vector2(0, 6), Vector2(-4, 0)]), Color(0.56, 0.88, 0.78))
+	elif kind == "rimeglass":
+		draw_colored_polygon(PackedVector2Array([Vector2(0, -7), Vector2(4, 0), Vector2(0, 6), Vector2(-4, 0)]), Color(0.78, 0.9, 1.0))
+		draw_line(Vector2(0, -5), Vector2(0, 4), Color(1, 1, 1), 1.0)
 	elif kind == "wasps":
 		draw_circle(Vector2.ZERO, 5.0, Color(0.75, 0.6, 0.3, 0.9))
 		draw_rect(Rect2(-3, -7, 6, 2), Color(0.5, 0.4, 0.3))

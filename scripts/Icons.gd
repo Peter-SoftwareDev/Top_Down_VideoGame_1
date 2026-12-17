@@ -25,9 +25,19 @@ static func _load() -> void:
 			_size = int(data.get("size", 24))
 			_cols = int(data.get("cols", 8))
 
+## Stand-ins for icons the art hasn't drawn yet: [the icon to use, a tint]. The real icon wins as
+## soon as it's in icons.json.
+const FALLBACK := {"rimeglass": ["riftshard", Color(0.8, 0.9, 1.2)]}
+
 static func has(name: String) -> bool:
 	_load()
-	return _index.has(name)
+	return _index.has(name) or (FALLBACK.has(name) and _index.has(FALLBACK[name][0]))
+
+## The icon actually drawn for `name`, and its tint (a stand-in's).
+static func _resolve(name: String) -> Array:
+	if not _index.has(name) and FALLBACK.has(name):
+		return FALLBACK[name]
+	return [name, Color.WHITE]
 
 ## The icon for something on a rack or in your hands.
 static func for_item(kind: String, item: String, slot: String = "") -> String:
@@ -41,6 +51,7 @@ static func for_item(kind: String, item: String, slot: String = "") -> String:
 ## Icon `name` as a texture of its own (for a Button's icon), or null.
 static func texture(name: String) -> Texture2D:
 	_load()
+	name = _resolve(name)[0]
 	if _tex == null or not _index.has(name):
 		return null
 	var i: int = int(_index[name])
@@ -52,6 +63,9 @@ static func texture(name: String) -> Texture2D:
 ## Draw icon `name` centred at `at`, `scale` times its 24 px size.
 static func draw(ci: CanvasItem, name: String, at: Vector2, scale: float = 1.0, tint: Color = Color.WHITE) -> void:
 	_load()
+	var res := _resolve(name)
+	name = res[0]
+	tint = tint * (res[1] as Color)
 	if _tex == null or not _index.has(name):
 		return
 	var i: int = int(_index[name])

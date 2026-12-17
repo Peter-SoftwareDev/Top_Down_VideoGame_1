@@ -9,7 +9,7 @@ const Sfx = preload("res://scripts/Sfx.gd")
 
 const FLIGHT := 1.1
 
-## Which throwable: "wasps", "grease", "firepot", "riftshard".
+## Which throwable: "wasps", "grease", "firepot", "riftshard", "rimeglass".
 var item := "grease"
 ## For the HUD's off-screen arrows (they point you to anything lying in the "pickup" group).
 var kind := "gift"
@@ -69,7 +69,7 @@ func _draw() -> void:
 		var glow := 0.35 + sin(_t * 4.0) * 0.15
 		draw_arc(Vector2.ZERO, 13.0, 0.0, TAU, 24, Color(1.0, 0.85, 0.5, glow), 2.0)
 	var col: Color = {"wasps": Color(0.85, 0.7, 0.3), "grease": Color(0.45, 0.4, 0.3),
-		"firepot": Color(0.85, 0.4, 0.2), "riftshard": Color(0.5, 0.9, 0.8)}.get(item, Color.WHITE)
+		"firepot": Color(0.85, 0.4, 0.2), "riftshard": Color(0.5, 0.9, 0.8), "rimeglass": Color(0.8, 0.92, 1.0)}.get(item, Color.WHITE)
 	draw_circle(at, 8.0, Color(0.08, 0.06, 0.08, 0.9))
 	draw_circle(at, 7.0, col.darkened(0.35))
 	draw_circle(at + Vector2(-1.5, -1.5), 4.5, col)

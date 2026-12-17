@@ -197,6 +197,10 @@ const BACK_OFF_TIME := 0.9
 var back_off_t := 0.0
 ## "Hungry" wave (WaveMods.gd): nobody drops food.
 var drops_food := true
+## FROZEN solid in a rimeglass burst (Throwable.gd, IceField.gd): he can't move or attack, a
+## kick sends him sliding like a block of ice, and he can be grabbed and thrown. Fire breaks
+## him out. The art draws its ice shell on him while frozen_t > 0.
+var frozen_t := 0.0
 ## GRABBED (Player.gd, grab and throw): a man off balance or stunned can be picked up. He
 ## struggles free after hold_time; thrown, he flies, and bowls over (and hurts) whoever he
 ## hits. Guards sometimes leave their blade on the floor to be thrown (drops_blade).
@@ -528,6 +532,13 @@ func _physics_process(delta: float) -> void:
 	_flinch = _flinch.move_toward(Vector2.ZERO, FLINCH_DECAY * delta)
 	crush_t = maxf(crush_t - delta, 0.0)
 	thrown_t = maxf(thrown_t - delta, 0.0)
+	if frozen_t > 0.0:
+		frozen_t = maxf(frozen_t - delta, 0.0)
+		if frozen_t > 0.0:
+			if state != State.STUNNED and state != State.KNOCKED:
+				_set_state(State.STUNNED)
+			if state == State.STUNNED:
+				stun_duration = state_time + frozen_t   # Held fast until the ice lets go.
 	back_off_t = maxf(back_off_t - delta, 0.0)
 	_update_footing(delta)
 	frenzy_t = maxf(frenzy_t - delta, 0.0)
@@ -758,6 +769,13 @@ func _do_confused(delta: float) -> void:
 func ignite() -> void:
 	if state == State.DYING or _in_water():
 		return
+	if frozen_t > 0.0:
+		# The fire melts him out of the ice (and that's all it does).
+		frozen_t = 0.0
+		stun_duration = minf(stun_duration, state_time)
+		Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "THAWED", Color(0.8, 0.92, 1.0))
+		Sfx.play(self, "quench", Vector2.INF, -4.0)
+		return
 	if burn_time <= 0.0:
 		_burn_tick = BURN_TICK * 0.6
 		Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "ON FIRE!", Color(1.0, 0.55, 0.2))
@@ -783,6 +801,8 @@ func extinguish_fire() -> void:
 	Fx.ring(self, global_position, 22.0, Color(0.8, 0.85, 0.9, 0.8))
 
 func _in_water() -> bool:
+	if Fx.frozen_at(self, global_position):
+		return false
 	var f := Fx.floor_at(self, global_position)
 	return f != null and f.material_at(global_position) == "water"
 
@@ -846,6 +866,8 @@ func shock(stun: float, dmg: int = 1) -> void:
 	_set_state(State.STUNNED)
 
 func in_grease() -> bool:
+	if frozen_t > 0.0 or Fx.frozen_at(self, global_position):
+		return true   # Rimeglass ice (or frozen solid) is as slick as oil.
 	for g in get_tree().get_nodes_in_group("grease"):
 		if g.contains(global_position):
 			return true
@@ -1376,6 +1398,8 @@ func _check_hazards() -> void:
 	for area in feet.get_overlapping_areas():
 		var hazard = area.get_parent()
 		if hazard != null and hazard.is_in_group("hazard"):
+			if hazard.kill_cause() == "water" and Fx.frozen_at(self, global_position):
+				continue   # Walking on rimeglass ice.
 			_die(hazard.kill_cause())
 			return
 	# Standing inside a hazard's rim, where nobody can stand: the floor gave way under him
@@ -1558,6 +1582,8 @@ func _draw_overlay() -> void:
 	var o := overlay
 	var top := -_sprite_height()
 	var windup_k := clampf(state_time / windup_duration, 0.0, 1.0)
+	if frozen_t > 0.0 and state != State.DYING:
+		_draw_frozen(o, top)
 
 	if state == State.WINDUP:
 		var kind := windup_tell()
@@ -1617,6 +1643,30 @@ func _draw_overlay() -> void:
 		o.draw_string(font, Vector2(-4, top - 2), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.85, 0.3))
 
 # --- Telegraphs and hit feel ------------------------------------------------------------------------
+
+## --- Rimeglass ---
+
+## Caught in a rimeglass burst: frozen solid for `t` seconds.
+func freeze(t: float) -> void:
+	if state == State.DYING or t <= 0.0:
+		return
+	if burn_time > 0.0:
+		extinguish_fire()
+	frozen_t = maxf(frozen_t, t)
+	brace_t = 0.0
+	velocity = Vector2.ZERO
+	if held_by == null and state != State.KNOCKED:
+		_set_state(State.STUNNED)
+		stun_duration = frozen_t
+	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "FROZEN", Color(0.8, 0.92, 1.0))
+
+## The ice shell, drawn round him while he's frozen (placeholder until the art lands).
+func _draw_frozen(o: Node2D, top: float) -> void:
+	var w := radius + 6.0
+	var r := Rect2(Vector2(-w, top - 4.0), Vector2(w * 2.0, -top + 10.0))
+	o.draw_rect(r, Color(0.75, 0.9, 1.0, 0.38))
+	o.draw_rect(r, Color(0.92, 0.98, 1.0, 0.9), false, 2.0)
+	o.draw_line(r.position + Vector2(4, 6), r.position + Vector2(10, 18), Color(1, 1, 1, 0.8), 2.0)
 
 ## --- Grabbed and thrown ---
 

@@ -33,7 +33,8 @@ static func conductive(t: Node) -> bool:
 	var f := Fx.floor_at(t, t.global_position)
 	if f != null:
 		var m: String = f.material_at(t.global_position)
-		return m == "iron" or m == "water"
+		# Rimeglass ice doesn't carry it: frozen water stops conducting.
+		return m == "iron" or (m == "water" and not Fx.frozen_at(t, t.global_position))
 	return false
 
 ## Strike at `pos`. Returns everything it shocked.
@@ -44,8 +45,12 @@ static func strike(node: Node, pos: Vector2) -> Array:
 	var region := {}
 	if floor_node != null:
 		var m: String = floor_node.material_at(pos)
-		if m == "iron" or m == "water":
+		if m == "iron" or (m == "water" and not Fx.frozen_at(node, pos)):
 			region = floor_node.region(pos, REGION_CELLS)
+			# Frozen water in the patch doesn't carry it on.
+			for c in region.keys():
+				if Fx.frozen_at(node, floor_node.cell_center(c)):
+					region.erase(c)
 	var targets: Array = []
 	for e in tree.get_nodes_in_group("enemy"):
 		if not e.is_dying() and e.has_method("shock"):

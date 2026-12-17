@@ -702,34 +702,40 @@ item = "firepot"
 
 [node name="Rack27" type="Node2D" parent="Props"]
 script = ExtResource("7_rack")
+position = Vector2(1200, 560)
+kind = "item"
+item = "rimeglass"
+
+[node name="Rack28" type="Node2D" parent="Props"]
+script = ExtResource("7_rack")
 position = Vector2(900, 1850)
 kind = "ammo"
 
-[node name="Rack28" type="Node2D" parent="Props"]
+[node name="Rack29" type="Node2D" parent="Props"]
 script = ExtResource("7_rack")
 position = Vector2(60, 340)
 kind = "heal"
 
-[node name="Rack29" type="Node2D" parent="Props"]
+[node name="Rack30" type="Node2D" parent="Props"]
 script = ExtResource("7_rack")
 position = Vector2(2140, 1900)
 kind = "heal"
 
-[node name="Rack30" type="Node2D" parent="Props"]
+[node name="Rack31" type="Node2D" parent="Props"]
 script = ExtResource("7_rack")
 position = Vector2(1000, 1880)
 kind = "armour"
 slot = "head"
 tier = 3
 
-[node name="Rack31" type="Node2D" parent="Props"]
+[node name="Rack32" type="Node2D" parent="Props"]
 script = ExtResource("7_rack")
 position = Vector2(1200, 1880)
 kind = "armour"
 slot = "torso"
 tier = 2
 
-[node name="Rack32" type="Node2D" parent="Props"]
+[node name="Rack33" type="Node2D" parent="Props"]
 script = ExtResource("7_rack")
 position = Vector2(160, 1000)
 kind = "armour"
