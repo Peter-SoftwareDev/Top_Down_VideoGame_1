@@ -4353,6 +4353,54 @@ func _main_menu() -> void:
 ## The tutorial: one step at a time, each ticked off when done; no waves, no harm.
 func _tutorial_steps() -> void:
 	MainScript.tutorial = true
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	var tut: Node = null
+	for c in scene.get_children():
+		if c.get_script() == load("res://scripts/Tutorial.gd"):
+			tut = c
+	_check("Tutorial from the menu: a guided practice, you can't be hurt", tut != null and p.god and tut.current() == "move", tut.current() if tut else null)
+	if tut == null:
+		MainScript.tutorial = false
+		return
+	var order := []
+	for i in 7:
+		order.append(tut.current())
+		match tut.current():
+			"move":
+				p.global_position += Vector2(0, 0)
+				tut._moved = 300.0
+			"attack":
+				var gs: Array = tut._live_guards()
+				if not gs.is_empty():
+					gs[0].health -= 3
+			"kick":
+				var gk: Array = tut._live_guards()
+				if not gk.is_empty():
+					gk[0].apply_knockback(Vector2.RIGHT * 300.0, 0.3)
+			"dodge":
+				for d in 6:   # A practice guard's blow can stagger you out of a dodge: try again.
+					if tut.current() != "dodge" or tut._done_t > 0.0:
+						break
+					p.dodge_cd = 0.0
+					p.start_dodge(Vector2.RIGHT)
+					await _step(30)
+			"grab":
+				var gg: Array = tut._live_guards()
+				if not gg.is_empty():
+					gg[0].thrown(Vector2.RIGHT * 500.0)
+			"buy":
+				scene.purse -= 50
+			"trees":
+				scene.toggle_trees()
+		await _step(70)
+	_check("the steps go move, attack, kick, dodge, grab, buy, upgrades", order == ["move", "attack", "kick", "dodge", "grab", "buy", "trees"], order)
+	_check("...then you're ready: Fight or the menu", tut.current() == "done" and tut._end != null, tut.current())
+	_check("...and no wave came while you practised", scene.wave == 0, scene.wave)
+	MainScript.tutorial = false
 
 ## W1. Guards are armed: every weapon layer shows in every frame a guard plays (all three
 ## facings, every attack), the sprite follows his weapon (Enemy.weapon, GuardArms.gd), a
@@ -4439,7 +4487,6 @@ func _weapon_art() -> void:
 		n.queue_free()
 	await _step(4)
 
-
 ## Guards fight by what they carry (GuardArms.gd).
 func _guard_arms() -> void:
 	MainScript.use_test_room = false
@@ -4447,48 +4494,6 @@ func _guard_arms() -> void:
 	MainScript.use_test_room = true
 	await _step(4)
 	var p = scene.player
-	var tut: Node = null
-	for c in scene.get_children():
-		if c.get_script() == load("res://scripts/Tutorial.gd"):
-			tut = c
-	_check("Tutorial from the menu: a guided practice, you can't be hurt", tut != null and p.god and tut.current() == "move", tut.current() if tut else null)
-	if tut == null:
-		MainScript.tutorial = false
-		return
-	var order := []
-	for i in 7:
-		order.append(tut.current())
-		match tut.current():
-			"move":
-				p.global_position += Vector2(0, 0)
-				tut._moved = 300.0
-			"attack":
-				var gs: Array = tut._live_guards()
-				if not gs.is_empty():
-					gs[0].health -= 3
-			"kick":
-				var gk: Array = tut._live_guards()
-				if not gk.is_empty():
-					gk[0].apply_knockback(Vector2.RIGHT * 300.0, 0.3)
-			"dodge":
-				for d in 2:
-					p.dodge_cd = 0.0
-					p.start_dodge(Vector2.RIGHT)
-					await _step(30)
-			"grab":
-				var gg: Array = tut._live_guards()
-				if not gg.is_empty():
-					gg[0].thrown(Vector2.RIGHT * 500.0)
-			"buy":
-				scene.purse -= 50
-			"trees":
-				scene.toggle_trees()
-		await _step(70)
-	_check("the steps go move, attack, kick, dodge, grab, buy, upgrades", order == ["move", "attack", "kick", "dodge", "grab", "buy", "trees"], order)
-	_check("...then you're ready: Fight or the menu", tut.current() == "done" and tut._end != null, tut.current())
-	_check("...and no wave came while you practised", scene.wave == 0, scene.wave)
-	MainScript.tutorial = false
-
 	p.god = true
 	scene.wave_break = 1e9
 	var defaults := {}
