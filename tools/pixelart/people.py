@@ -132,6 +132,8 @@ def pose(d, anim, f):
         p["arms"] = {"a": ("smash_off", f), "w": ("smash", f)}
         p["legs"] = {"a": ("brace", 1), "b": ("brace", -1)}
         p["step"] = [0, 0.4, 1.6, 1.0][f]
+    elif anim in FIORE:
+        _fiore_pose(p, d, anim, f)
     elif anim == "grab":
         # Stoop and reach for him (or it), take hold, and haul up to the chest.
         p["lean"] = [1.4, 2.0, 0.6, -0.5][f]
@@ -386,6 +388,8 @@ def skeleton(R, d, anim, f):
                 hand = (sh[0] + math.sin(-ang) * (a + b) * 0.95, sh[1] + math.cos(ang) * (a + b) * 0.92)
             elif kind in HOLDS:
                 hand = _hold_hand_side(kind, val, sh, a + b, near)
+            elif kind in ("grip_lead", "grip_rear"):
+                hand, base_z = grip_hand(J, kind)
             else:
                 hand, base_z = _attack_hand_side(kind, val, sh, a, b, near, base_z)
             elbow, hand = ik(sh, hand, a, b, bend)
@@ -409,6 +413,8 @@ def skeleton(R, d, anim, f):
                 z = 0.85 + fw * 1.4
             elif kind in HOLDS:
                 hand, z = _hold_hand_front(kind, val, sh, a + b, out, toward, J)
+            elif kind in ("grip_lead", "grip_rear"):
+                hand, z = grip_hand(J, kind)
             else:
                 hand, z = _attack_hand_front(kind, val, sh, a, b, out, toward, J)
             # Elbows bow outward, away from the body, never in towards it. When the arm swings
@@ -417,7 +423,7 @@ def skeleton(R, d, anim, f):
             elbow, hand = ik(sh, hand, a, b, -out)
             if kind in ("hang", "swing"):
                 elbow = lerp(lerp(sh, hand, a / (a + b)), elbow, 0.4)
-            elif kind in ("strike", "thrust", "thrust_off", "grab", "carry"):
+            elif kind in ("strike", "thrust", "thrust_off", "grab", "carry", "grip_lead", "grip_rear"):
                 elbow = lerp(lerp(sh, hand, a / (a + b)), elbow, 0.55)   # drawn back in depth
         J["limbs"].append(dict(kind="arm", slot=slot, sh=sh, elbow=elbow, hand=hand, z=z,
                                weapon=(key == "w")))
@@ -501,3 +507,118 @@ def _attack_hand_front(kind, f, sh, a, b, out, toward, J):
     else:
         t = (0.0, L, 0.0)
     return (sh[0] + t[0], sh[1] + t[1]), t[2] * toward
+
+
+
+# --- Fiore dei Liberi's longsword (the swordsman's own sheet; tools/pixelart/fiore.py) -------------
+# Both hands on the hilt. Each guard (posta) and each blow is a hilt position and a blade
+# direction in the body's own 3D space, measured from the middle of the shoulders in pixels:
+# f forward, s towards his right (the sword side), h up. grip_hand() and project() turn them
+# into each facing, so the same pose reads from the side, from the front and from behind and
+# the blade foreshortens by itself. The right fist is just under the cross, the left on the
+# pommel end of the grip.
+GRIP_GAP = 3.4
+FIORE_GUARDS = {
+    # The guards, as Fiore draws them (Il Fior di Battaglia, c. 1400-1410).
+    "donna":    ((1.5, 4.5, 0.5), (-0.65, 0.25, 0.72)),    # posta di donna: the sword on the right shoulder, point back
+    "finestra": ((2.5, 3.0, 4.5), (0.95, -0.25, -0.12)),   # posta di finestra: hilt by the head, point at the face
+    "dente":    ((4.0, 1.0, -9.0), (0.82, -0.15, 0.55)),   # dente di zenghiaro: hilt low by the hip, point up at him
+    "ferro":    ((6.0, 0.0, -8.0), (0.72, 0.0, -0.69)),    # porta di ferro: hilt low in front, point to the ground ahead
+    "longa":    ((10.5, 0.5, -1.5), (1.0, -0.05, -0.04)),  # posta longa: arms and blade reaching out
+    "coda":     ((-1.5, 4.5, -8.5), (-0.78, 0.25, -0.55)), # coda longa: the blade trailing behind, low
+    "breve":    ((6.0, 0.5, -5.5), (0.88, 0.0, 0.45)),     # posta breve: hilt at the belly, point forward (walking)
+}
+# The four blows, 4 frames each: from the guard that announces it, through the blow, to the end.
+FIORE_BLOWS = {
+    "fendente": [((1.5, 4.5, 1.0), (-0.6, 0.25, 0.75)), ((4.0, 2.0, 7.0), (0.25, -0.1, 0.96)),
+                 ((10.0, -0.5, -2.5), (0.85, -0.3, -0.42)), ((6.5, -2.5, -9.0), (0.5, -0.3, -0.8))],
+    "punta":    [((2.5, 3.0, 4.5), (0.95, -0.25, -0.12)), ((11.5, 0.0, 0.5), (1.0, 0.0, -0.03)),
+                 ((11.5, 0.0, 0.5), (1.0, 0.0, -0.03)), ((7.0, 0.5, -3.0), (0.95, 0.0, 0.25))],
+    "sottano":  [((0.5, 3.5, -9.0), (-0.5, 0.2, -0.82)), ((7.0, 1.0, -7.0), (0.95, 0.0, -0.15)),
+                 ((8.5, -1.0, 2.0), (0.6, -0.2, 0.76)), ((4.0, -2.0, 6.5), (0.2, -0.2, 0.96))],
+    "mezzano":  [((0.5, 5.0, 0.0), (-0.4, 0.9, 0.12)), ((8.0, 3.0, 0.0), (0.7, 0.71, 0.0)),
+                 ((9.0, -3.0, 0.0), (0.6, -0.8, 0.0)), ((4.0, -5.0, -2.0), (-0.2, -0.97, -0.1))],
+}
+# Footwork and body per guard: (lean, twist, crouch, step).
+_FIORE_BODY = {"donna": (-0.6, -0.8, 0.2, 0.6), "finestra": (0.2, -0.4, 0.15, 0.6), "dente": (0.6, 0.3, 0.45, 1.0),
+               "ferro": (0.4, 0.0, 0.35, 0.8), "longa": (1.4, 0.2, 0.25, 1.6), "coda": (0.3, -0.9, 0.4, 1.2),
+               "breve": (0.2, 0.0, 0.2, 0.6)}
+_FIORE_BLOW_BODY = {  # per frame: (lean, twist, crouch, step)
+    "fendente": [(-0.6, -0.8, 0.2, 0.6), (0.2, -0.3, 0.1, 1.2), (1.8, 0.8, 0.35, 2.4), (1.2, 0.6, 0.45, 2.2)],
+    "punta":    [(0.2, -0.4, 0.15, 0.6), (2.2, 0.2, 0.35, 2.8), (2.2, 0.2, 0.35, 2.8), (0.8, 0.0, 0.25, 1.4)],
+    "sottano":  [(0.3, -0.8, 0.45, 1.0), (1.0, -0.2, 0.35, 1.8), (0.8, 0.5, 0.15, 2.2), (0.0, 0.6, 0.1, 1.6)],
+    "mezzano":  [(0.0, -1.0, 0.25, 0.8), (1.0, -0.2, 0.3, 1.8), (1.4, 0.9, 0.3, 2.2), (0.6, 1.0, 0.25, 1.6)],
+}
+FIORE_ANIMS = ["f_idle", "f_walk", "f_stun", "donna", "finestra", "dente", "ferro", "longa", "coda",
+               "fendente", "punta", "sottano", "mezzano"]
+FIORE_NFRAMES = {"f_idle": 4, "f_walk": 8, "f_stun": 4, "donna": 2, "finestra": 2, "dente": 2, "ferro": 2,
+                 "longa": 2, "coda": 2, "fendente": 4, "punta": 4, "sottano": 4, "mezzano": 4}
+FIORE = set(FIORE_ANIMS)
+
+
+def fiore_grip(anim, f):
+    """(hilt position, blade direction) in body space for this frame."""
+    if anim in FIORE_BLOWS:
+        return FIORE_BLOWS[anim][f]
+    if anim == "f_walk":
+        return FIORE_GUARDS["breve"]
+    if anim == "f_stun":
+        pos, d = FIORE_GUARDS["coda"]
+        return ((pos[0] + 3, pos[1] - 2, pos[2] - 1), (0.3, 0.2, -0.93))       # the point dropped, sagging
+    pos, d = FIORE_GUARDS["ferro" if anim == "f_idle" else anim]
+    if anim != "f_idle":
+        pos = (pos[0], pos[1], pos[2] + (0.4 if f == 1 else 0.0))             # breathing in the guard
+    return pos, d
+
+
+def _fiore_pose(p, d, anim, f):
+    if anim == "f_walk":
+        ph = f / 8 * math.tau
+        s_ = math.sin(ph)
+        p["legs"] = {"a": ("walk", ph), "b": ("walk", ph + math.pi)}
+        p["stride"] = 0.8
+        p["bob"] = (-0.6 + 1.1 * s_ * s_) if d == "right" else (0.6 - 1.1 * s_ * s_)
+        p["lean"] = 0.3
+        p["sway"] = math.sin(ph - 1.0) * 0.6
+        p["trail"] = 0.6
+    else:
+        if anim in FIORE_BLOWS:
+            lean, twist, crouch, step = _FIORE_BLOW_BODY[anim][f]
+        elif anim == "f_stun":
+            lean, twist, crouch, step = (0.9, 0.3, 0.9, 0.4)
+        else:
+            lean, twist, crouch, step = _FIORE_BODY["ferro" if anim == "f_idle" else anim]
+        p.update(lean=lean, twist=twist * 0.7, crouch=crouch, step=step)
+        p["legs"] = {"a": ("brace", 1), "b": ("brace", -1)}
+        if anim == "f_idle":
+            p["breath"] = [0.0, 0.3, 0.5, 0.3][f]
+    p["arms"] = {"a": ("grip_rear", 0), "w": ("grip_lead", 0)}
+
+
+def project(J, v, point=True):
+    """Body-space (f, s, h) to screen (x, y) and depth, for J's facing. A point is placed from the
+    middle of the shoulders; a direction is not."""
+    d = J["dir"]
+    f, s_, h = v
+    cx, cy = J["chest"] if point else (0.0, 0.0)
+    if d == "right":
+        return (cx + f, cy - h), s_
+    # Seen from above at the game's slant, reaching towards you shows as reaching down the screen
+    # (strongly enough that a blade pointed at you still reads as a blade, not a dot).
+    if d == "down":
+        return (cx - s_, cy - h + f * 0.7), f
+    return (cx + s_, cy - h - f * 0.7), -f
+
+
+def grip_hand(J, kind):
+    """Where a fist goes on the longsword's grip (lead: the right, under the cross; rear: the
+    left, on the pommel end), and how deep it sits."""
+    pos, dv = fiore_grip(J["anim"], J["f"])
+    if kind == "grip_rear":
+        pos = tuple(pos[i] - dv[i] * GRIP_GAP for i in range(3))
+    (x, y), depth = project(J, pos)
+    if J["dir"] == "right":
+        z = 1.2 + depth * 0.1 if kind == "grip_lead" else (0.7 if pos[0] > 2.5 else -1.0)
+    else:
+        z = 0.8 + depth * 0.2
+    return (x, y), z

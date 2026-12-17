@@ -56,6 +56,13 @@ var dyes := {}
 static var _cache := {}
 var dir := "down"
 var anim := "idle"
+## A sheet with its own animations (the Fiore master, tools/pixelart/fiore.py) sets these:
+## its rows per direction, their frame counts and clock rates, and which rows are its idle,
+## walk and crouch.
+var anim_list: Array = ANIMS
+var anim_frames: Dictionary = NFRAMES
+var anim_fps: Dictionary = FPS
+var base_anims: Array = ["idle", "walk", "crouch"]
 var _phase := 0.0
 var _t := 0.0
 var _sprite: Sprite2D
@@ -69,7 +76,8 @@ const FrostArt = preload("res://scripts/FrostArt.gd")
 func _ready() -> void:
 	_sprite = Sprite2D.new()
 	_sprite.hframes = COLS
-	_sprite.vframes = ROWS
+	_sprite.vframes = DIRS.size() * anim_list.size()
+	anim = base_anims[0]
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_sprite.position = Vector2(0, -lift)
 	add_child(_sprite)
@@ -237,7 +245,7 @@ func animate(facing: Vector2, moving: bool, crouching: bool, action: String, pha
 		else:
 			new_dir = "down" if facing.y > 0.0 else "up"
 			_sprite.flip_h = false
-	var new_anim := action if action != "" else ("crouch" if crouching else ("walk" if moving else "idle"))
+	var new_anim: String = action if action != "" else (base_anims[2] if crouching else (base_anims[1] if moving else base_anims[0]))
 	if action in CARRIES and moving:
 		new_anim = action + "_walk"
 	_phase = clampf(phase, 0.0, 1.0)
@@ -245,7 +253,7 @@ func animate(facing: Vector2, moving: bool, crouching: bool, action: String, pha
 		_t = 0.0
 	dir = new_dir
 	anim = new_anim
-	if not (anim == "crouch" and not moving):
+	if not (anim == base_anims[2] and not moving):
 		_t += delta
 	_apply_frame()
 
@@ -280,11 +288,11 @@ func _draw_frost() -> void:
 func _apply_frame() -> void:
 	if _sprite == null or _sprite.texture == null:
 		return
-	var row := DIRS.find(dir) * ANIMS.size() + ANIMS.find(anim)
-	var n: int = NFRAMES[anim]
+	var row := DIRS.find(dir) * anim_list.size() + anim_list.find(anim)
+	var n: int = anim_frames[anim]
 	var col: int
-	if FPS.has(anim):
-		col = int(_t * float(FPS[anim])) % n
+	if anim_fps.has(anim):
+		col = int(_t * float(anim_fps[anim])) % n
 	else:
 		col = clampi(int(_phase * n), 0, n - 1)
 	_sprite.frame = row * COLS + col

@@ -11,7 +11,7 @@ const ENEMIES := [
 	["Guard", "res://scenes/Enemy.tscn"], ["Crossbowman", "res://scenes/Crossbowman.tscn"],
 	["Shieldbearer", "res://scenes/Shieldbearer.tscn"], ["Hound", "res://scenes/Hound.tscn"],
 	["Gaoler", "res://scenes/Gaoler.tscn"], ["Furnace hand", "res://scenes/FurnaceHand.tscn"],
-	["Rift-touched", "res://scenes/RiftTouched.tscn"], ["Prisoner", "res://scripts/Prisoner.gd"],
+	["Rift-touched", "res://scenes/RiftTouched.tscn"], ["Fiore master (prototype)", "res://scenes/FioreMaster.tscn"], ["Prisoner", "res://scripts/Prisoner.gd"],
 	["Gaolwarden", "res://scripts/Gaolwarden.gd"], ["Sluice Mother", "res://scripts/SluiceMother.gd"],
 	["Forgemaster", "res://scripts/Forgemaster.gd"], ["Pit Master", "res://scripts/PitMaster.gd"],
 ]

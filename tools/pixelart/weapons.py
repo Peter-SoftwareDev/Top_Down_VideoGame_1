@@ -57,6 +57,13 @@ def draw(F, kind, grip, u, z, k=1.0, fs=1.0, layer=1, part="wpn"):
         cap((1.3, -w), (1.3, w), 0.65, 0.65, g, 0.15, "guard")
         cap((-2.6, 0.0), (0.9, 0.0), 0.8, 0.75, "dark_leather" if kind == "sword" else "woad", 0.1, "grip")
         ell((-3.4, 0.0), 1.05 if kind == "sword" else 1.25, "bronze" if kind == "sword" else "gold", 0.12, "pommel")
+    elif kind == "longsword":
+        # A hand-and-a-half sword of Fiore's day: a long straight blade, straight quillons, a grip
+        # long enough for both fists, a pear-shaped pommel.
+        poly([(1.9, -1.0), (21.0, -0.7), (23.2, 0.0), (21.0, 0.7), (1.9, 1.0)], "iron", 0.05, "blade", round_px=0.4, curve=0.5)
+        cap((1.3, -3.8), (1.3, 3.8), 0.65, 0.65, "dark_iron", 0.15, "guard")
+        cap((-5.6, 0.0), (0.9, 0.0), 0.8, 0.75, "dark_leather", 0.1, "grip")
+        ell((-6.6, 0.0), 1.2, "dark_iron", 0.12, "pommel")
     elif kind == "falchion":
         poly([(1.8, -0.95), (9.6, -1.8), (12.2, -1.6), (12.8, 0.1), (11.5, 0.9), (1.8, 0.95)], "iron", 0.05, "blade", round_px=0.4, curve=0.4)
         cap((1.3, -2.4), (1.3, 2.4), 0.6, 0.6, "dark_iron", 0.15, "guard")
@@ -121,8 +128,8 @@ def details(img, kind, grip, u, k=1.0, fs=1.0, on=None):
         if 0 <= yi < img.shape[0] and 0 <= xi < img.shape[1] and img[yi, xi, 3] and (on is None or on[yi, xi]):
             put(img, x, y, c)
 
-    if kind in ("sword", "sergeant", "falchion") and fs > 0.55:
-        L = {"sword": 11.5, "sergeant": 13.0, "falchion": 9.0}[kind]
+    if kind in ("sword", "sergeant", "falchion", "longsword") and fs > 0.55:
+        L = {"sword": 11.5, "sergeant": 13.0, "falchion": 9.0, "longsword": 20.0}[kind]
         t = 2.6
         while t < L:
             p(t, -0.1 if kind != "falchion" else 0.4, col("iron", 6))

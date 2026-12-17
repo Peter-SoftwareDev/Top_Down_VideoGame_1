@@ -1281,6 +1281,7 @@ func _run() -> void:
 	await _guard_arms()
 	await _rimeglass()
 	await _rimeglass_art()
+	await _fiore_master()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -4873,3 +4874,43 @@ func _rimeglass_art() -> void:
 	_check("the frost burst appears, and an ice patch keeps its shape for a seed",
 		get_nodes_in_group("fx_layer").size() > 0 or root.get_child_count() > before and FrostArt.outline(Vector2.ZERO, 40.0, 3) == FrostArt.outline(Vector2.ZERO, 40.0, 3), root.get_child_count())
 	await _step(2)
+
+
+## F1. PROTOTYPE (branch fiore-longsword): the Master of the longsword. His sheet has every
+## guard and blow in every facing, the guard he winds up in names the blow that follows (and the
+## floor tell matches it), and he can't be grabbed.
+func _fiore_master() -> void:
+	var Assets: Script = load("res://scripts/Assets.gd")
+	var FM: Script = load("res://scripts/FioreMaster.gd")
+	var img: Image = Assets.image("res://assets/art/chars/fiore_master.png")
+	var anims: Array = FM.ANIMS
+	var empty: Array[String] = []
+	var ok: bool = img != null and img.get_size() == Vector2i(8 * 64, 3 * anims.size() * 60)
+	if ok:
+		for di in 3:
+			for ai in anims.size():
+				for f in int(FM.NFRAMES[anims[ai]]):
+					if not _has_pixels(img, Rect2i(f * 64, (di * anims.size() + ai) * 60, 64, 60)):
+						empty.append("%d %s %d" % [di, anims[ai], f])
+	_check("the master's sheet has every guard and blow in every facing", ok and empty.is_empty(), [img.get_size() if img else "missing", empty])
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	var p = scene.player
+	p.god = true
+	var m = await _job_dummy("res://scenes/FioreMaster.tscn", p.global_position + Vector2(90, 0), Vector2.LEFT)
+	var shown := {}
+	for i in 30:
+		m._set_state(m.State.ALERT)
+		m._set_state(m.State.WINDUP)
+		m._update_sprite(0.016)
+		shown[m.blow] = [m.sprite.anim, m.tell]
+	m._set_state(m.State.LUNGE)
+	m._update_sprite(0.016)
+	var lunging: String = m.sprite.anim
+	_check("each blow is announced by its guard, with a matching floor tell",
+		shown.get("fendente", [""])[0] == "donna" and shown.get("punta", [""])[0] == "finestra" and shown.get("sottano", [""])[0] == "dente"
+		and shown.get("mezzano", [""])[0] == "coda" and shown.get("punta", ["", ""])[1] == "thrust" and lunging == m.blow, [shown, lunging])
+	_check("the master can't be grabbed", not m.grabbable())
+	m.queue_free()
+	await _step(4)
