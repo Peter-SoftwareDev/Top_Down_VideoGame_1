@@ -197,7 +197,7 @@ const BACK_OFF_TIME := 0.9
 var back_off_t := 0.0
 ## "Hungry" wave (WaveMods.gd): nobody drops food.
 var drops_food := true
-## FROZEN solid in a rimeglass burst (Throwable.gd, IceField.gd): he can't move or attack, a
+## FROZEN solid in a frostglass burst (Throwable.gd, IceField.gd): he can't move or attack, a
 ## kick sends him sliding like a block of ice, and he can be grabbed and thrown. Fire breaks
 ## him out. The art draws its ice shell on him while frozen_t > 0.
 var frozen_t := 0.0
@@ -403,7 +403,7 @@ func _arm_sprite() -> void:
 func _update_sprite(delta: float) -> void:
 	if sprite == null:
 		return
-	# Frozen in Rimeglass (frozen_t, set by the frost mechanics): an ice shell, the pose held.
+	# Frozen in Frostglass (frozen_t, set by the frost mechanics): an ice shell, the pose held.
 	var fz: Variant = get("frozen_t")
 	if sprite.has_method("set_frozen"):
 		sprite.set_frozen(clampf(float(fz) / 0.25, 0.0, 1.0) if fz != null else 0.0)
@@ -871,7 +871,7 @@ func shock(stun: float, dmg: int = 1) -> void:
 
 func in_grease() -> bool:
 	if frozen_t > 0.0 or Fx.frozen_at(self, global_position):
-		return true   # Rimeglass ice (or frozen solid) is as slick as oil.
+		return true   # Frostglass ice (or frozen solid) is as slick as oil.
 	for g in get_tree().get_nodes_in_group("grease"):
 		if g.contains(global_position):
 			return true
@@ -1403,7 +1403,7 @@ func _check_hazards() -> void:
 		var hazard = area.get_parent()
 		if hazard != null and hazard.is_in_group("hazard"):
 			if hazard.kill_cause() == "water" and Fx.frozen_at(self, global_position):
-				continue   # Walking on rimeglass ice.
+				continue   # Walking on frostglass ice.
 			_die(hazard.kill_cause())
 			return
 	# Standing inside a hazard's rim, where nobody can stand: the floor gave way under him
@@ -1646,9 +1646,9 @@ func _draw_overlay() -> void:
 
 # --- Telegraphs and hit feel ------------------------------------------------------------------------
 
-## --- Rimeglass ---
+## --- Frostglass ---
 
-## Caught in a rimeglass burst: frozen solid for `t` seconds.
+## Caught in a frostglass burst: frozen solid for `t` seconds.
 func freeze(t: float) -> void:
 	if state == State.DYING or t <= 0.0:
 		return

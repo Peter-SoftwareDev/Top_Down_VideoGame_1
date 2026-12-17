@@ -169,8 +169,8 @@ const WEAPONS := {
 		"desc": "Shatters into Rift lightning. Arcs through iron floors, water and armoured guards.",
 		"levels": [{}],
 	},
-	"rimeglass": {
-		"name": "Rimeglass", "short": "Rime", "kind": "throw", "anim": "strike", "price": 175,
+	"frostglass": {
+		"name": "Frostglass", "short": "Frost", "kind": "throw", "anim": "strike", "price": 175,
 		"desc": "A pale Rift stone that drinks heat. Freezes a circle: water to walk on, men solid. Mind your feet.",
 		"levels": [{"radius": 90.0, "splash": 60.0, "freeze": 3.0}],
 	},

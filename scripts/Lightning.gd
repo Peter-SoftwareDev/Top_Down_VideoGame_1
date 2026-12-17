@@ -33,7 +33,7 @@ static func conductive(t: Node) -> bool:
 	var f := Fx.floor_at(t, t.global_position)
 	if f != null:
 		var m: String = f.material_at(t.global_position)
-		# Rimeglass ice doesn't carry it: frozen water stops conducting.
+		# Frostglass ice doesn't carry it: frozen water stops conducting.
 		return m == "iron" or (m == "water" and not Fx.frozen_at(t, t.global_position))
 	return false
 

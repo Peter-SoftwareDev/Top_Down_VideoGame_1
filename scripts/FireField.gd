@@ -126,7 +126,7 @@ func burning_near(pos: Vector2, reach: float) -> bool:
 
 ## Light one cell. `forced`: pitch or coals that burn even on bare stone. Returns true if it burns.
 func ignite_cell(c: Vector2i, fuel: float, forced: bool = true) -> bool:
-	# Rimeglass ice: a real fire melts it back to water (and doesn't catch); a spark does nothing.
+	# Frostglass ice: a real fire melts it back to water (and doesn't catch); a spark does nothing.
 	var ice := get_tree().get_first_node_in_group("ice_field")
 	if ice != null and ice.covers(center_of(c)):
 		if forced and fuel >= FUEL.spark:

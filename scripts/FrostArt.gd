@@ -1,5 +1,5 @@
 extends RefCounted
-## How Rimeglass ice looks (art: tools/pixelart/frost.py). Static helpers the frost mechanics
+## How Frostglass ice looks (art: tools/pixelart/frost.py). Static helpers the frost mechanics
 ## call from their own _draw():
 ##
 ##   FrostArt.draw_patch(ci, centre, radius, "floor" or "water", thaw, seed)

@@ -1,5 +1,5 @@
 extends Node2D
-## RIMEGLASS ice: what a burst rimeglass leaves behind (Throwable.gd). One field per room holds
+## FROSTGLASS ice: what a burst frostglass leaves behind (Throwable.gd). One field per room holds
 ## every patch: a circle of ice, with holes where fire or steam has melted it.
 ##
 ## - Frozen water is floor: deep water (the reservoir) can be walked on, by you and by them (the
@@ -63,7 +63,7 @@ func covers(pos: Vector2, margin: float = 0.0) -> bool:
 				return true
 	return false
 
-## A rimeglass burst: a new patch.
+## A frostglass burst: a new patch.
 func add_patch(pos: Vector2, r: float) -> void:
 	patches.append({"pos": pos, "r": r, "holes": [], "water": _water_at(pos)})
 	_rebuild_nav()

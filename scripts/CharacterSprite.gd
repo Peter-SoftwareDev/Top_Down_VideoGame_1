@@ -59,7 +59,7 @@ var anim := "idle"
 var _phase := 0.0
 var _t := 0.0
 var _sprite: Sprite2D
-## Frozen in Rimeglass (0..1): an ice shell over the figure (shaders/frozen.gdshader), frost
+## Frozen in Frostglass (0..1): an ice shell over the figure (shaders/frozen.gdshader), frost
 ## motes drifting off it, and the pose held still. See set_frozen().
 var frozen := 0.0
 var _frost_fx: Node2D

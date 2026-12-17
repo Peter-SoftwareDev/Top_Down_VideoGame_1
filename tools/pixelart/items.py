@@ -12,7 +12,7 @@ head, and in flight.
          weapons.py, so it is the sword he carried; blade_falchion and blade_sergeant are the
          sergeant's gilt sword and the Rift-Touched's shard of glass.
   rift   4 frames: a shard of Rift stone, its teal light pulsing (the game adds a soft glow)
-  rimeglass  8 frames: a Rift stone gone cold, pale blue-white and faceted, turning in the air
+  frostglass  8 frames: a Rift stone gone cold, pale blue-white and faceted, turning in the air
 
   python3 tools/pixelart/items.py
 Outputs: assets/art/items/<thing>.png and <thing>_n.png, and a preview sheet
@@ -32,7 +32,7 @@ import weapons
 
 OUT = os.path.join(st.ROOT, "assets", "art", "items")
 # name: (frame size, frames). Keep in step with Thrown.SHEETS.
-SHEETS = {"crate": (32, 8), "blade": (24, 16), "blade_sergeant": (24, 16), "blade_glass": (24, 16), "rift": (16, 4), "rimeglass": (16, 8)}
+SHEETS = {"crate": (32, 8), "blade": (24, 16), "blade_sergeant": (24, 16), "blade_glass": (24, 16), "rift": (16, 4), "frostglass": (16, 8)}
 
 
 def _rot(c, ang):
@@ -116,10 +116,10 @@ def rift(f):
     return img
 
 
-def rimeglass(f):
-    """Rimeglass: a cold Rift stone, pale blue-white and faceted, turning in the air (45 degrees a
+def frostglass(f):
+    """Frostglass: a cold Rift stone, pale blue-white and faceted, turning in the air (45 degrees a
     frame). Frosty glints on the lit facets."""
-    S, _ = SHEETS["rimeglass"]
+    S, _ = SHEETS["frostglass"]
     F = Frame(S, S)
     R = _rot(S / 2, f * math.tau / 8)
     r = 5.6
@@ -136,7 +136,7 @@ def rimeglass(f):
     return img
 
 
-FNS = {"crate": crate, "blade": _blade("sword"), "blade_sergeant": _blade("sergeant"), "blade_glass": _blade("glass"), "rift": rift, "rimeglass": rimeglass}
+FNS = {"crate": crate, "blade": _blade("sword"), "blade_sergeant": _blade("sergeant"), "blade_glass": _blade("glass"), "rift": rift, "frostglass": frostglass}
 
 
 def build():

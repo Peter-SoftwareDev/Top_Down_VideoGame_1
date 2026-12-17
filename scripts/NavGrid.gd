@@ -44,7 +44,7 @@ func rebuild() -> void:
 			q.transform = Transform2D(0.0, astar.offset + Vector2(x, y) * CELL)
 			if not space.intersect_shape(q, 1).is_empty():
 				astar.set_point_solid(Vector2i(x, y), true)
-	# Rimeglass ice: frozen deep water is floor (IceField.gd).
+	# Frostglass ice: frozen deep water is floor (IceField.gd).
 	var ice := get_tree().get_first_node_in_group("ice_field")
 	if ice != null and not ice.patches.is_empty():
 		for y in h:

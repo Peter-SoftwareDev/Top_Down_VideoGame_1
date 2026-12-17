@@ -1162,7 +1162,7 @@ item = "riftshard"
 script = ExtResource("7_rack")
 position = Vector2(1200, 1230)
 kind = "item"
-item = "rimeglass"
+item = "frostglass"
 
 [node name="Rack21" type="Node2D" parent="Props"]
 script = ExtResource("7_rack")

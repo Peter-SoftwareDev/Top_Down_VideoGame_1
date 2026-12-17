@@ -286,13 +286,13 @@ selective outline as the people, so a room and the people in it look painted by 
   through the waterless desert to the Sunwall's foot: wherever it ends, another barrier begins.
 - **Secret things stay off it**: the wyrmkite riders' eyries.
 
-## Rimeglass (frost)
+## Frostglass (frost)
 
 A Rift stone gone cold. Its colour is the `rime` ramp, **pale blue-white, never the Rift's teal**,
 so frost and Rift lightning never read alike.
 
-- **The stone** (icon `rimeglass`, appended last in `icons.py`; thrown sprite `items.py`
-  `rimeglass`, 8 turning frames, drawn by `Thrown.draw_thing`): a faceted gem, lit top facet
+- **The stone** (icon `frostglass`, appended last in `icons.py`; thrown sprite `items.py`
+  `frostglass`, 8 turning frames, drawn by `Thrown.draw_thing`): a faceted gem, lit top facet
   bright, the shadow facet cool, frost glints. The Rift shard is a long single splinter; this is
   a squat cut stone.
 - **Ice** (`tools/pixelart/frost.py` → `assets/art/fx/ice_floor.png`, `ice_water.png`,
