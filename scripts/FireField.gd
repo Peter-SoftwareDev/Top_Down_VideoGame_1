@@ -126,6 +126,13 @@ func burning_near(pos: Vector2, reach: float) -> bool:
 
 ## Light one cell. `forced`: pitch or coals that burn even on bare stone. Returns true if it burns.
 func ignite_cell(c: Vector2i, fuel: float, forced: bool = true) -> bool:
+	# Rimeglass ice: a real fire melts it back to water (and doesn't catch); a spark does nothing.
+	var ice := get_tree().get_first_node_in_group("ice_field")
+	if ice != null and ice.covers(center_of(c)):
+		if forced and fuel >= FUEL.spark:
+			ice.melt_at(center_of(c), ice.FIRE_MELT)
+			steam_at(center_of(c), 30.0)
+		return false
 	var k := kind_at(c)
 	if k == "water" and forced and fuel >= FUEL.spark:
 		steam_at(center_of(c), 34.0)   # Fire on water: a hiss and a puff of steam.
@@ -271,6 +278,9 @@ func repel(pos: Vector2, reach: float = 56.0) -> Vector2:
 ## Steam: fire meeting water. Puffs that land close together join into one cloud.
 var _steam_cd := {}
 func steam_at(pos: Vector2, radius: float) -> void:
+	var ice := get_tree().get_first_node_in_group("ice_field")
+	if ice != null:
+		ice.melt_at(pos, ice.STEAM_MELT)   # Steam melts a small hole in any ice.
 	var key := cell_of(pos)
 	var now := Time.get_ticks_msec()
 	if _steam_cd.get(key, 0) > now:

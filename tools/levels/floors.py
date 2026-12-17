@@ -282,6 +282,7 @@ def prison():
     L.rack("item", "grease", 1300, 1230)
     L.rack("item", "firepot", 1700, 120)       # the straw-strewn east cells
     L.rack("item", "riftshard", 960, 860)
+    L.rack("item", "rimeglass", 1200, 1230)    # beside the oil
     L.rack("ammo", "", 1580, 190)
     L.rack("heal", "", 60, 1900)
     L.rack("heal", "", 2140, 1460)
@@ -430,6 +431,7 @@ def cistern():
     L.rack("item", "grease", 120, 1800)
     L.rack("item", "wasps", 1950, 1850)
     L.rack("item", "firepot", 300, 400)
+    L.rack("item", "rimeglass", 1200, 560)     # above the reservoir: freeze it and walk across
     L.rack("ammo", "", 900, 1850)
     L.rack("heal", "", 60, 340)
     L.rack("heal", "", 2140, 1900)
@@ -572,6 +574,7 @@ def foundry():
     L.rack("item", "riftshard", 1640, 1450)
     L.rack("item", "grease", 300, 1600)
     L.rack("item", "firepot", 1240, 640)
+    L.rack("item", "rimeglass", 1340, 640)     # beside the fire pots: ice against the molten spill
     L.rack("item", "wasps", 1950, 300)
     L.rack("ammo", "", 760, 460)
     L.rack("heal", "", 60, 1460)
@@ -669,6 +672,7 @@ def arena():
     L.rack("item", "wasps", 1400, 320)
     L.rack("item", "firepot", 800, 1680)
     L.rack("item", "riftshard", 1400, 1680)
+    L.rack("item", "rimeglass", 1500, 1680)
     L.rack("ammo", "", 320, 800)
     L.rack("heal", "", 1880, 800)
     L.rack("heal", "", 320, 1200)

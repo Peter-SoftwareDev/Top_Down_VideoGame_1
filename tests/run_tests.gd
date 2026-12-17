@@ -12,6 +12,8 @@ const Fx = preload("res://scripts/Fx.gd")
 const Bolt = preload("res://scripts/Bolt.gd")
 const Grabbable = preload("res://scripts/Grabbable.gd")
 const GuardArms = preload("res://scripts/GuardArms.gd")
+const Lightning = preload("res://scripts/Lightning.gd")
+const Throwable = preload("res://scripts/Throwable.gd")
 const Arsenal = preload("res://scripts/Arsenal.gd")
 const MusicScript = preload("res://scripts/Music.gd")
 const Temperament = preload("res://scripts/Temperament.gd")
@@ -1276,6 +1278,7 @@ func _run() -> void:
 	await _first_steps_and_the_cage()
 	await _menu_floors()
 	await _guard_arms()
+	await _rimeglass()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -4621,3 +4624,153 @@ func _menu_floors() -> void:
 	_check("behind the menu, each of the four floors scrolls past in turn", seen.size() == 4, seen.keys())
 	m.queue_free()
 	await process_frame
+
+## Rimeglass (Throwable.gd, IceField.gd): a frost throwable. Freezes men, turns deep water to
+## walkable ice until the next wave, melts under fire, stops lightning.
+func _rimeglass() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	scene._load_floor(1)   # The Cistern.
+	await _step(10)
+	scene.wave_break = 1e9
+	_check("rimeglass is sold on the racks", get_nodes_in_group("rack").any(func(r): return r.item == "rimeglass"))
+	# The reservoir's edge, and dry floor beside it.
+	var hz: Node2D = null
+	for h in get_nodes_in_group("hazard"):
+		if h.kill_cause() == "water" and h.size.x > 150.0 and h.size.y > 150.0:
+			hz = h
+			break
+	var space: PhysicsDirectSpaceState2D = p.get_world_2d().direct_space_state
+	var out := Vector2.ZERO
+	var edge := Vector2.ZERO
+	for d in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP]:
+		var q: Vector2 = hz.global_position
+		while (Fx.hazard_at(p, q) != "" or Fx.inside_hazard_rim(p, q) != "") and q.distance_to(hz.global_position) < 2000.0:
+			q += d * 4.0
+		if space.intersect_ray(PhysicsRayQueryParameters2D.create(q, q + d * 120.0, 1 | 64)).is_empty():
+			out = d
+			edge = q
+			break
+	var ice = scene.get_tree().get_first_node_in_group("ice_field")
+	# How each guard died, from the game's own signal (a drowned man is freed soon after).
+	var deaths := {}
+	var watch := func(e: Node) -> void:
+		var id := e.get_instance_id()
+		e.died.connect(func(_x, cause): deaths[id] = cause)
+	# Burst on the edge: the water freezes; a guard in the splash is frozen solid.
+	var g = await _job_dummy("res://scenes/Enemy.tscn", edge + out * 40.0, -out)
+	watch.call(g)
+	var gid: int = g.get_instance_id()
+	p.global_position = edge + out * 200.0
+	var t := Throwable.new()
+	t.kind = "rimeglass"
+	t.stats = Arsenal.stats("rimeglass")
+	t.setup(edge, edge)
+	scene.add_child(t)
+	await _step(12)
+	_check("a rimeglass burst freezes the water's edge and the man in the splash", ice.covers(edge - out * 40.0) and g.frozen_t > 0.0 and g.state == g.State.STUNNED, [ice.patches.size(), g.frozen_t, g.state])
+	var attacked := false
+	for i in 30:
+		await physics_frame
+		attacked = attacked or g.state == g.State.WINDUP or g.state == g.State.LUNGE
+	_check("...frozen, he's helpless, and can be grabbed", not attacked and g.grabbable(), [attacked, g.state])
+	# Kicked frozen across the ice, he slides like a block.
+	p.global_position = g.global_position + out * 40.0
+	p.aim = -out
+	p.charges = 1
+	p._shove()
+	var slide: float = g.knock_velocity.length()
+	_check("...and a kick sends him sliding far across the ice", slide > p.kick_force * 1.5, [slide, p.kick_force])
+	await _step(80)
+	_check("...right off the far side of the ice, into the water", deaths.get(gid, "") == "water", deaths)
+	g = await _job_dummy("res://scenes/Enemy.tscn", edge - out * 45.0, -out)
+	watch.call(g)
+	gid = g.get_instance_id()
+	g.freeze(3.0)
+	await _step(40)
+	_check("a man on the frozen water stands on it, and doesn't go in", not g.is_dying() and hz.inside_rim(g.global_position), [g.is_dying(), g.global_position - edge])
+	# You walk out onto the frozen reservoir.
+	p.global_position = edge + out * 30.0
+	var falls: int = p.falls
+	var start: Vector2 = p.global_position
+	Input.action_press(["move_right", "move_left", "move_down", "move_up"][[Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN].find(out)])
+	await _step(25)
+	Input.action_release("move_right")
+	Input.action_release("move_left")
+	Input.action_release("move_down")
+	Input.action_release("move_up")
+	var walked: float = (p.global_position - start).dot(-out)
+	_check("you can walk out onto frozen water", walked > 45.0 and p.falls == falls and hz.inside_rim(p.global_position), [walked, p.falls - falls, hz.inside_rim(p.global_position)])
+	# The next wave: the ice cracks, then it's gone, and whoever's on the water goes in.
+	g.frozen_t = 0.0
+	g.global_position = edge - out * 50.0
+	g._set_state(g.State.STUNNED)
+	g.stun_duration = 99.0
+	scene.debug_start_wave(7)
+	await _step(30)
+	var still: bool = not g.is_dying() and p.falls == falls and ice.cracking > 0.0
+	for i in 150:
+		await physics_frame
+	_check("the next wave: the ice cracks (a warning), then thaws, and whoever's on the water goes in",
+		still and deaths.get(gid, "") == "water" and p.falls > falls and ice.patches.is_empty(), [still, deaths, p.falls - falls, ice.patches.size()])
+	scene.debug_panel.clear_wave()
+	await _step(10)
+	# Fire melts it back to water at once, dropping whoever's on it.
+	ice.add_patch(edge, 90.0)
+	await _step(3)
+	var f = await _job_dummy("res://scenes/Enemy.tscn", edge - out * 40.0, -out)
+	watch.call(f)
+	var fid: int = f.get_instance_id()
+	f._set_state(f.State.STUNNED)
+	f.stun_duration = 99.0
+	await _step(10)
+	var on_ice: bool = not f.is_dying()
+	var field = scene.get_tree().get_first_node_in_group("fire_field")
+	field.ignite_area(edge - out * 40.0, 40.0, field.FUEL.pitch)
+	await _step(20)
+	_check("fire melts the ice, and the man on it drops into the water", on_ice and deaths.get(fid, "") == "water", [on_ice, deaths])
+	ice._gone()
+	await _step(5)
+	# Lightning doesn't run through ice: a man on frozen puddle water isn't a conductor.
+	var fl = Fx.floor_at(p, p.global_position)
+	var wet := Vector2.INF
+	for y in range(0, 2000, 16):
+		for x in range(0, 2200, 16):
+			var w: Vector2 = scene.level.world(Vector2(x, y))
+			var fn = Fx.floor_at(p, w)
+			if fn != null and fn.material_at(w) == "water" and Fx.hazard_at(p, w) == "" and Fx.inside_hazard_rim(p, w) == "":
+				wet = w
+				break
+		if wet != Vector2.INF:
+			break
+	var c = await _job_dummy("res://scenes/Enemy.tscn", wet, Vector2.LEFT)
+	c.conductive = false
+	var before: bool = Lightning.conductive(c)
+	ice.add_patch(wet, 60.0)
+	_check("frozen water doesn't carry Rift lightning", before and not Lightning.conductive(c), [before, wet])
+	ice._gone()
+	# Your own splash freezes you too; a dodge breaks you out.
+	p.god = false
+	p.dodge_time = 0.0
+	p.freeze(3.0)
+	var frozen: bool = p.frozen_t > 0.0
+	var at: Vector2 = p.global_position
+	Input.action_press("move_up")
+	await _step(10)
+	Input.action_release("move_up")
+	var held_still: bool = p.global_position.distance_to(at) < 2.0
+	p.dodge_cd = 0.0
+	Input.action_press("dodge")
+	await _step(2)
+	Input.action_release("dodge")
+	_check("caught in your own splash you're frozen too, until a dodge breaks you out", frozen and held_still and p.frozen_t <= 0.0, [frozen, held_still, p.frozen_t])
+	p.god = true
+	for e in [c]:
+		if is_instance_valid(e):
+			e.queue_free()
+	await _step(2)

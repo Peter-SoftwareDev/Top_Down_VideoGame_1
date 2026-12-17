@@ -118,6 +118,7 @@ const COILS := [
 	Vector2(1570, 304),    # the foot of the bridge's iron catwalk
 ]
 const FireField = preload("res://scripts/FireField.gd")
+const IceField = preload("res://scripts/IceField.gd")
 const FloorEvents = preload("res://scripts/FloorEvents.gd")
 const Temperament = preload("res://scripts/Temperament.gd")
 const SquadScript = preload("res://scripts/Squad.gd")
@@ -240,6 +241,10 @@ func _ready() -> void:
 	var fire := FireField.new()
 	add_child(fire)
 	move_child(fire, get_node("Floor").get_index() + 1)
+	# Rimeglass ice: on the floor and the water, under everyone (IceField.gd).
+	var ice := IceField.new()
+	add_child(ice)
+	move_child(ice, fire.get_index() + 1)
 	for pos in COILS:
 		var coil := RiftCoil.new()
 		coil.position = pos
@@ -482,6 +487,10 @@ func _spawn_wave() -> void:
 		toggle_trees()   # The wave's here: put the trees away.
 	wave += 1
 	gear_dropped_this_wave = false
+	# Last round's rimeglass ice cracks and goes: mind where you're standing.
+	var ice := get_tree().get_first_node_in_group("ice_field")
+	if ice != null:
+		ice.thaw()
 	player.second_wind_ready = true
 	if player.upgrades.has("interest") and purse > 0:
 		var gain := mini(int(purse * 0.1), INTEREST_CAP)
@@ -854,7 +863,7 @@ func _challenge_progress(n: int) -> void:
 		purse += challenge.reward
 		Fx.popup(player, player.global_position + Vector2(0, -90), "THE CROWD ROARS!  +%d" % challenge.reward, Color(1.0, 0.85, 0.3))
 		if player.upgrades.has("gifts"):
-			var gift: String = ["wasps", "grease", "firepot", "riftshard"].pick_random()
+			var gift: String = ["wasps", "grease", "firepot", "riftshard", "rimeglass"].pick_random()
 			if player.give_weapon(gift, false):
 				Fx.popup(player, player.global_position + Vector2(0, -110), "A GIFT FROM THE STANDS: " + Arsenal.WEAPONS[gift].name, Color(1.0, 0.8, 0.5))
 		Sfx.ui(self, "crowd_roar")
@@ -956,6 +965,9 @@ func _clear_leftovers() -> void:
 		fire.clear()
 		fire.scorched.clear()
 		fire._kind.clear()
+	var ice := get_tree().get_first_node_in_group("ice_field")
+	if ice != null:
+		ice._gone()   # A new floor: no ice from the last one.
 
 func _rebuild_nav_soon() -> void:
 	await get_tree().physics_frame

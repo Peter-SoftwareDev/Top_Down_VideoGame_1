@@ -44,6 +44,18 @@ func rebuild() -> void:
 			q.transform = Transform2D(0.0, astar.offset + Vector2(x, y) * CELL)
 			if not space.intersect_shape(q, 1).is_empty():
 				astar.set_point_solid(Vector2i(x, y), true)
+	# Rimeglass ice: frozen deep water is floor (IceField.gd).
+	var ice := get_tree().get_first_node_in_group("ice_field")
+	if ice != null and not ice.patches.is_empty():
+		for y in h:
+			for x in w:
+				var c := Vector2i(x, y)
+				if astar.is_point_solid(c) and ice.covers(astar.offset + Vector2(x, y) * CELL, -PAD):
+					q.transform = Transform2D(0.0, astar.offset + Vector2(x, y) * CELL)
+					q.collision_mask = L.WORLD | L.LOW_WALL
+					if space.intersect_shape(q, 1).is_empty():
+						astar.set_point_solid(c, false)
+					q.collision_mask = BLOCKING
 	ready_to_use = true
 
 func _cell(p: Vector2) -> Vector2i:
@@ -68,4 +80,8 @@ func find_path(from: Vector2, to: Vector2) -> PackedVector2Array:
 		return PackedVector2Array()
 	var a := _open(_cell(from))
 	var b := _open(_cell(to))
+	# No open cell near one end (out in the water after the ice thaws, say): there's no path,
+	# and asking AStarGrid2D for one from a solid cell can crash the engine.
+	if astar.is_point_solid(a) or astar.is_point_solid(b):
+		return PackedVector2Array()
 	return astar.get_point_path(a, b, true)

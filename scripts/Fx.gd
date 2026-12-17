@@ -66,8 +66,15 @@ static func noise(node: Node, pos: Vector2, radius: float) -> void:
 static func inside_hazard_rim(node: Node, pos: Vector2) -> String:
 	for h in node.get_tree().get_nodes_in_group("hazard"):
 		if h.has_method("inside_rim") and h.inside_rim(pos):
+			if h.kill_cause() == "water" and frozen_at(node, pos):
+				continue   # Rimeglass ice: frozen water is floor.
 			return h.kill_cause()
 	return ""
+
+## Is there rimeglass ice at `pos` (IceField.gd)?
+static func frozen_at(node: Node, pos: Vector2) -> bool:
+	var f := node.get_tree().get_first_node_in_group("ice_field") if node != null and node.is_inside_tree() else null
+	return f != null and f.covers(pos)
 
 ## A guard raising the alarm. Unaware guards in range run to `target`.
 static func alarm(node: Node, pos: Vector2, radius: float, target: Vector2) -> void:
@@ -117,6 +124,8 @@ static func hazard_at(node: Node, pos: Vector2) -> String:
 	for hit in node.get_tree().current_scene.get_world_2d().direct_space_state.intersect_point(q, 4):
 		var h = hit.collider.get_parent()
 		if h != null and h.has_method("kill_cause"):
+			if h.kill_cause() == "water" and frozen_at(node, pos):
+				continue   # Frozen over.
 			return h.kill_cause()
 	return ""
 
