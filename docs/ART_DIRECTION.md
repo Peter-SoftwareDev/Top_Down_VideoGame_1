@@ -39,7 +39,11 @@ shading is added.
 (0.70, 0.68, 0.76)) leaves floors, walls and figures readable everywhere, so long fights are easy
 on the eyes, and torches still throw warm pools that stand out. (It was near-black when the game
 was a stealth game; who can see you is still decided by `Fx.light_level`, not by what's drawn.)
-Draw art for this level: a floor or wall that only reads under a torch is too dark.
+Draw art for this level: a floor or wall that only reads under a torch is too dark. Keep floors
+**mid-value** too, and clear of the combat overlay colours drawn over them at low alpha: wind-up
+orange and white glints, hound and Gaoler red, Rift teal, the pale blue footing arc, the yellow
+off-balance ring, and Frostglass's pale blue-white ice. Very pale stone would swallow them (the
+Cistern's cool stone is the closest today).
 ## Clusters, not noise
 
 - **No dithering on characters.** At 32-52 px it reads as noise, and because a dither pattern
