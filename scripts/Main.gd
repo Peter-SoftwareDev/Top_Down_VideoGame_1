@@ -203,6 +203,22 @@ var enemies_left := 0
 var _slow_until_ms := 0
 var _slow_scale := 1.0
 
+## Leaving (a new scene, or quitting): let any sprite builds still running finish first.
+func _exit_tree() -> void:
+	preload("res://scripts/CharacterSprite.gd").wait_all()
+
+## A run (the wave game) doesn't use the stealth room's guards: take them out before they're
+## built (each one's look costs time, and they'd only be thrown away in _ready).
+func _enter_tree() -> void:
+	if (mode_override if mode_override != "" else mode) != "combat":
+		return
+	var enemies := get_node_or_null("Enemies")
+	if enemies == null:
+		return
+	for e in enemies.get_children():
+		enemies.remove_child(e)
+		e.queue_free()
+
 func _ready() -> void:
 	temper_rng.randomize()
 	add_to_group("game")
