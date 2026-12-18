@@ -90,47 +90,166 @@ func set_all_gear(new_gear: Dictionary) -> void:
 func rebuild() -> void:
 	if _sprite == null:
 		return
-	var key := sheet_path if sheet_path != "" else body + str(gear) + str(dyes)
-	if not _cache.has(key):
-		var img: Image = _load_image(sheet_path) if sheet_path != "" else _compose()
+	if not threaded():
+		_build_now()
+		return
+	# Changes made together (a new guard's look, gear and weapon all land in one frame) are
+	# built once, after the frame.
+	if not _queued:
+		_queued = true
+		_build_now.call_deferred()
+
+## In the game, sheets are built off the main thread so a fight never stops for one (playtest:
+## pressing Fight froze the game while guards' sheets were built). Headless runs (the tests)
+## build them at once, so what they check is there straight away.
+static func threaded() -> bool:
+	return use_threads and (force_threads or DisplayServer.get_name() != "headless")
+static var use_threads := true
+static var force_threads := false   # Tests: the background path, headless.
+## Sheets being built in the background: key -> the sprites waiting for it.
+static var _pending := {}
+## The last human sheet built: worn for a moment by anyone whose own is still being built.
+static var _stand_in: CanvasTexture
+var _queued := false
+
+func _key() -> String:
+	return sheet_path if sheet_path != "" else body + str(gear) + str(dyes)
+
+func _build_now() -> void:
+	_queued = false
+	if _sprite == null or not is_inside_tree():
+		return
+	var key := _key()
+	if _cache.has(key):
+		_sprite.texture = _cache[key]
+		_apply_frame()
+		return
+	if sheet_path != "":
+		var img := _load_image(sheet_path)
 		if img == null:
 			push_warning("Character art missing (%s): drawing simple shapes instead." % key)
 			return
-		if sheet_path == "":
-			pass   # Human sheets are outlined in _compose(); full sheets come outlined already.
-		var ct := CanvasTexture.new()
-		ct.diffuse_texture = ImageTexture.create_from_image(img)
-		ct.normal_texture = ImageTexture.create_from_image(_normal_map(img))
-		_cache[key] = ct
-	_sprite.texture = _cache[key]
-	_apply_frame()
+		_cache[key] = _make_texture(img, _normal_map(img))
+		_sprite.texture = _cache[key]
+		_apply_frame()
+		return
+	if not threaded():
+		var img2 := _compose()
+		if img2 == null:
+			push_warning("Character art missing (%s): drawing simple shapes instead." % key)
+			return
+		_finish(key, img2, _normal_map(img2))
+		return
+	# In the background: load the layers here (the loader isn't for threads), compose,
+	# outline and shade there, and hand the result back to this thread.
+	if _sprite.texture == null and _stand_in != null:
+		_sprite.texture = _stand_in
+		_apply_frame()
+	if _pending.has(key):
+		_pending[key].append(weakref(self))
+		return
+	_pending[key] = [weakref(self)]
+	var layers := _layer_images()
+	if layers.is_empty():
+		_pending.erase(key)
+		push_warning("Character art missing (%s): drawing simple shapes instead." % key)
+		return
+	var dye_map := dyes.duplicate(true)
+	var task := WorkerThreadPool.add_task(_build_job.bind(key, layers, dye_map, frame_size))
+	_tasks[key] = task
 
+## Background tasks by key (each is waited on when its result comes in, which frees it).
+static var _tasks := {}
+
+## The background half of a build: images and numbers in, images out. Static and touching no
+## node (a guard can be freed while his look is being built).
+static func _build_job(key: String, layers: Dictionary, dye_map: Dictionary, fsize: Vector2i) -> void:
+	var img := _compose_images(layers, dye_map, fsize)
+	var nrm := _normal_map(img)
+	_finish_build.call_deferred(key, img, nrm)
+
+## Back on the main thread: cache the sheet and give it to everyone waiting for it.
+static func _finish_build(key: String, img: Image, nrm: Image) -> void:
+	if _tasks.has(key):
+		WorkerThreadPool.wait_for_task_completion(_tasks[key])
+		_tasks.erase(key)
+	var ct := _make_texture(img, nrm)
+	_cache[key] = ct
+	_stand_in = ct
+	var waiting: Array = _pending.get(key, [])
+	_pending.erase(key)
+	for w in waiting:
+		var cs = w.get_ref()
+		if cs != null and is_instance_valid(cs) and cs._sprite != null and cs._key() == key:
+			cs._sprite.texture = ct
+			cs._apply_frame()
+
+static func _make_texture(img: Image, nrm: Image) -> CanvasTexture:
+	var ct := CanvasTexture.new()
+	ct.diffuse_texture = ImageTexture.create_from_image(img)
+	ct.normal_texture = ImageTexture.create_from_image(nrm)
+	return ct
+
+## Built here and now (headless): cache it and wear it.
+func _finish(key: String, img: Image, nrm: Image) -> void:
+	if _pending.has(key):
+		_pending[key].append(weakref(self))
+	else:
+		_pending[key] = [weakref(self)]
+	_finish_build(key, img, nrm)
+
+## Let any builds still running finish (before the game or a scene goes away).
+static func wait_all() -> void:
+	for k in _tasks.keys():
+		WorkerThreadPool.wait_for_task_completion(_tasks[k])
+	_tasks.clear()
+
+## Layer and sheet images, read from disk once and shared (they're only ever read: dyeing
+## works on a copy).
+static var _images := {}
 func _load_image(path: String) -> Image:
-	if not Assets.exists(path):
-		return null
-	return Assets.image(path)
+	if _images.has(path):
+		return _images[path]
+	var img: Image = Assets.image(path) if Assets.exists(path) else null
+	_images[path] = img
+	return img
 
 ## False if the art couldn't be loaded; the character then falls back to simple shapes.
 func is_loaded() -> bool:
 	return _sprite != null and _sprite.texture != null
 
 func _compose() -> Image:
-	var fw := frame_size.x
-	var fh := frame_size.y
-	var out := Image.create(COLS * fw, ROWS * fh, false, Image.FORMAT_RGBA8)
+	var layers := _layer_images()
+	return null if layers.is_empty() else _compose_from(layers, dyes.duplicate(true))
+
+## The body and gear layer images, or {} if the body art is missing.
+func _layer_images() -> Dictionary:
 	var body_img := _load_image(HUMAN_DIR + "body_%s.png" % body)
 	if body_img == null:
-		return null
+		return {}
 	var layers := {"body": body_img}
 	for slot in gear:
 		layers[slot] = _load_image(HUMAN_DIR + "%s_%d.png" % [slot, gear[slot]])
-		if dyes.has(slot) and layers[slot] != null:
-			layers[slot] = _dye(layers[slot], dyes[slot])
+	return layers
+
+## Dye, stack the layers in each facing's order, then outline.
+func _compose_from(layers: Dictionary, dye_map: Dictionary) -> Image:
+	return _compose_images(layers, dye_map, frame_size)
+
+## The same, static and touching no node: safe off the main thread.
+static func _compose_images(layers: Dictionary, dye_map: Dictionary, fsize: Vector2i) -> Image:
+	var fw := fsize.x
+	var fh := fsize.y
+	var lay := layers.duplicate()
+	for slot in dye_map:
+		if lay.get(slot) != null:
+			lay[slot] = _dye(lay[slot], dye_map[slot])
+	var out := Image.create(COLS * fw, ROWS * fh, false, Image.FORMAT_RGBA8)
 	for di in DIRS.size():
 		var d: String = DIRS[di]
 		var band := Rect2i(0, di * ANIMS.size() * fh, COLS * fw, ANIMS.size() * fh)
 		for slot in ORDER[d]:
-			var layer: Image = layers.get(slot)
+			var layer: Image = lay.get(slot)
 			if layer != null:
 				out.blend_rect(layer, band, band.position)
 	_outline(out, fw, fh)
@@ -164,61 +283,63 @@ static func _dye(src: Image, d: Array) -> Image:
 			img.set_pixel(x, y, Color.from_hsv(hue, clampf(s0 * sat, 0.0, 1.0), clampf(c.v * val, 0.0, 1.0), c.a))
 	return img
 
-## A selective 1px outline round each frame's silhouette (never across frame edges): each
-## edge pixel is a dark shade of the colour it borders, lighter on the lit (top and left)
-## side and near-black on the shadow side, as in the baked sheets (tools/pixelart/characters.py).
-func _outline(img: Image, fw: int, fh: int) -> void:
-	var w := img.get_width()
-	var h := img.get_height()
-	var src := img.duplicate()
-	for y in h:
-		for x in w:
-			if src.get_pixel(x, y).a > 0.0:
-				continue
-			var acc := Color(0, 0, 0, 0)
-			var n := 0
-			var lit := 0
-			for o in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-				var xx: int = x + o.x
-				var yy: int = y + o.y
-				if xx < 0 or yy < 0 or xx >= w or yy >= h:
-					continue
-				if xx / fw != x / fw or yy / fh != y / fh:
-					continue
-				var c: Color = src.get_pixel(xx, yy)
-				if c.a > 0.0:
-					acc += c
-					n += 1
-					lit += 1 if (o.x > 0 or o.y > 0) else -1   # figure to the right/below: our lit side
-			if n > 0:
-				var avg := acc / float(n)
-				var k := 0.42 if lit > 0 else 0.16
-				img.set_pixel(x, y, Color(avg.r * k + OUTLINE.r * (1.0 - k), avg.g * k + OUTLINE.g * (1.0 - k), avg.b * k + OUTLINE.b * (1.0 - k), 1.0))
+## A selective 1px outline round the silhouette: each edge pixel a dark shade of the colour it
+## borders, lighter on the lit side (top and left) and darker on the shadow side, as in the
+## baked sheets (tools/pixelart/characters.py). Built from the engine's own image operations
+## (darker copies of the figure stamped one pixel to each side under it, the figure on top):
+## doing it pixel by pixel in script took over a second a guard, and froze the game as a run
+## began (playtest). `fw`, `fh` are kept for callers; the frames leave a margin round each figure.
+static func _outline(img: Image, _fw: int, _fh: int) -> void:
+	var size := img.get_size()
+	var rect := Rect2i(Vector2i.ZERO, size)
+	var out := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
+	for spec in [[0.16, Vector2i(1, 0)], [0.16, Vector2i(0, 1)], [0.42, Vector2i(-1, 0)], [0.42, Vector2i(0, -1)]]:
+		var dark := img.duplicate() as Image
+		dark.adjust_bcs(float(spec[0]), 1.0, 1.0)
+		out.blend_rect(dark, rect, spec[1])
+	out.blend_rect(img, rect, Vector2i.ZERO)
+	img.copy_from(out)
 
 ## A simple normal map: rounded at the silhouette edges, with a little relief from brightness.
-func _normal_map(img: Image) -> Image:
+## Worked on the raw bytes (much faster than a pixel at a time).
+static func _normal_map(img: Image) -> Image:
 	var w := img.get_width()
 	var h := img.get_height()
-	var n := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var src := img.duplicate() as Image
+	if src.get_format() != Image.FORMAT_RGBA8:
+		src.convert(Image.FORMAT_RGBA8)
+	var d := src.get_data()
 	var height := PackedFloat32Array()
 	height.resize(w * h)
+	for i in w * h:
+		var o := i * 4
+		var al := d[o + 3]
+		if al == 0:
+			continue
+		var lum := (0.2126 * d[o] + 0.7152 * d[o + 1] + 0.0722 * d[o + 2]) / 255.0
+		height[i] = al / 255.0 * (0.6 + lum * 0.4)
+	var n := PackedByteArray()
+	n.resize(w * h * 4)
 	for y in h:
+		var row := y * w
+		var up := maxi(y - 1, 0) * w
+		var dn := mini(y + 1, h - 1) * w
 		for x in w:
-			var c := img.get_pixel(x, y)
-			height[y * w + x] = c.a * (0.6 + c.get_luminance() * 0.4)
-	for y in h:
-		for x in w:
-			var a := img.get_pixel(x, y).a
-			if a <= 0.0:
-				n.set_pixel(x, y, Color(0.5, 0.5, 1.0, 0.0))
+			var i := row + x
+			var o := i * 4
+			if d[o + 3] == 0:
+				n[o] = 128
+				n[o + 1] = 128
+				n[o + 2] = 255
 				continue
-			var hl := height[y * w + maxi(x - 1, 0)]
-			var hr := height[y * w + mini(x + 1, w - 1)]
-			var hu := height[maxi(y - 1, 0) * w + x]
-			var hd := height[mini(y + 1, h - 1) * w + x]
-			var v := Vector3(-(hr - hl) * 1.5, (hd - hu) * 1.5, 1.0).normalized()
-			n.set_pixel(x, y, Color(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, v.z * 0.5 + 0.5, 1.0))
-	return n
+			var dx := -(height[row + mini(x + 1, w - 1)] - height[row + maxi(x - 1, 0)]) * 1.5
+			var dy := (height[dn + x] - height[up + x]) * 1.5
+			var inv := 1.0 / sqrt(dx * dx + dy * dy + 1.0)
+			n[o] = int((dx * inv * 0.5 + 0.5) * 255.0)
+			n[o + 1] = int((dy * inv * 0.5 + 0.5) * 255.0)
+			n[o + 2] = int((inv * 0.5 + 0.5) * 255.0)
+			n[o + 3] = 255
+	return Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, n)
 
 ## Call every frame: picks direction and animation, and advances the frame.
 ## `action` is "" or an animation ("strike", "kick", "grab", "heave"...); `phase` (0..1) is how
