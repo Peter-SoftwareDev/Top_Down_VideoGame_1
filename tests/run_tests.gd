@@ -1281,6 +1281,7 @@ func _run() -> void:
 	await _guard_arms()
 	await _frostglass()
 	await _frostglass_art()
+	await _sprite_builds()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -4873,3 +4874,54 @@ func _frostglass_art() -> void:
 	_check("the frost burst appears, and an ice patch keeps its shape for a seed",
 		get_nodes_in_group("fx_layer").size() > 0 or root.get_child_count() > before and FrostArt.outline(Vector2.ZERO, 40.0, 3) == FrostArt.outline(Vector2.ZERO, 40.0, 3), root.get_child_count())
 	await _step(2)
+
+## Playtest: pressing Fight froze the game. Every guard's look (body, gear, dyes, weapon) was
+## built pixel by pixel in script, up to three times each, for fifteen stealth-room guards a run
+## throws away. Now: no stealth guards in a run, one build per look, outlines from engine image
+## ops, and (in the game) the building done off the main thread.
+func _sprite_builds() -> void:
+	var CS: Script = load("res://scripts/CharacterSprite.gd")
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	_check("a run doesn't build the stealth room's guards", scene.get_node("Enemies").get_child_count() == 0, scene.get_node("Enemies").get_child_count())
+	await _step(4)
+	# The outline is still there: pixels just outside the figure, dark.
+	var e = scene.debug_panel.spawn("res://scenes/Enemy.tscn")
+	await _step(2)
+	var s = e.sprite
+	var layers: Dictionary = s._layer_images()
+	var raw := Image.create(s.COLS * s.frame_size.x, s.ROWS * s.frame_size.y, false, Image.FORMAT_RGBA8)
+	raw.blend_rect(layers["body"], Rect2i(Vector2i.ZERO, raw.get_size()), Vector2i.ZERO)
+	var outlined: Image = s._compose_from({"body": layers["body"]}, {})
+	var edge := 0
+	for y in range(0, s.frame_size.y):
+		for x in range(0, s.frame_size.x):
+			if raw.get_pixel(x, y).a == 0.0 and outlined.get_pixel(x, y).a > 0.0:
+				edge += 1
+				_check_dark(outlined.get_pixel(x, y))
+	_check("each figure gets its outline", edge > 20 and not _dark_fail, edge)
+	e.queue_free()
+	# In the game, looks are built off the main thread; everyone ends up wearing their own.
+	CS.force_threads = true
+	CS._cache.clear()
+	var guards := []
+	for i in 4:
+		guards.append(scene.debug_panel.spawn("res://scenes/Enemy.tscn"))
+	var done := false
+	for i in 600:
+		await process_frame
+		done = guards.all(func(g): return is_instance_valid(g) and g.sprite.is_loaded() and CS._cache.has(g.sprite._key()) and g.sprite._sprite.texture == CS._cache[g.sprite._key()])
+		if done and CS._pending.is_empty():
+			break
+	CS.force_threads = false
+	_check("built in the background, every guard ends up in his own look", done and CS._pending.is_empty(), [done, CS._pending.size()])
+	for g in guards:
+		if is_instance_valid(g):
+			g.queue_free()
+	await _step(2)
+
+var _dark_fail := false
+func _check_dark(c: Color) -> void:
+	if c.v > 0.6:
+		_dark_fail = true
