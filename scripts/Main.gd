@@ -56,6 +56,8 @@ static var tutorial := false
 ## The floor you're on (the one you arrived on, once they're joined up).
 var level: Node2D = null
 var floor_index := -1
+## The world's ambient tint (see _ready). The main menu uses the same.
+const GLOOM := Color(0.70, 0.68, 0.76)
 ## A floor's boss is down: the cage has come for you. The next wave waits until you ride it.
 var cage_due := false
 var descending := false
@@ -205,16 +207,18 @@ func _ready() -> void:
 	temper_rng.randomize()
 	add_to_group("game")
 	Engine.time_scale = 1.0
-	# Gloom: darken everything, then light the player and the torches.
+	# Gloom: darken everything a little (cool in the shadows), then light the player and the
+	# torches. Lifted from the stealth days' near-black (0.36, 0.36, 0.46) so a long fight is easy
+	# on the eyes; torch pools still stand out. Purely the look: Fx.light_level() decides who's seen.
 	var dark := CanvasModulate.new()
-	dark.color = Color(0.36, 0.36, 0.46)
+	dark.color = GLOOM
 	add_child(dark)
 	var lamp := PointLight2D.new()
 	lamp.texture = Fx.radial_texture()
 	# A faint glow so you can see where you're going. Guards ignore it: only torches
 	# and braziers make you visible (see the light meter).
-	lamp.texture_scale = 2.0
-	lamp.energy = 0.55
+	lamp.texture_scale = 3.0
+	lamp.energy = 0.75
 	lamp.color = Color(1.0, 0.93, 0.82)
 	lamp.height = 20.0
 	player.add_child(lamp)
