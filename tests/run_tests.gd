@@ -561,6 +561,7 @@ func _run() -> void:
 	await _catwalk_crew()
 	await _run_summary()
 	await _display_settings()
+	await _shots_over_braziers()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -4587,3 +4588,45 @@ func _display_settings() -> void:
 	o.queue_free()
 	D.set_confine_mouse(true)
 	await process_frame
+
+
+## No shot puts a brazier out: they fly over the bowl. Your arrows and bolts catch fire in it.
+func _shots_over_braziers() -> void:
+	await _fresh()
+	var p = scene.get_node("Player")
+	p.god = true
+	var torch: Node2D = null
+	for t in get_nodes_in_group("torch"):
+		if t.get("brazier") == true and t.lit:
+			torch = t
+			break
+	if torch == null:
+		var T = load("res://scripts/Torch.gd")
+		torch = T.new()
+		torch.brazier = true
+		torch.position = p.global_position + Vector2(0, 200)
+		scene.add_child(torch)
+		await _step(2)
+	var from: Vector2 = torch.global_position + Vector2(-120, 0)
+	p.global_position = from + Vector2(0, -150)
+	var lit_by := []
+	for kind in ["weapon", "plain", "hostile", "rock"]:
+		var shot: Node
+		if kind == "rock":
+			shot = load("res://scripts/Rock.gd").new()
+			shot.setup(from, from + Vector2(240, 0))
+		else:
+			shot = Bolt.new()
+			shot.direction = Vector2.RIGHT
+			shot.position = from
+			shot.weapon_id = "crossbow" if kind == "weapon" else ""
+			shot.hostile = kind == "hostile"
+		scene.add_child(shot)
+		await _step(10)   # Past the flame.
+		if kind == "weapon" and is_instance_valid(shot):
+			lit_by.append(shot.flaming)
+		await _step(14)
+		if not torch.lit:
+			break
+	_check("bolts, arrows and stones fly over a brazier and leave it lit; yours catch fire in it",
+		torch.lit and lit_by == [true], [torch.lit, lit_by])
