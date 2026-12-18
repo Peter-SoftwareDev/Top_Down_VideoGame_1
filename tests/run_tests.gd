@@ -1282,6 +1282,7 @@ func _run() -> void:
 	await _frostglass()
 	await _frostglass_art()
 	await _sprite_builds()
+	await _break_speed_and_ice()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -4925,3 +4926,52 @@ var _dark_fail := false
 func _check_dark(c: Color) -> void:
 	if c.v > 0.6:
 		_dark_fail = true
+
+
+## Between waves you get about faster; on frostglass ice you're slippery.
+func _break_speed_and_ice() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	var home: Vector2 = p.global_position
+	var walk := func(frames: int) -> float:
+		var a: Vector2 = p.global_position
+		Input.action_press("move_right")
+		for i in frames:
+			await physics_frame
+		Input.action_release("move_right")
+		return p.global_position.distance_to(a)
+	var free: float = await walk.call(20)
+	p.global_position = home
+	scene.debug_start_wave(2)
+	await _step(3)
+	p.global_position = home
+	var fighting: float = await walk.call(20)
+	_check("between waves you move faster than in a fight", p.BREAK_SPEED > 1.0 and free > fighting * 1.4, [free, fighting])
+	scene.debug_panel.clear_wave()
+	await _step(5)
+	scene.debug_start_wave(2)
+	await _step(3)
+	# Off the ice you stop when you let go; on it you slide on.
+	p.global_position = home
+	await walk.call(20)
+	var at: Vector2 = p.global_position
+	await _step(10)
+	var stopped: float = p.global_position.distance_to(at)
+	var ice = scene.get_tree().get_first_node_in_group("ice_field")
+	p.global_position = home
+	ice.add_patch(home, 200.0)
+	await _step(2)
+	var on_ice: float = await walk.call(20)
+	at = p.global_position
+	await _step(10)
+	var slid: float = p.global_position.distance_to(at)
+	_check("on ice you're slippery: slow to get going, and you slide on when you let go",
+		stopped < 1.0 and slid > 15.0 and on_ice < fighting, [stopped, slid, on_ice, fighting])
+	ice._gone()
+	scene.debug_panel.clear_wave()
+	await _step(5)
