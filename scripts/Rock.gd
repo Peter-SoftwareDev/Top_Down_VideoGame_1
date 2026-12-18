@@ -70,6 +70,8 @@ func _hit_torch(torch: Node) -> bool:
 		return true
 	if done or torch == null or not torch.has_method("extinguish") or not torch.lit:
 		return false
+	if torch.get("brazier") == true:
+		return false   # Over the brazier's bowl: it's waist-high.
 	torch.extinguish()
 	_land(HIT_NOISE_RADIUS, global_position - dir * 18.0)
 	return true

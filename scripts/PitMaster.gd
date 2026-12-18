@@ -188,7 +188,7 @@ func _pick_move(dist: float) -> String:
 		return "hounds"
 	if ready_for("swing") and dist >= 160.0:
 		return "swing"
-	var clear := _line_clear(player.global_position, L.WORLD | L.LOW_COVER)
+	var clear := _line_clear(player.global_position, L.WORLD)   # Throws fly over low cover.
 	if ready_for("hurl") and clear and dist >= HURL_MIN and dist <= HURL_RANGE:
 		return "hurl"
 	return ""

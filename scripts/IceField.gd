@@ -6,8 +6,10 @@ extends Node2D
 ##   pool's rim lets anyone standing on the ice through, and the nav grid opens those cells), and
 ##   puddles and flood water stop carrying Rift lightning. Ice over plain floor is just ice.
 ## - Ice is slick: guards who hurry slip, and knocks slide further (Enemy.in_grease()).
-## - It lasts the rest of the wave and the break after it. When the NEXT wave comes in it cracks
-##   (a couple of seconds of warning: cracks and a groan), then it's gone, and anyone standing
+## - It lasts the rest of the wave and the break after it. Over the break's last WARN_TIME
+##   seconds it warns: cracks spread, the frozen water's edge pulses, it groans more and more
+##   often, and while you stand on frozen water an ice badge with a countdown ring hangs over
+##   you. When the NEXT wave comes in it cracks for CRACK_TIME, then it's gone, and anyone standing
 ##   where deep water was goes in (a guard drowns; you take the fall, or die on a Sheer drop).
 ## - Fire melts it back to water at once (a fire on the frozen reservoir drops whoever's on it);
 ##   steam melts a small hole. The room never makes ice (or melts it) on its own.
@@ -18,6 +20,9 @@ const FrostArt = preload("res://scripts/FrostArt.gd")
 const Sfx = preload("res://scripts/Sfx.gd")
 
 const CRACK_TIME := 2.0
+const WARN_TIME := 10.0      # The break's last seconds: the ice warns it's going.
+## How far into the cracks the warning gets before the wave (the rest comes as it breaks).
+const WARN_THAW := 0.45
 const FIRE_MELT := 30.0      # Radius of the hole a burning cell melts.
 const STEAM_MELT := 30.0
 
@@ -27,6 +32,11 @@ var cracking := 0.0
 ## Bodies currently let through the water's rims (body -> true).
 var _passing := {}
 var _seed := 0
+## 0..1 through the warning before the break ends (0: no warning).
+var warn := 0.0
+var _groan_cd := 0.0
+## The badge over you while you stand on frozen water as it warns or cracks.
+var _badge: Node2D
 
 static func get_field(node: Node) -> Node:
 	return node.get_tree().get_first_node_in_group("ice_field")
@@ -50,6 +60,10 @@ func _ready() -> void:
 	add_to_group("ice_field")
 	z_index = 0   # After the level (floor and water) in the tree, before everyone standing on it.
 	_seed = randi()
+	_badge = Node2D.new()
+	_badge.z_index = 60
+	_badge.draw.connect(_draw_badge)
+	add_child(_badge)
 
 func covers(pos: Vector2, margin: float = 0.0) -> bool:
 	for p in patches:
@@ -104,7 +118,59 @@ func thaw() -> void:
 	Fx.popup(self, patches[0].pos + Vector2(0, -30), "CRACK...", Color(0.8, 0.92, 1.0))
 	queue_redraw()
 
+## Seconds until the next wave comes in and the ice goes (INF if it isn't coming yet).
+func time_left() -> float:
+	if cracking > 0.0:
+		return cracking
+	var game := get_tree().get_first_node_in_group("game")
+	if game == null or game.get("mode") != "combat" or int(game.get("wave_alive")) > 0 \
+			or game.get("cage_due") == true or game.get("descending") == true:
+		return INF
+	return float(game.get("wave_break")) + CRACK_TIME
+
+## Is there ice over deep water (the kind that drops you)?
+func over_water() -> bool:
+	for p in patches:
+		if p.get("water", false):
+			return true
+	return false
+
+## You're on frozen water, and it's going soon.
+func player_at_risk() -> bool:
+	if patches.is_empty() or (warn <= 0.0 and cracking <= 0.0):
+		return false
+	var p := get_tree().get_first_node_in_group("player") as Node2D
+	return p != null and not p.is_dead and covers(p.global_position) and _over_water(p.global_position)
+
+func _over_water(pos: Vector2) -> bool:
+	for h in get_tree().get_nodes_in_group("hazard"):
+		if h.kill_cause() == "water" and h.has_method("inside_rim") and h.inside_rim(pos):
+			return true
+	return false
+
+## The break's last seconds: more cracks, a pulsing edge, groans closer and closer together.
+func _warn_tick(delta: float) -> void:
+	var was := warn
+	var left := time_left() - CRACK_TIME
+	warn = 0.0 if patches.is_empty() or cracking > 0.0 or left > WARN_TIME else clampf(1.0 - left / WARN_TIME, 0.0, 1.0)
+	if warn <= 0.0:
+		return
+	if was <= 0.0:
+		_groan_cd = 0.0
+		Fx.popup(self, patches[0].pos + Vector2(0, -30), "the ice groans...", Color(0.8, 0.92, 1.0))
+	_groan_cd -= delta
+	if _groan_cd <= 0.0:
+		_groan_cd = lerpf(2.2, 0.6, warn)
+		var at: Vector2 = patches[randi() % patches.size()].pos
+		Sfx.play(self, "crumble", at, lerpf(-14.0, -4.0, warn), 1.3)
+		Sfx.play(self, "plank_creak", at, lerpf(-12.0, -4.0, warn), 1.5)
+	queue_redraw()
+
 func _physics_process(delta: float) -> void:
+	_warn_tick(delta)
+	if player_at_risk() or _badge.visible:
+		_badge.visible = player_at_risk()
+		_badge.queue_redraw()
 	if cracking > 0.0:
 		cracking -= delta
 		if int(cracking * 4.0) != int((cracking + delta) * 4.0):
@@ -177,15 +243,45 @@ func _rebuild_nav() -> void:
 		if n.has_method("rebuild"):
 			n.rebuild.call_deferred()
 
+## How far gone it looks, 0..1: the warning's cracks, then the break.
+func thaw_amount() -> float:
+	if cracking > 0.0:
+		return WARN_THAW + (1.0 - WARN_THAW) * (1.0 - cracking / CRACK_TIME)
+	return warn * WARN_THAW
+
+## Over your head while you stand on frozen water that's about to go: an ice shard, cracked,
+## in a ring that runs down to the break.
+func _draw_badge() -> void:
+	var p := get_tree().get_first_node_in_group("player") as Node2D
+	if p == null:
+		return
+	var at := p.global_position - global_position + Vector2(0, -78)
+	var left := clampf((time_left()) / (WARN_TIME + CRACK_TIME), 0.0, 1.0)
+	var t := Time.get_ticks_msec() * 0.001
+	var pulse := 0.5 + 0.5 * sin(t * (10.0 if cracking > 0.0 else 5.0))
+	_badge.draw_circle(at, 15.0, Color(0.05, 0.08, 0.12, 0.75))
+	_badge.draw_arc(at, 15.0, -PI * 0.5, -PI * 0.5 + TAU * left, 32, Color(1.0, 0.55, 0.3, 0.7 + 0.3 * pulse), 3.0)
+	var shard := PackedVector2Array([at + Vector2(0, -10), at + Vector2(8, -2), at + Vector2(5, 9), at + Vector2(-5, 9), at + Vector2(-8, -2)])
+	_badge.draw_colored_polygon(shard, Color(0.75, 0.9, 1.0, 0.95))
+	_badge.draw_polyline(PackedVector2Array([at + Vector2(-1, -10), at + Vector2(2, -3), at + Vector2(-2, 2), at + Vector2(1, 9)]), Color(0.1, 0.15, 0.25), 1.8)
+
 ## The ice, drawn with the art (FrostArt.draw_patch): frozen water or frozen floor, cracking
 ## as it thaws.
 func _draw() -> void:
-	var thaw := 1.0 - cracking / CRACK_TIME if cracking > 0.0 else 0.0
+	var thaw := thaw_amount()
+	var t := Time.get_ticks_msec() * 0.001
+	var pulse := 0.5 + 0.5 * sin(t * lerpf(4.0, 16.0, maxf(warn, 1.0 if cracking > 0.0 else 0.0)))
 	for i in patches.size():
 		var p: Dictionary = patches[i]
 		var c: Vector2 = p.pos
 		var r: float = p.r
 		FrostArt.draw_patch(self, c, r, "water" if p.get("water", false) else "floor", thaw, _seed + i * 7919)
+		# Going soon: frozen water's edge pulses (that's the part that drops you).
+		if (warn > 0.0 or cracking > 0.0) and p.get("water", false):
+			var pts := FrostArt.outline(c, r, _seed + i * 7919)
+			pts.append(pts[0])
+			var a := (0.3 + 0.6 * pulse) * maxf(warn, 1.0 if cracking > 0.0 else 0.0)
+			draw_polyline(pts, Color(1.0, 0.55, 0.3, a), 3.0)
 		# Melted holes: dark water (or bare floor) showing through, with a wet edge.
 		for k in p.holes.size():
 			var h: Array = p.holes[k]

@@ -1,6 +1,6 @@
 extends Node2D
 ## Something a boss throws: the Gaolwarden's lasso and manacles, the Sluice Mother's harpoon,
-## the Pit Master's cleavers. It flies straight and stops at walls and cover. It catches the
+## the Pit Master's cleavers. It flies straight, over low cover, and stops at walls. It catches the
 ## player unless they're mid-dodge. A tethered one (lasso, harpoon) trails a chain or rope
 ## back to the thrower's hand.
 ## When it lands, `on_hit(player)` or `on_miss(where)` is called and it's gone.
@@ -37,7 +37,7 @@ func _physics_process(delta: float) -> void:
 	var step := dir * speed * delta
 	var to := global_position + step
 	var space := get_world_2d().direct_space_state
-	var q := PhysicsRayQueryParameters2D.create(global_position, to, L.WORLD | L.LOW_COVER)
+	var q := PhysicsRayQueryParameters2D.create(global_position, to, L.WORLD)
 	var hit := space.intersect_ray(q)
 	if not hit.is_empty():
 		global_position = hit.position

@@ -85,3 +85,48 @@ func find_path(from: Vector2, to: Vector2) -> PackedVector2Array:
 	if astar.is_point_solid(a) or astar.is_point_solid(b):
 		return PackedVector2Array()
 	return astar.get_point_path(a, b, true)
+
+## The open cell a body at `p` stands in, as an index (-1 if there's none near: out in the water).
+func cell_index(p: Vector2) -> int:
+	if not ready_to_use:
+		return -1
+	var c := _open(_cell(p))
+	if astar.is_point_solid(c):
+		return -1
+	return c.y * astar.region.size.x + c.x
+
+## Every open cell reachable on foot from `p` (1 = reachable), indexed as cell_index.
+func reachable_from(p: Vector2) -> PackedByteArray:
+	var w := astar.region.size.x
+	var h := astar.region.size.y
+	var seen := PackedByteArray()
+	seen.resize(w * h)
+	var start := cell_index(p)
+	if start < 0:
+		return seen
+	var stack: Array[int] = [start]
+	seen[start] = 1
+	while not stack.is_empty():
+		var i: int = stack.pop_back()
+		var x := i % w
+		@warning_ignore("integer_division")
+		var y := i / w
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nx := x + d.x
+			var ny := y + d.y
+			if nx < 0 or ny < 0 or nx >= w or ny >= h:
+				continue
+			var j := ny * w + nx
+			if seen[j] == 0 and not astar.is_point_solid(Vector2i(nx, ny)):
+				seen[j] = 1
+				stack.append(j)
+	return seen
+
+## How many cells a body can stand in.
+func open_count() -> int:
+	var n := 0
+	for y in astar.region.size.y:
+		for x in astar.region.size.x:
+			if not astar.is_point_solid(Vector2i(x, y)):
+				n += 1
+	return n

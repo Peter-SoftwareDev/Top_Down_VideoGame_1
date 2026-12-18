@@ -29,7 +29,7 @@ var spin := 0.0
 
 func _ready() -> void:
 	collision_layer = 0
-	collision_mask = L.PROJECTILE_MASK | L.PROP | L.TORCH
+	collision_mask = L.PROJECTILE_MASK | L.TORCH   # Over crates and tables, into men.
 	var cs := CollisionShape2D.new()
 	var c := CircleShape2D.new()
 	c.radius = float(STATS[kind].r)

@@ -97,6 +97,8 @@ func _hit_torch(torch: Node) -> bool:
 		return true
 	if done or torch == null or not torch.has_method("extinguish") or not torch.lit:
 		return false
+	if torch.get("brazier") == true and hostile:
+		return false   # Their bolts fly over the brazier's bowl (it's waist-high).
 	if weapon_id != "" and not hostile:
 		# The player's arrows and bolts fly through the flame and catch.
 		if not flaming:

@@ -1283,6 +1283,10 @@ func _run() -> void:
 	await _frostglass_art()
 	await _sprite_builds()
 	await _break_speed_and_ice()
+	await _shots_over_low_cover()
+	await _ice_thaw_warning()
+	await _catwalk_warnings()
+	await _catwalk_crew()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -4975,3 +4979,261 @@ func _break_speed_and_ice() -> void:
 	ice._gone()
 	scene.debug_panel.clear_wave()
 	await _step(5)
+
+## Bolts, arrows, sling stones and thrown things fly over tables, crates, braziers and half
+## walls; walls and pillars still stop them, and thrown crates still hit men.
+func _shots_over_low_cover() -> void:
+	await _fresh()
+	var p = scene.get_node("Player")
+	p.god = true
+	var L = load("res://scripts/Layers.gd")
+	var low: int = L.PROP | L.LOW_WALL
+	var b := Bolt.new()
+	b.hostile = true
+	var r = load("res://scripts/Rock.gd").new()
+	var t = load("res://scripts/Thrown.gd").new()
+	scene.add_child(b)
+	scene.add_child(r)
+	scene.add_child(t)
+	_check("bolts, stones and thrown things fly over low cover, and stop at walls",
+		b.collision_mask & low == 0 and r.collision_mask & low == 0 and t.collision_mask & low == 0
+		and b.collision_mask & L.WORLD and r.collision_mask & L.WORLD and t.collision_mask & L.WORLD
+		and t.collision_mask & L.ENEMY, [b.collision_mask, r.collision_mask, t.collision_mask])
+	b.queue_free()
+	r.queue_free()
+	t.queue_free()
+	for e in get_nodes_in_group("enemy"):
+		e.queue_free()
+	await _step(2)
+	# A guard behind a table and a crate: your bolt flies over both and hits him.
+	var from: Vector2 = p.global_position + Vector2(0, 300)
+	var table = load("res://scripts/Wall.gd").new()
+	table.low = true
+	table.style = "table"
+	table.size = Vector2(120, 40)
+	table.position = from + Vector2(80, 0)
+	scene.add_child(table)
+	var crate = load("res://scripts/Crate.gd").new()
+	crate.position = from + Vector2(150, 0)
+	scene.add_child(crate)
+	var g = _guard(from + Vector2(240, 0))
+	g.set_physics_process(false)
+	g.health = 99
+	await _step(3)
+	var hp: int = g.health
+	var shot := Bolt.new()
+	shot.direction = Vector2.RIGHT
+	shot.weapon_id = "crossbow"
+	shot.position = from
+	scene.add_child(shot)
+	await _step(30)
+	_check("a bolt flies over a table and a crate into the man behind them", g.health < hp and not crate.is_dying(), [hp, g.health])
+	# A crossbowman's bolt flies over them into you.
+	g.queue_free()
+	await _step(2)
+	p.god = false
+	p.health = p.max_health
+	p.global_position = from + Vector2(240, 0)
+	var hurt: int = p.health
+	var foe := Bolt.new()
+	foe.hostile = true
+	foe.direction = Vector2.RIGHT
+	foe.damage = 1
+	foe.position = from
+	scene.add_child(foe)
+	await _step(30)
+	_check("...and so does a crossbowman's, into you", p.health < hurt, [hurt, p.health])
+	p.god = true
+	# A thrown crate still crashes into a man.
+	var g2 = _guard(from + Vector2(240, 0))
+	g2.set_physics_process(false)
+	g2.health = 99
+	await _step(2)
+	var hp2: int = g2.health
+	var th = load("res://scripts/Thrown.gd").new()
+	th.kind = "crate"
+	th.dir = Vector2.RIGHT
+	th.position = from
+	scene.add_child(th)
+	await _step(30)
+	_check("...and a thrown crate flies over the table into him", g2.health < hp2, [hp2, g2.health])
+	table.queue_free()
+	if is_instance_valid(crate):
+		crate.queue_free()
+	await _free_enemies()
+
+## Frostglass over the reservoir warns for the break's last ten seconds: cracks spreading, a
+## pulsing edge, groans, and a badge over you while you stand on it. Then it cracks and goes.
+func _ice_thaw_warning() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	scene._load_floor(1)   # The Cistern.
+	await _step(10)
+	scene.wave_break = 1e9
+	var hz: Node2D = null
+	for h in get_nodes_in_group("hazard"):
+		if h.kill_cause() == "water" and h.size.x > 150.0 and h.size.y > 150.0:
+			hz = h
+			break
+	var ice = load("res://scripts/IceField.gd").ensure(p)
+	var spot: Vector2 = hz.global_position + Vector2(0, hz.size.y * 0.25)
+	ice.add_patch(spot, 90.0)
+	await _step(6)
+	p.global_position = spot
+	p.velocity = Vector2.ZERO
+	await _step(4)
+	var calm: bool = ice.warn == 0.0 and not ice.player_at_risk() and ice.thaw_amount() == 0.0
+	scene.wave_break = 9.0
+	await _step(4)
+	var early: float = ice.thaw_amount()
+	var at_risk: bool = ice.player_at_risk() and ice._badge.visible
+	scene.wave_break = 2.0
+	await _step(4)
+	var late: float = ice.thaw_amount()
+	_check("ten seconds before the wave the ice starts warning, cracking more as the countdown runs down",
+		calm and early > 0.0 and late > early and ice.warn > 0.5, [calm, early, late, ice.warn])
+	_check("...with a badge over you while you're standing on frozen water", at_risk, [ice.player_at_risk(), ice._badge.visible])
+	var falls: int = p.falls
+	_check("...and you're still on your feet (it's a warning)", p.falls == falls and not p.is_dead)
+	scene.wave_break = 0.05
+	await _step(10)
+	var cracking: bool = ice.cracking > 0.0 and ice.thaw_amount() >= late
+	await _step(150)
+	_check("then the wave: the ice cracks for two seconds and goes, and you go in",
+		cracking and ice.patches.is_empty() and p.falls > falls, [cracking, ice.patches.size(), p.falls - falls])
+	scene.debug_panel.clear_wave()
+	await _step(5)
+
+## Rotten catwalks show their state: weight on them sets off a creak badge and a pulsing
+## outline, the first time with a hint; if you're on one when it goes, the boards give first.
+func _catwalk_warnings() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	scene._load_floor(1)   # The Cistern.
+	await _step(10)
+	scene.wave_break = 1e9
+	var Plank = load("res://scripts/RottenPlank.gd")
+	Plank.hint_shown = false
+	var plank = get_nodes_in_group("plank")[0]
+	p.global_position = plank.global_position + Vector2(300, 0)
+	var gaoler: Node = load("res://scenes/Gaoler.tscn").instantiate()
+	gaoler.position = plank.global_position
+	scene.get_node("Enemies").add_child(gaoler)
+	gaoler.set_physics_process(false)
+	await _step(12)
+	_check("a heavy man on a rotten catwalk: it creaks, a badge goes up, and it's not gone yet",
+		plank.warning() and plank.danger() > 0.0 and not plank.broken, [plank.warning(), plank.danger(), plank.broken])
+	_check("...and the first time, a hint says why", plank._hint_t > 0.0 and Plank.hint_shown)
+	var d0: float = plank.danger()
+	await _step(20)
+	_check("...the strain builds while he stands there", plank.danger() > d0 and not plank.broken, [d0, plank.danger()])
+	await _step(70)
+	_check("...then it breaks", plank.broken)
+	await _free_enemies()
+	await _step(2)
+	plank.rearm()
+	await _step(4)
+	var g2 = _guard(plank.global_position + Vector2(0, 200))
+	g2.set_physics_process(false)
+	Plank.hint_shown = true
+	plank._hint_t = 0.0
+	await _step(4)
+	_check("no warning with nothing heavy on it", not plank.warning(), plank.danger())
+	await _free_enemies()
+	# You're on it when it goes: the boards give, and you have a moment to get off.
+	var r: Rect2 = plank.area()
+	var wide: bool = r.size.x >= r.size.y
+	var off: Vector2 = (Vector2(r.size.x * 0.5 + 40.0, 0.0) if wide else Vector2(0.0, r.size.y * 0.5 + 40.0))
+	p.global_position = r.get_center() + off * 0.8
+	p.velocity = Vector2.ZERO
+	await _step(2)
+	var falls: int = p.falls
+	plank.break_up("TEST")
+	await _step(2)
+	var gave: bool = plank.giving > 0.0 and not plank.broken and plank.warning()
+	p.global_position = r.get_center() + off * 1.3
+	await _step(70)
+	_check("the boards give under you first, and you get off in time", gave and plank.broken and p.falls == falls, [gave, plank.broken, p.falls - falls])
+	plank.rearm()
+	await _step(4)
+	p.global_position = r.get_center()
+	await _step(2)
+	plank.break_up("TEST")
+	await _step(70)
+	_check("...stay on, and you go in", plank.broken and p.falls > falls, [plank.broken, p.falls - falls])
+	await _step(60)
+	plank.rearm()
+	await _step(4)
+
+## Break every catwalk round the Cistern's island with you on it: the crew throw a new board
+## down within a few seconds. And guards stranded out there get a board too.
+func _catwalk_crew() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	scene._load_floor(1)   # The Cistern.
+	await _step(10)
+	scene.wave_break = 1e9
+	var planks: Array = get_nodes_in_group("plank")
+	var island := Vector2.ZERO
+	for pl in planks:
+		island += pl.global_position / float(planks.size())
+	var crew = get_first_node_in_group("catwalk_crew")
+	var nav = get_first_node_in_group("nav")
+	p.global_position = island
+	p.velocity = Vector2.ZERO
+	for pl in planks:
+		pl.break_up("TEST")
+	await _step(10)
+	var all_broken: bool = planks.all(func(pl): return pl.broken)
+	var far: Vector2 = planks[0].global_position + (planks[0].global_position - island).normalized() * 400.0
+	var cut_off: bool = nav.find_path(island, far).is_empty() or not _reachable(nav, island, far)
+	var relaid0: int = crew.relaid
+	await _step(140)
+	var waited: bool = crew.relaid == relaid0
+	await _step(120)
+	_check("all the catwalks to the island down with you on it: you're cut off, for a moment",
+		crew != null and all_broken and cut_off and waited, [crew != null, all_broken, cut_off, waited])
+	_check("...then the crew throw a new board down, and you can walk off",
+		crew.relaid > relaid0 and planks.any(func(pl): return not pl.broken) and _reachable(nav, p.global_position, far), [crew.relaid, relaid0])
+	# A guard stranded on the island mid-wave, you on the far side: he gets a board too.
+	for pl in planks:
+		pl.rearm()
+	await _step(4)
+	p.global_position = far
+	var g = _guard(island)
+	g.set_physics_process(false)
+	g.health = 99
+	scene.wave_alive = 1
+	await _step(4)
+	for pl in planks:
+		pl.break_up("TEST")
+	await _step(10)
+	var stranded: bool = not g.is_dying() and not _reachable(nav, far, island)
+	var relaid1: int = crew.relaid
+	await _step(260)
+	_check("a guard stranded on the island mid-wave: the crew lay a board so the wave can be finished",
+		stranded and crew.relaid > relaid1 and _reachable(nav, far, g.global_position), [stranded, crew.relaid - relaid1])
+	scene.wave_alive = 0
+	await _free_enemies()
+	for pl in planks:
+		pl.rearm()
+	await _step(4)
+
+func _reachable(nav: Node, a: Vector2, b: Vector2) -> bool:
+	var i: int = nav.cell_index(b)
+	return i >= 0 and nav.reachable_from(a)[i] == 1

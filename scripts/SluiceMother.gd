@@ -120,7 +120,7 @@ func _on_threshold(_t: float) -> void:
 func _pick_move(dist: float) -> String:
 	if floods_done < floods_due and ready_for("flood"):
 		return "flood"
-	var clear := _line_clear(player.global_position, L.WORLD | L.LOW_COVER)
+	var clear := _line_clear(player.global_position, L.WORLD)   # Throws fly over low cover.
 	if ready_for("dive") and is_wet(global_position) and dist > 110.0:
 		return "dive"
 	if ready_for("harpoon") and clear and dist >= HARPOON_MIN and dist <= HARPOON_RANGE:
