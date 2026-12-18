@@ -119,7 +119,7 @@ func _show_floor(i: int) -> void:
 	_world = Node2D.new()
 	_world.process_mode = Node.PROCESS_MODE_DISABLED   # Scenery only: nothing in it runs.
 	var dark := CanvasModulate.new()
-	dark.color = Color(0.36, 0.36, 0.46)
+	dark.color = Color(0.70, 0.68, 0.76)   # The game's gloom (Main.GLOOM).
 	_world.add_child(dark)
 	var floor_scene: Node2D = load(path).instantiate()
 	for n in floor_scene.find_children("*", "", true, false):
