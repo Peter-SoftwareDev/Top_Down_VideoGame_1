@@ -559,6 +559,7 @@ func _run() -> void:
 	await _ice_thaw_warning()
 	await _catwalk_warnings()
 	await _catwalk_crew()
+	await _run_summary()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -4497,3 +4498,47 @@ func _catwalk_crew() -> void:
 func _reachable(nav: Node, a: Vector2, b: Vector2) -> bool:
 	var i: int = nav.cell_index(b)
 	return i >= 0 and nav.reachable_from(a)[i] == 1
+
+
+## Playtest: the end of a run shows what it came to, then takes you back to the menu.
+func _run_summary() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	scene.score = 1234
+	scene.kills = {"pit": 3, "blade": 2, "fire": 1}
+	scene.best_chain = 4
+	scene.run_time = 125.0
+	p.invuln = 0.0
+	p.take_damage(99, p.global_position + Vector2(-30, 0))
+	var rs: Node = null
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 4000:
+		await process_frame
+		rs = get_first_node_in_group("run_summary")
+		if rs != null:
+			break
+	_check("you fell", p.is_dead, p.health)
+	_check("when you fall, the run's tally comes up (and the game stops behind it)", rs != null and paused, [rs, paused])
+	if rs == null:
+		return
+	var texts := []
+	for l in rs.find_children("*", "Label", true, false):
+		texts.append(l.text)
+	_check("...with the score and the run's numbers", texts.has("1234") and texts.has("6") and texts.has("4") and texts.has("2:05"), texts)
+	var names := []
+	for b in rs.find_children("*", "Button", true, false):
+		names.append(b.text)
+	_check("...and a way back to the menu, or straight into another run", names == ["Main menu", "Fight again"], names)
+	var pm: Node = null
+	for n in scene.get_children():
+		if n.has_method("resume") and n.has_method("restart"):
+			pm = n
+	var esc := InputEventAction.new(); esc.action = "menu"; esc.pressed = true
+	pm._unhandled_input(esc)
+	_check("Esc doesn't open the pause menu over it", not pm.open)
+	rs.queue_free()
+	paused = false
+	await process_frame

@@ -190,6 +190,10 @@ var wave_break := 0.0
 
 ## Kills this run by cause ("blade", "pit", "water", "fire"...): for the end-of-run tally.
 var kills := {}
+## The rest of the end-of-run tally (RunSummary.gd).
+var run_time := 0.0
+var best_chain := 0
+var bosses_down := 0
 var _slow_until_ms := 0
 var _slow_scale := 1.0
 
@@ -350,6 +354,8 @@ func _maybe_drop_gear(enemy: Node) -> void:
 func _physics_process(delta: float) -> void:
 	# Between waves you get about faster (to the racks and back before the countdown ends).
 	player.between_waves = wave_alive <= 0 and not player.is_dead and not descending
+	if not player.is_dead and not tutorial:
+		run_time += delta
 	if player.is_dead or won or descending:
 		return
 	chain_timer = maxf(chain_timer - delta, 0.0)
@@ -699,6 +705,7 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 	if boss:
 		_boss_down(enemy)
 	chain = chain + 1 if chain_timer > 0.0 else 1
+	best_chain = maxi(best_chain, chain)
 	chain_timer = CHAIN_TIME + chain_bonus
 	_kill_upgrades(enemy)
 	_challenge_kill(cause)
@@ -763,6 +770,7 @@ func _wave_cleared() -> void:
 
 ## A boss is down: its helpers scatter, you're patched up, and after the Pit Master, it's over.
 func _boss_down(b: Node) -> void:
+	bosses_down += 1
 	for m in get_tree().get_nodes_in_group("minion"):
 		if not m.is_dying():
 			m.flee.call_deferred()   # After the boss itself has left the wave.
@@ -782,13 +790,10 @@ func _victory() -> void:
 	Sfx.ui(self, "crowd_cheer")
 	var new_best := SaveData.record_run(score, wave, true)
 	best_score = SaveData.best_score()
-	var again := "Open the menu (%s) to start a new run." % ("Start" if player.using_pad else "Esc")
-	var head := "VICTORY!  The Pit Master has fallen."
 	if level != null:
-		hud.show_message("%s\nScore %d%s   Runs won: %d\nThe gates are opening: every floor is joined. Fight on as long as you like." % [head, score, "  (NEW BEST!)" if new_best else "", SaveData.victories()])
 		get_tree().create_timer(5.0).timeout.connect(_connect_world)
-	else:
-		hud.show_message("%s\nScore %d%s   Runs won: %d\n%s" % [head, score, "  (NEW BEST!)" if new_best else "", SaveData.victories(), again])
+	# The tally, with a choice: back to the menu, or fight on in the joined-up fortress.
+	get_tree().create_timer(2.5).timeout.connect(func() -> void: _show_summary(true, new_best))
 
 # --- The crowd's demands -----------------------------------------------------------------
 
@@ -847,23 +852,30 @@ func _on_player_health(current: int, _max: int) -> void:
 	set_meta("last_health", current)
 
 func _on_player_died() -> void:
-	if won:
+	if won and not free_play:
 		return
 	Sfx.ui(self, "crowd_roar", -4.0)
-	var again := "Open the menu (%s) to start a new run." % ("Start" if player.using_pad else "Esc")
+	var new_best := false
 	if free_play:
-		# The run was already won; only a better score is kept.
+		# The run was already won (and recorded); only a better score is kept.
 		if score > SaveData.best_score():
 			SaveData.store("best_score", score)
-		best_score = SaveData.best_score()
-		hud.show_message("The fortress claims you at last, on wave %d.  Score %d   (best %d)\n%s" % [wave, score, best_score, again])
-		return
-	var new_best := SaveData.record_run(score, wave)
-	best_score = SaveData.best_score()
-	if new_best:
-		hud.show_message("NEW BEST!  Score %d on wave %d\n%s" % [score, wave, again])
+			new_best = true
 	else:
-		hud.show_message("You fell on wave %d.  Score %d   (best %d, wave %d)\n%s" % [wave, score, best_score, SaveData.best_wave(), again])
+		new_best = SaveData.record_run(score, wave)
+	best_score = SaveData.best_score()
+	# A moment to see yourself fall, then the tally.
+	get_tree().create_timer(1.6).timeout.connect(func() -> void: _show_summary(false, new_best))
+
+## The end of a run: what it came to, in pictures, then back to the menu (RunSummary.gd).
+func _show_summary(victory: bool, new_best: bool) -> void:
+	if not is_inside_tree() or get_tree().get_first_node_in_group("run_summary") != null:
+		return
+	var rs := preload("res://scripts/RunSummary.gd").new()
+	rs.main = self
+	rs.victory = victory
+	rs.new_best = new_best
+	add_child(rs)
 
 # --- Floors -----------------------------------------------------------------------------------
 
