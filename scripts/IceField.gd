@@ -123,7 +123,7 @@ func time_left() -> float:
 	if cracking > 0.0:
 		return cracking
 	var game := get_tree().get_first_node_in_group("game")
-	if game == null or game.get("mode") != "combat" or int(game.get("wave_alive")) > 0 \
+	if game == null or int(game.get("wave_alive")) > 0 \
 			or game.get("cage_due") == true or game.get("descending") == true:
 		return INF
 	return float(game.get("wave_break")) + CRACK_TIME

@@ -46,7 +46,7 @@ func _plank_to_lay() -> Node:
 	if broken.is_empty():
 		return null
 	var game := get_tree().get_first_node_in_group("game")
-	if game != null and (game.get("mode") != "combat" or game.get("descending") == true):
+	if game != null and game.get("descending") == true:
 		return null
 	var p := get_tree().get_first_node_in_group("player") as Node2D
 	var nav := get_tree().get_first_node_in_group("nav")
