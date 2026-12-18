@@ -560,6 +560,7 @@ func _run() -> void:
 	await _catwalk_warnings()
 	await _catwalk_crew()
 	await _run_summary()
+	await _display_settings()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -4555,4 +4556,26 @@ func _run_summary() -> void:
 	_check("Esc doesn't open the pause menu over it", not pm.open)
 	rs.queue_free()
 	paused = false
+	await process_frame
+
+
+## Playtest: a proper fullscreen, and the mouse kept in the window (no stray clicks outside).
+func _display_settings() -> void:
+	var D: Script = load("res://scripts/Display.gd")
+	_check("fullscreen and a confined mouse by default", D.fullscreen() and D.confine_mouse())
+	D.set_fullscreen(false)
+	D.set_confine_mouse(false)
+	SaveData.use_file(SaveData.path)
+	_check("both are switches, and saved", not D.fullscreen() and not D.confine_mouse())
+	var f11 := InputEventKey.new()
+	f11.physical_keycode = KEY_F11
+	f11.pressed = true
+	_check("F11 flips fullscreen", D.handle_key(f11) and D.fullscreen())
+	var o: Control = load("res://scripts/Options.gd").new()
+	root.add_child(o)
+	await process_frame
+	var switches := o.find_children("*", "CheckButton", true, false)
+	_check("Options has a switch for each", switches.size() == 2, switches.size())
+	o.queue_free()
+	D.set_confine_mouse(true)
 	await process_frame

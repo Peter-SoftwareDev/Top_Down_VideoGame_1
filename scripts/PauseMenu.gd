@@ -99,6 +99,9 @@ func _button(parent: Control, text: String, action: Callable) -> Button:
 	return b
 
 func _unhandled_input(event: InputEvent) -> void:
+	if preload("res://scripts/Display.gd").handle_key(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("menu"):
 		if get_tree().get_first_node_in_group("run_summary") != null:
 			return   # The run's over: the tally has its own buttons.

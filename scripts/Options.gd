@@ -7,6 +7,7 @@ const Sfx = preload("res://scripts/Sfx.gd")
 const Icons = preload("res://scripts/Icons.gd")
 const Controls = preload("res://scripts/Controls.gd")
 const MusicScript = preload("res://scripts/Music.gd")
+const Display = preload("res://scripts/Display.gd")
 
 signal closed
 
@@ -64,6 +65,21 @@ func _ready() -> void:
 	grid.add_child(_label("Start", 14, Color(0.7, 0.68, 0.62)))
 	_refresh()
 
+	# The window: fullscreen (F11), and the mouse kept inside it.
+	var screen := HBoxContainer.new()
+	screen.add_theme_constant_override("separation", 14)
+	screen.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_child(screen)
+	for spec in [["Fullscreen  (F11)", Display.fullscreen(), Display.set_fullscreen], ["Keep the mouse in the window", Display.confine_mouse(), Display.set_confine_mouse]]:
+		var cb := CheckButton.new()
+		cb.text = spec[0]
+		cb.button_pressed = spec[1]
+		cb.add_theme_font_size_override("font_size", 15)
+		var setter: Callable = spec[2]
+		cb.toggled.connect(func(on: bool) -> void:
+			Sfx.ui(self, "ui")
+			setter.call(on))
+		screen.add_child(cb)
 	# The music.
 	var music := HBoxContainer.new()
 	music.add_theme_constant_override("separation", 10)

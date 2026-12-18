@@ -9,6 +9,7 @@ const SaveData = preload("res://scripts/SaveData.gd")
 const Options = preload("res://scripts/Options.gd")
 const MainScript = preload("res://scripts/Main.gd")
 const MusicScript = preload("res://scripts/Music.gd")
+const Display = preload("res://scripts/Display.gd")
 
 const GAME_SCENE := "res://scenes/Main.tscn"
 const GOLD := Color(0.75, 0.62, 0.35)
@@ -21,6 +22,7 @@ var _t := 0.0
 
 func _ready() -> void:
 	Controls.apply_saved()
+	Display.apply_saved()
 	MusicScript.apply_bus_volume()
 	get_tree().paused = false
 	Engine.time_scale = 1.0
@@ -154,6 +156,10 @@ func _process(delta: float) -> void:
 	if _floor_t >= SHOW_TIME:
 		_floor_i = (_floor_i + 1) % MainScript.FLOOR_SCENES.size()
 		_show_floor(_floor_i)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if Display.handle_key(event):
+		get_viewport().set_input_as_handled()
 
 func play() -> void:
 	MainScript.tutorial = false

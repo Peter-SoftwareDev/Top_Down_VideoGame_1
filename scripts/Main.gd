@@ -238,6 +238,7 @@ func _ready() -> void:
 	add_child(fx_layer)
 
 	Controls.apply_saved()
+	preload("res://scripts/Display.gd").apply_saved()
 	# Esc pauses; R restarts the room any time (the pause menu handles both).
 	var pause_menu := preload("res://scripts/PauseMenu.gd").new()
 	pause_menu.main = self
