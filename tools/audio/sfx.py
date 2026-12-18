@@ -2,7 +2,7 @@
 
 Writes assets/audio/sfx/<name>_<n>.wav (32 kHz, mono, 16-bit), several variations per sound.
 The game picks up whatever WAVs are in that folder with these names, so any of them can be
-replaced with recorded foley later.
+replaced with recorded foley (tools/audio/foley.py does that for some).
 
 How things are modelled:
 - Metal (blades, the skillet, the gong, coins, braziers): banks of inharmonic decaying modes
@@ -20,6 +20,8 @@ The room's echo is added in the game (a reverb on the SFX bus), so these are dry
 Needs numpy and scipy:  pip install numpy scipy
 Run:  python3 tools/audio/sfx.py            (all sounds)
       python3 tools/audio/sfx.py bong gong  (just these)
+The combat, breakable and footstep sounds listed in tools/audio/foley.py are recorded foley
+now; this script skips them unless given --synth (e.g. sfx.py --synth parry).
 """
 import os, sys, wave, zlib
 import numpy as np
@@ -1512,10 +1514,17 @@ def write(path, x, level_db, loop):
         w.setframerate(SR)
         w.writeframes(data.tobytes())
 
-def main(only):
+def main(only, synth=False):
+    """Write the sounds in `only` (all if empty). Sounds that tools/audio/foley.py builds from
+    recordings are skipped unless `synth` (--synth), which puts the synthesized ones back."""
+    import foley
+    recorded = set() if synth else foley.recorded()[0]
     os.makedirs(OUT, exist_ok=True)
     for name, (fn, count, level, loop) in S.items():
         if only and name not in only:
+            continue
+        if name in recorded:
+            print(f"{name}: recorded (foley.py), skipped; --synth to synthesize it")
             continue
         for i in range(count):
             rng = np.random.default_rng(zlib.crc32(f"{name}:{i}".encode()))
@@ -1523,4 +1532,5 @@ def main(only):
         print(f"{name}: {count}")
 
 if __name__ == "__main__":
-    main(set(sys.argv[1:]))
+    args = sys.argv[1:]
+    main({a for a in args if a != "--synth"}, "--synth" in args)

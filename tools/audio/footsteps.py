@@ -1,11 +1,12 @@
 """Synthesize placeholder footstep sounds, 4 variations per floor material.
 
 Writes assets/audio/steps/<material>_<n>.wav (22.05 kHz, mono, 16-bit).
-Materials: stone, brick, straw, iron, water, wood (planks), sand. Replace with recorded foley later; the game
-picks up whatever WAVs are in that folder with these names.
-Run: python3 tools/audio/footsteps.py
+Materials: stone, brick, straw, iron, water, wood (planks), sand. The game picks up whatever WAVs
+are in that folder with these names: stone, wood and water are recorded foley now
+(tools/audio/foley.py), so this script skips them unless given --synth.
+Run: python3 tools/audio/footsteps.py [--synth]
 """
-import os, wave
+import os, sys, wave
 import numpy as np
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -102,8 +103,14 @@ def write(path, x):
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes(data.tobytes())
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import foley
+    recorded = set() if "--synth" in sys.argv[1:] else foley.recorded()[1]
     os.makedirs(OUT, exist_ok=True)
     for mat, fn in GEN.items():
+        if mat in recorded:
+            print(f"{mat}: recorded (foley.py), skipped")
+            continue
         for i in range(4):
             rng = np.random.default_rng(sum(map(ord, mat)) * 10 + i)   # same sounds every run
             write(os.path.join(OUT, f"{mat}_{i}.wav"), fn(rng) * LEVEL[mat])
