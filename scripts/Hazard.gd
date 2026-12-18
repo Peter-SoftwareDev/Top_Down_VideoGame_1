@@ -201,7 +201,6 @@ func try_crumble(pos: Vector2, radius: float) -> bool:
 	Fx.popup(self, pos + Vector2(0, -26), "CRUMBLE", Color(0.85, 0.75, 0.6))
 	Sfx.play(self, "crumble", pos)
 	Fx.ring(self, pos, 30.0, Color(0.7, 0.6, 0.5, 0.9))
-	Fx.noise(self, pos, 200.0)
 	Fx.shake(self, 6.0)
 	return true
 

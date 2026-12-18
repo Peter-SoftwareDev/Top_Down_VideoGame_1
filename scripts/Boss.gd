@@ -62,13 +62,7 @@ func _ready() -> void:
 	footing_max = 0.0   # Bosses have their own stagger.
 	can_brace = false
 	drops_blade = false
-	vision_range = 1400.0
-	vision_angle_degrees = 160.0
-	close_sense = 500.0
-	close_sense_through_walls = true
-	fooled_by_looks = false
 	show_pips = false
-	shout_time = 0.3
 	super._ready()
 	add_to_group("boss")
 	last_safe = global_position
@@ -127,8 +121,6 @@ func is_open() -> bool:
 func take_damage(amount: int, cause: String, _allow_sneak: bool = true) -> void:
 	if state == State.DYING:
 		return
-	if is_unaware():
-		_wake_alert()
 	if invulnerable:
 		_shrug("UNTOUCHABLE")
 		return
@@ -177,8 +169,6 @@ func apply_knockback(impulse: Vector2, stun: float, impact: bool = false) -> voi
 		_apply_push(impulse * 0.25, 0.0)
 	elif impulse.length() > 200.0:
 		_shrug("BRACED")
-	if is_unaware():
-		_wake_alert()
 
 ## Thrown off balance by a move gone wrong: `t` seconds wide open.
 func stagger(t: float, text: String = "STAGGERED") -> void:
@@ -371,7 +361,7 @@ func _cancel_move() -> void:
 		_move_cancelled(m)
 
 func _set_state(s: State) -> void:
-	if s == State.KNOCKED or s == State.STUNNED or s == State.DYING or s == State.PATROL or s == State.INVESTIGATE:
+	if s == State.KNOCKED or s == State.STUNNED or s == State.DYING:
 		_cancel_move()
 	super._set_state(s)
 
@@ -388,9 +378,6 @@ func _physics_process(delta: float) -> void:
 	# ...and never loses you: it always knows where you are, even out of sight.
 	if hunting and _player_alive() and move != "climb":
 		target_point = player.global_position
-		unseen_time = 0.0
-		if state == State.INVESTIGATE or state == State.PATROL:
-			_wake_alert()
 	if move != "climb" and state != State.KNOCKED and (collision_mask & L.HAZARD_EDGE) != 0 \
 			and not Fx.in_hazard(self, global_position):
 		last_safe = global_position
@@ -400,10 +387,6 @@ func _physics_process(delta: float) -> void:
 ## Per-frame upkeep for each boss (timers, auras).
 func _boss_tick(_delta: float) -> void:
 	pass
-
-## No vision cone drawn for a boss: it always knows where you are.
-func _update_cone() -> void:
-	cone_points.clear()
 
 # --- Helpers for the moves ---------------------------------------------------------------
 

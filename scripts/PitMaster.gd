@@ -49,7 +49,6 @@ func _ready() -> void:
 	lunge_damage = 2
 	lunge_knock = 440.0
 	recover_time = 0.5
-	shout_text = "WELCOME TO THE DROP!"
 	bounty = 0   # The run is over: the victory pays in score (Main.VICTORY_BONUS).
 	fall_share = 1.0 / ACTS
 	cds = {"hurl": 1.5, "swing": 5.0, "hounds": 3.0}
@@ -76,8 +75,6 @@ func status_text() -> String:
 func take_damage(amount: int, cause: String, _allow_sneak: bool = true) -> void:
 	if state == State.DYING:
 		return
-	if is_unaware():
-		_wake_alert()
 	if invulnerable or move == "climb":
 		_shrug("UNTOUCHABLE")
 		return

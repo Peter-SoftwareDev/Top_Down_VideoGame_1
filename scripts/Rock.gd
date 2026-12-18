@@ -105,7 +105,6 @@ func _on_body_entered(body: Node) -> void:
 func _land(radius: float, rest_at: Vector2) -> void:
 	done = true
 	Sfx.play(self, "rock_hit", Vector2.INF, -2.0)
-	Fx.noise(self, global_position, radius)
 	if drops:
 		Fx.drop(self, rest_at, "rock")
 	queue_free()

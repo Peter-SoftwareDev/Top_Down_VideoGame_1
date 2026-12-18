@@ -50,7 +50,6 @@ func _ready() -> void:
 	lunge_damage = 2
 	lunge_knock = 480.0
 	recover_time = 0.6
-	shout_text = "BACK TO YOUR CELL!"
 	conductive = true   # Keys, chain and an iron mask.
 	bounty = 400
 	thresholds = [0.7, 0.4]

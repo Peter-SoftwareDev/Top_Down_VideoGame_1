@@ -110,7 +110,6 @@ func break_up(text: String = "CRACK!") -> void:
 	Sfx.play(self, "plank_break", r.get_center())
 	Sfx.play(self, "splash", r.get_center())
 	Fx.shake(self, 4.0)
-	Fx.noise(self, r.get_center(), 320.0)
 	for i in 6:
 		Fx.ring(self, r.position + Vector2(randf() * r.size.x, randf() * r.size.y), 18.0, Color(0.6, 0.8, 1.0, 0.8))
 	_water = Hazard.new()

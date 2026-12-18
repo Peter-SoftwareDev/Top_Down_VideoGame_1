@@ -121,7 +121,6 @@ static func strike(node: Node, pos: Vector2) -> Array:
 	tw.tween_callback(flash.queue_free)
 	Fx.ring(node, pos, 60.0, Color(0.56, 0.88, 0.78, 0.9))
 	Sfx.play(node, "lightning", pos)
-	Fx.noise(node, pos, NOISE)
 	Fx.shake(node, 7.0)
 	Fx.hitstop(node, 0.08, 0.05)
 	return hit

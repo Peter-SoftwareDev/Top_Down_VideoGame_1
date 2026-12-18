@@ -175,7 +175,6 @@ func _break() -> void:
 	Fx.popup(self, global_position + Vector2(0, -24), "CRASH", Color(0.9, 0.75, 0.5))
 	Sfx.play(self, "crate_break")
 	Fx.ring(self, global_position, 26.0, Color(0.75, 0.55, 0.35, 0.9))
-	Fx.noise(self, global_position, NOISE_RADIUS)
 	Fx.shake(self, 3.0)
 	if contents != "nothing":
 		Fx.drop(self, global_position, contents, contents_amount)

@@ -48,7 +48,6 @@ func _burst() -> void:
 		Fx.popup(self, global_position + Vector2(0, -20), "FWOOSH!", Color(1.0, 0.6, 0.2))
 		Sfx.play(self, "jar_smash", Vector2.INF, -3.0)
 		Sfx.play(self, "whoomph", Vector2.INF, -2.0)
-		Fx.noise(self, global_position, 200.0)
 		queue_free()
 		return
 	if kind == "riftshard":
@@ -77,7 +76,6 @@ func _burst() -> void:
 		Sfx.play(self, "splat")
 	fx.position = global_position
 	get_parent().add_child(fx)
-	Fx.noise(self, global_position, 160.0)
 	queue_free()
 
 ## Frostglass: a circle of ice, and everyone in the splash frozen solid.
@@ -101,7 +99,6 @@ func _freeze_burst() -> void:
 	Fx.popup(self, at + Vector2(0, -20), "FREEZE!", Color(0.8, 0.92, 1.0))
 	Sfx.play(self, "jar_smash", Vector2.INF, -3.0, 1.8)
 	Sfx.play(self, "steam_hiss", Vector2.INF, -6.0, 0.6)
-	Fx.noise(self, at, 160.0)
 
 func _draw() -> void:
 	var k := clampf(t / flight_time, 0.0, 1.0)

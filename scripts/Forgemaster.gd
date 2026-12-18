@@ -53,7 +53,6 @@ func _ready() -> void:
 	lunge_damage = 2
 	lunge_knock = 520.0
 	recover_time = 0.75
-	shout_text = "INTO THE FIRE!"
 	conductive = true
 	fire_immune = true
 	bounty = 600
@@ -203,7 +202,6 @@ func _move_tick(m: String, delta: float) -> void:
 func _quake() -> void:
 	Sfx.play(self, "anvil")
 	Fx.hitstop(self, 0.08, 0.05)
-	Fx.noise(self, global_position, 400.0)
 	if blast(global_position, QUAKE_RADIUS, 2, 520.0):
 		Fx.popup(player, player.global_position + Vector2(0, -44), "HAMMERED", Color(1.0, 0.45, 0.3))
 	# The floor jumps: braziers nearby go over, away from him.

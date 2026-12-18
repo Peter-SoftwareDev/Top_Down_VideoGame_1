@@ -65,11 +65,6 @@ static func sparks(node: Node, pos: Vector2, dir: Vector2, kind: String = "steel
 			s.color = Color(1.0, 0.92, 0.7)
 	_layer(node).add_child(s)
 
-## A sound in the world. Unaware enemies inside the radius come to investigate.
-static func noise(node: Node, pos: Vector2, radius: float) -> void:
-	ring(node, pos, radius, Color(1.0, 0.9, 0.5, 0.45))
-	node.get_tree().call_group("enemy", "hear_noise", pos, radius)
-
 ## Is `pos` inside any hazard's rim (where nobody can stand)? Returns how they'd die there
 ## ("pit", "water", "fire") or "".
 static func inside_hazard_rim(node: Node, pos: Vector2) -> String:
@@ -84,11 +79,6 @@ static func inside_hazard_rim(node: Node, pos: Vector2) -> String:
 static func frozen_at(node: Node, pos: Vector2) -> bool:
 	var f := node.get_tree().get_first_node_in_group("ice_field") if node != null and node.is_inside_tree() else null
 	return f != null and f.covers(pos)
-
-## A guard raising the alarm. Unaware guards in range run to `target`.
-static func alarm(node: Node, pos: Vector2, radius: float, target: Vector2) -> void:
-	ring(node, pos, radius, Color(1.0, 0.3, 0.25, 0.6))
-	node.get_tree().call_group("enemy", "hear_alarm", node, pos, radius, target)
 
 static func shake(node: Node, amount: float) -> void:
 	node.get_tree().call_group("player", "add_shake", amount)
@@ -151,25 +141,6 @@ static func drop(node: Node, pos: Vector2, kind: String, amount: int = 1) -> voi
 	p.position = pos
 	node.get_tree().current_scene.add_child.call_deferred(p)
 
-## How lit a spot is, 0 (pitch dark) to 1 (right by a flame), from torches and braziers.
-## Tall walls cast shadows. The player's own dim sight-light doesn't count.
-const AMBIENT_LIGHT := 0.0
-static func light_level(node: Node, pos: Vector2) -> float:
-	var level := AMBIENT_LIGHT
-	var space: PhysicsDirectSpaceState2D = node.get_tree().current_scene.get_world_2d().direct_space_state
-	for t in node.get_tree().get_nodes_in_group("torch"):
-		if not t.lit:
-			continue
-		var d: float = t.global_position.distance_to(pos)
-		if d >= t.light_radius:
-			continue
-		var l := 1.0 - pow(d / t.light_radius, 2.0)
-		if l <= level:
-			continue
-		var q := PhysicsRayQueryParameters2D.create(t.global_position, pos, L.WORLD)
-		if space.intersect_ray(q).is_empty():
-			level = l
-	return clampf(level, 0.0, 1.0)
 
 ## A soft round texture used for lights.
 static func radial_texture(px: int = 256) -> GradientTexture2D:

@@ -165,7 +165,6 @@ func tutorial() -> void:
 
 func _go() -> void:
 	Sfx.ui(self, "ui")
-	MainScript.mode_override = ""
 	MainScript.use_test_room = false
 	get_tree().change_scene_to_file(GAME_SCENE)
 

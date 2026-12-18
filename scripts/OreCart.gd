@@ -76,7 +76,6 @@ func kicked(dir: Vector2, _by: Node = null) -> bool:
 	_hit.clear()
 	Fx.popup(self, global_position + Vector2(0, -30), "RUMBLE!", Color(0.85, 0.7, 0.5))
 	Sfx.play(self, "cart_crash", Vector2.INF, -6.0, 1.3)
-	Fx.noise(self, global_position, 300.0)
 	if _rumble != null and not _rumble.playing:
 		_rumble.play()
 	return true
@@ -100,7 +99,6 @@ func _physics_process(delta: float) -> void:
 		speed = -speed * 0.25
 		Sfx.play(self, "cart_crash")
 		Fx.shake(self, 4.0)
-		Fx.noise(self, global_position, 380.0)
 		Fx.popup(self, global_position + Vector2(0, -30), "CLANG!", Color(0.9, 0.8, 0.6))
 		_hit.clear()
 	speed = move_toward(speed, 0.0, FRICTION * delta)

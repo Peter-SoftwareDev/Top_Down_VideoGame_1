@@ -1,9 +1,7 @@
 extends CharacterBody2D
-## The escaping prisoner. Two loadouts, each one lethal weapon plus one non-lethal physics tool:
-##   CROSSBOW: bolt (ranged, lethal)  + kick (close, physics push)
-##   BLADE:    slash (close, lethal)  + stun rock (ranged, physics hit)
-## Bolts and rocks are limited; pick them up again where they land.
-## The kick and the rock use charges that refill one at a time (upgradeable later).
+## The fighter. A hotbar of weapons and throwables (Arsenal.gd), the kick (a physics push on
+## charges that refill one at a time), the dodge, and grab and throw. Bolts for bows and
+## crossbows are limited; pick them up again where they land.
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
@@ -18,34 +16,14 @@ const Icons = preload("res://scripts/Icons.gd")
 const CharacterSprite = preload("res://scripts/CharacterSprite.gd")
 const Assets = preload("res://scripts/Assets.gd")
 
-## Gear presets for testing (G cycles them). In the full game gear is found and earned.
-const GEAR_PRESETS := [
-	{"name": "Prisoner", "gear": {"hands": 0}},
-	{"name": "Scavenger", "gear": {"back": 1, "head": 1, "torso": 1, "hands": 1, "feet": 1}},
-	{"name": "Turncoat", "gear": {"back": 2, "head": 2, "torso": 2, "hands": 2, "feet": 2}},
-	{"name": "Relic-bearer", "gear": {"back": 3, "head": 3, "torso": 3, "hands": 3, "feet": 3}},
-]
-
 signal health_changed(current: int, maximum: int)
 signal died
 
-enum Loadout { CROSSBOW, BLADE }
-
-@export var loadout: Loadout = Loadout.CROSSBOW
 @export var max_health: int = 5
 ## Uses of the kick / stun rock before waiting on the cooldown. Upgrade target.
 @export var secondary_max_charges: int = 1
 @export var bolts: int = 6
 @export var max_bolts: int = 10
-@export var rocks: int = 3
-@export var max_rocks: int = 6
-## Testing only: allow swapping loadout mid-run with Q. Normally the loadout is
-## locked in on the weapon select screen.
-@export var allow_loadout_swap: bool = false
-## Testing only: force the light level (0..1). Negative = use the real lighting.
-@export var light_override: float = -1.0
-## Testing only: crouch without holding the key.
-@export var crouch_hold: bool = false
 ## Aim at the mouse. Tests turn this off and set `aim` directly.
 @export var mouse_aim: bool = true
 ## True while you're playing with a gamepad (the last thing you touched). Switches aiming to the
@@ -65,7 +43,6 @@ var hooked_by: Node = null
 const RADIUS := 12.0
 const TARGET_RADIUS := 14.0
 const SPEED := 200.0
-const CROUCH_SPEED := 95.0
 const DODGE_SPEED := 560.0
 const DODGE_TIME := 0.2
 const DODGE_COOLDOWN := 0.7
@@ -113,8 +90,6 @@ const PIT_FALL_DAMAGE := 2
 const WATER_FALL_DAMAGE := 1
 const FALL_INVULN := 1.2
 # Crossbow
-const RELOAD_TIME := 0.85
-const BOLT_DAMAGE := 2
 # Kick
 const SHOVE_RANGE := 70.0
 const SHOVE_ARC := 100.0
@@ -124,23 +99,14 @@ const SHOVE_COOLDOWN := 1.1         # Time to refill one charge.
 # Blade
 const SLASH_RANGE := 58.0
 const SLASH_ARC := 120.0
-const SLASH_DAMAGE := 1
-const SLASH_KNOCK := 140.0
 const SLASH_COOLDOWN := 0.3
 # Combat branch: weapons live in Arsenal.gd (stats per level, racks, forks).
 const PERFECT_DODGE_REACH := 80.0   # Dodge this close to an attack about to land: perfect dodge.
-## Combat branch: the blade loadout kicks instead of throwing rocks.
-@export var brawler_kit: bool = true
-# Stun rock
+## How far a throwable is lobbed at most.
 const ROCK_RANGE := 420.0
-const ROCK_COOLDOWN := 2.5          # Time to refill one charge.
 
 var health := 5
 var is_dead := false
-## Crouched: slow, but hidden from guards behind crates and barricades.
-var crouching := false
-## How lit the player's spot is (0 dark .. 1 bright). Guards see much further in light.
-var light_level := 1.0
 var aim := Vector2.RIGHT
 var primary_cd := 0.0
 var charges := 1
@@ -260,29 +226,17 @@ var open_t := 0.0
 var feet: Area2D
 var sprite: Node2D
 var overlay: Node2D
-var gear_preset := 0
-## Scent trail for hounds: recent positions, each with the game time it was left.
-var scent: Array[Dictionary] = []
-var scent_clock := 0.0
-var _scent_timer := 0.0
-
-const SCENT_INTERVAL := 0.2
-# Footsteps: how far each step can be heard, by floor material (crouching is always silent).
+# Footsteps: a sound for each step, by floor material.
 const STEP_INTERVAL := 0.38
-const STEP_NOISE := {"straw": 0.0, "sand": 0.0, "stone": 40.0, "brick": 50.0, "wood": 90.0, "water": 120.0, "iron": 160.0}
-const STEP_RING_MIN := 100.0   # Only loud steps show a noise ring.
+const STEP_MATERIALS := ["straw", "sand", "stone", "brick", "wood", "water", "iron"]
 var floor_material := "stone"
 
 # --- Gear effects -------------------------------------------------------------------
-## What each piece does. step_mult scales footstep noise; clank is noise the gear itself makes
-## (heard even on straw, and a little even when crouching); armor absorbs hits before health;
-## notice_mult < 1 makes guards slower to notice you.
+## What each piece does: armor absorbs hits before health.
 const GEAR_STATS := {
-	"hands": {0: {"clank": 15.0}, 3: {"clank": 5.0}},                   # shackle chains rattle
-	"feet": {1: {"step_mult": 0.7}, 3: {"step_mult": 1.4, "clank": 25.0, "armor": 1}},
-	"torso": {1: {"armor": 1}, 2: {"armor": 2, "clank": 20.0}, 3: {"armor": 3, "clank": 25.0}},
-	"head": {1: {"notice_mult": 0.9}, 2: {"armor": 1, "clank": 5.0}, 3: {"armor": 1, "clank": 5.0}},
-	"back": {1: {"step_mult": 0.85}, 2: {"step_mult": 0.9}, 3: {"step_mult": 0.85, "notice_mult": 0.85}},
+	"feet": {3: {"armor": 1}},
+	"torso": {1: {"armor": 1}, 2: {"armor": 2}, 3: {"armor": 3}},
+	"head": {2: {"armor": 1}, 3: {"armor": 1}},
 }
 const GEAR_NAMES := {
 	"hands": {0: "broken shackles", 1: "cloth wraps", 2: "leather gloves", 3: "bronze gauntlets"},
@@ -291,19 +245,13 @@ const GEAR_NAMES := {
 	"head": {1: "hood", 2: "Gaolwarden helm", 3: "imperial bronze helm"},
 	"back": {1: "tattered cloak", 2: "Gaolwarden cloak", 3: "Rift-teal mantle"},
 }
-const CROUCH_CLANK := 0.4          # Share of gear clank still heard while crouching.
-const RECOGNIZE_DIST := 90.0       # Closer than this, a disguise doesn't fool anyone.
 var armor := 0
 var armor_max := 0
-var step_mult := 1.0
-var clank := 0.0
-var notice_mult := 1.0
 var _step_timer := 0.0
 var _step_player: AudioStreamPlayer2D
 var _step_sounds := {}
-## Footstep loudness in dB per material (crouching is much quieter).
+## Footstep loudness in dB per material.
 const STEP_VOLUME := {"straw": -14.0, "sand": -13.0, "stone": -10.0, "brick": -11.0, "wood": -6.0, "water": -6.0, "iron": -3.0}
-const SCENT_LIFETIME := 9.0
 
 @onready var camera: Camera2D = $Camera2D
 
@@ -317,7 +265,7 @@ func _ready() -> void:
 	last_safe = global_position
 	_setup_step_sounds()
 	sprite = CharacterSprite.new()
-	sprite.gear = GEAR_PRESETS[0].gear.duplicate()
+	sprite.gear = {"hands": 0}   # Broken shackles.
 	add_child(sprite)
 	_recalc_gear()
 	armor = armor_max
@@ -339,34 +287,27 @@ func _ready() -> void:
 # --- Info for the HUD ------------------------------------------------------------
 
 func loadout_name() -> String:
-	if brawler_kit and loadout == Loadout.BLADE:
-		var lv: int = levels.get(weapon, 1)
-		var nm: String = Arsenal.WEAPONS[weapon].name
-		if Arsenal.max_level(weapon) > 1:
-			nm += "  " + Arsenal.level_name(weapon, lv, forks.get(weapon, ""))
-		return nm
-	return "Crossbow + Kick" if loadout == Loadout.CROSSBOW else "Blade + Stun Rock"
+	var lv: int = levels.get(weapon, 1)
+	var nm: String = Arsenal.WEAPONS[weapon].name
+	if Arsenal.max_level(weapon) > 1:
+		nm += "  " + Arsenal.level_name(weapon, lv, forks.get(weapon, ""))
+	return nm
 
 func primary_name() -> String:
-	if brawler_kit and loadout == Loadout.BLADE:
-		match Arsenal.WEAPONS[weapon].kind:
-			"crossbow", "bow": return "Shoot  (%d bolts)" % bolts
-			"sling": return "Sling"
-			"throw": return "Throw  x%d" % items.get(weapon, 0)
-		return "Attack"
-	return "Bolt  x%d" % bolts if loadout == Loadout.CROSSBOW else "Slash"
+	match Arsenal.WEAPONS[weapon].kind:
+		"crossbow", "bow": return "Shoot  (%d bolts)" % bolts
+		"sling": return "Sling"
+		"throw": return "Throw  x%d" % items.get(weapon, 0)
+	return "Attack"
 
 func secondary_name() -> String:
-	return "Kick" if loadout == Loadout.CROSSBOW or brawler_kit else "Rock  x%d" % rocks
+	return "Kick"
 
 func primary_ready() -> float:
-	if brawler_kit and loadout == Loadout.BLADE:
-		return 1.0 - clampf(primary_cd / maxf(_last_cd, 0.01), 0.0, 1.0)
-	var full := RELOAD_TIME if loadout == Loadout.CROSSBOW else SLASH_COOLDOWN
-	return 1.0 - clampf(primary_cd / full, 0.0, 1.0)
+	return 1.0 - clampf(primary_cd / maxf(_last_cd, 0.01), 0.0, 1.0)
 
 func _secondary_cooldown() -> float:
-	return SHOVE_COOLDOWN if loadout == Loadout.CROSSBOW or brawler_kit else ROCK_COOLDOWN
+	return SHOVE_COOLDOWN
 
 ## Progress towards the next charge (1.0 when all charges are full).
 func secondary_ready() -> float:
@@ -427,8 +368,6 @@ func _physics_process(delta: float) -> void:
 	if god:
 		health = max_health
 		invuln = maxf(invuln, 0.2)
-	# In the wave game the crouch button grabs instead (pad B): hunters always know where you are.
-	crouching = (crouch_hold or (Input.is_action_pressed("crouch") and not brawler_kit)) and dodge_time <= 0.0 and not knocked
 	if dodge_time > 0.0:
 		dodge_time -= delta
 		velocity = dodge_dir * DODGE_SPEED
@@ -449,7 +388,7 @@ func _physics_process(delta: float) -> void:
 			Fx.ring(self, global_position, 26.0, Color(0.85, 0.95, 1.0, 0.9))
 			Sfx.play(self, "crate_break", Vector2.INF, -6.0, 1.6)
 	else:
-		var speed := CROUCH_SPEED if crouching else SPEED
+		var speed := SPEED
 		if last_stand():
 			speed *= 1.25
 		if drawing:
@@ -477,20 +416,13 @@ func _physics_process(delta: float) -> void:
 		hurt_velocity = hurt_velocity.move_toward(Vector2.ZERO, HURT_FRICTION * (ICE_HURT_FRICTION if on_ice else 1.0) * delta)
 		if Input.is_action_just_pressed("dodge") and dodge_cd <= 0.0 and manacled <= 0.0:
 			start_dodge(input if input != Vector2.ZERO else aim)
-		if Input.is_action_just_pressed("gear_preset") and not brawler_kit:
-			cycle_gear()
 		if Input.is_action_just_pressed("interact"):
 			pick_up()
-		if brawler_kit and Input.is_action_just_pressed("weapon_next"):
+		if Input.is_action_just_pressed("weapon_next"):
 			cycle_weapon(1)
-		if brawler_kit and Input.is_action_just_pressed("weapon_prev"):
+		if Input.is_action_just_pressed("weapon_prev"):
 			cycle_weapon(-1)
-		if allow_loadout_swap and Input.is_action_just_pressed("swap_loadout"):
-			loadout = Loadout.BLADE if loadout == Loadout.CROSSBOW else Loadout.CROSSBOW
-			primary_cd = 0.0
-			charges = secondary_max_charges
-			charge_cd = 0.0
-		if brawler_kit and not menu_open:
+		if not menu_open:
 			_update_grab()
 		if menu_open:
 			drawing = false   # Clicking the trees' buttons mustn't swing or kick.
@@ -499,10 +431,7 @@ func _physics_process(delta: float) -> void:
 			_cancel_attack_input()
 			if Input.is_action_just_pressed("primary"):
 				throw_held()
-		elif loadout == Loadout.CROSSBOW:
-			if Input.is_action_just_pressed("primary"):
-				use_primary()
-		elif brawler_kit and weapon == "bow":
+		elif weapon == "bow":
 			# Hold to draw, release to loose.
 			if Input.is_action_pressed("primary"):
 				if primary_cd <= 0.0 and bolts > 0:
@@ -512,14 +441,12 @@ func _physics_process(delta: float) -> void:
 					draw_t += delta
 			elif drawing:
 				use_primary()
-		elif brawler_kit and Arsenal.WEAPONS[weapon].kind != "melee":
+		elif Arsenal.WEAPONS[weapon].kind != "melee":
 			if Input.is_action_just_pressed("primary"):
 				use_primary()
-		elif brawler_kit:
+		else:
 			_melee_input(delta)
-		elif Input.is_action_pressed("primary"):
-			use_primary()
-		if upgrades.has("chargekick") and brawler_kit and not menu_open and not is_holding():
+		if upgrades.has("chargekick") and not menu_open and not is_holding():
 			# Haymaker: hold to wind up, let go to kick.
 			if Input.is_action_just_pressed("secondary") and charges > 0:
 				_kick_hold = 0.0
@@ -539,9 +466,7 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	_update_knocked()
 	_update_sprite(delta)
-	_leave_scent(delta)
 	_footsteps(delta)
-	light_level = light_override if light_override >= 0.0 else Fx.light_level(self, global_position)
 	queue_redraw()
 
 ## While being thrown by a hit, the player can slide over a rim and fall in.
@@ -604,17 +529,8 @@ func _footsteps(delta: float) -> void:
 	_step_timer -= delta
 	if _step_timer > 0.0:
 		return
-	_step_timer = STEP_INTERVAL * (1.5 if crouching else 1.0)
+	_step_timer = STEP_INTERVAL
 	_play_step(floor_material)
-	var radius: float = footstep_noise() * (1.5 if dodge_time > 0.0 else 1.0)
-	if radius <= 0.0:
-		return
-	# The yellow noise ring is a stealth cue (it shows guards hearing you); in the wave game
-	# every hunter already knows where you are, so footsteps draw nothing.
-	if radius >= STEP_RING_MIN and not brawler_kit:
-		Fx.noise(self, global_position, radius)
-	else:
-		get_tree().call_group("enemy", "hear_noise", global_position, radius)
 
 ## Footstep sounds: every WAV named <material>_<n>.wav in assets/audio/steps, played with a
 ## little random pitch and volume so repeats don't sound mechanical.
@@ -624,7 +540,7 @@ func _setup_step_sounds() -> void:
 	Sfx._ensure_bus()
 	_step_player.bus = Sfx.BUS   # The same stone-hall echo as everything else.
 	add_child(_step_player)
-	for mat in STEP_NOISE.keys():
+	for mat in STEP_MATERIALS:
 		var rnd := AudioStreamRandomizer.new()
 		rnd.random_pitch = 1.12
 		rnd.random_volume_offset_db = 2.0
@@ -640,15 +556,8 @@ func _play_step(mat: String) -> void:
 	if not _step_sounds.has(mat):
 		return
 	_step_player.stream = _step_sounds[mat]
-	_step_player.volume_db = STEP_VOLUME.get(mat, -10.0) - (12.0 if crouching else 0.0)
+	_step_player.volume_db = STEP_VOLUME.get(mat, -10.0)
 	_step_player.play()
-
-## How far your footsteps carry right now: the floor, scaled by your footwear and cloak,
-## plus whatever your gear rattles. Crouching silences your feet but not heavy armour.
-func footstep_noise() -> float:
-	if crouching:
-		return clank * CROUCH_CLANK
-	return STEP_NOISE.get(floor_material, 40.0) * step_mult + clank
 
 func gear() -> Dictionary:
 	return sprite.gear if sprite != null else {}
@@ -706,81 +615,21 @@ func gear_change_text(slot: String, tier: int) -> String:
 	var a1: int = new.get("armor", 0)
 	if a0 != a1:
 		parts.append("armour %+d" % (a1 - a0))
-	if not brawler_kit:
-		var c0: float = now.get("clank", 0.0)
-		var c1: float = new.get("clank", 0.0)
-		if c1 > c0: parts.append("louder")
-		elif c1 < c0: parts.append("quieter")
 	var cur: int = gear().get(slot, -1)
 	if cur >= 0:
 		parts.append("replaces " + GEAR_NAMES[slot].get(cur, "?"))
 	return ", ".join(parts)
 
 func _recalc_gear() -> void:
-	step_mult = 1.0; clank = 0.0; notice_mult = 1.0; armor_max = 0
+	armor_max = 0
 	for slot in gear():
 		var stats: Dictionary = GEAR_STATS.get(slot, {}).get(gear()[slot], {})
-		step_mult *= stats.get("step_mult", 1.0)
-		clank += stats.get("clank", 0.0)
-		notice_mult *= stats.get("notice_mult", 1.0)
 		armor_max += stats.get("armor", 0)
 	armor_max += bonus_armor
 	armor = mini(armor, armor_max)
 
-## 1.0 = full Gaolwarden disguise (helm and tabard), 0.5 = half of it, 0 = none.
-func disguise_level() -> float:
-	var g := gear()
-	var level := 0.0
-	if g.get("head", -1) == 2:
-		level += 0.5
-	if g.get("torso", -1) == 2:
-		level += 0.5
-	return level
-
-## How much longer than normal a guard takes to notice you (1.0 = normal).
-func notice_multiplier(dist: float, guard_is_wary: bool, fooled_by_looks: bool) -> float:
-	var m := 1.0 / notice_mult
-	var d := disguise_level()
-	if d > 0.0 and fooled_by_looks and not guard_is_wary and not crouching and dist > RECOGNIZE_DIST:
-		# A guard walking openly is just another guard. Sneaking about is not.
-		m *= 1.0 + d * 2.3
-		if gear().get("back", -1) == 2:
-			m *= 1.25
-	return m
-
 func gear_summary() -> String:
-	var parts := []
-	if armor_max > 0:
-		parts.append("armour %d/%d" % [armor, armor_max])
-	if brawler_kit:   # Stealth stats mean nothing in the wave game.
-		return "  |  ".join(parts)
-	if disguise_level() >= 1.0:
-		parts.append("DISGUISED")
-	elif disguise_level() > 0.0:
-		parts.append("half-disguised")
-	if clank > 0.0:
-		parts.append("clank %d" % int(clank))
-	return "  |  ".join(parts)
-
-func _leave_scent(delta: float) -> void:
-	scent_clock += delta
-	_scent_timer -= delta
-	if _scent_timer <= 0.0:
-		_scent_timer = SCENT_INTERVAL
-		if scent.is_empty() or scent.back().pos.distance_to(global_position) > 6.0:
-			scent.append({"pos": global_position, "time": scent_clock})
-	while not scent.is_empty() and scent_clock - scent[0].time > SCENT_LIFETIME:
-		scent.pop_front()
-
-func cycle_gear() -> void:
-	gear_preset = (gear_preset + 1) % GEAR_PRESETS.size()
-	sprite.set_all_gear(GEAR_PRESETS[gear_preset].gear)
-	_recalc_gear()
-	armor = armor_max
-	Fx.popup(self, global_position + Vector2(0, -40), GEAR_PRESETS[gear_preset].name, Color(1.0, 0.85, 0.55))
-
-func gear_name() -> String:
-	return GEAR_PRESETS[gear_preset].name
+	return "armour %d/%d" % [armor, armor_max] if armor_max > 0 else ""
 
 func _update_sprite(delta: float) -> void:
 	if sprite == null:
@@ -797,7 +646,7 @@ func _update_sprite(delta: float) -> void:
 		phase = 1.0 - swing_time / swing_dur
 	elif is_holding():
 		action = "carry" if held != null else "carry_over"   # walking with it: CharacterSprite picks *_walk
-	sprite.animate(aim, moving, crouching, action, phase, delta)
+	sprite.animate(aim, moving, false, action, phase, delta)
 	var a := 1.0
 	if invuln > 0.0 and int(invuln * 20.0) % 2 == 0:
 		a = 0.35
@@ -828,18 +677,13 @@ func kick_camera(dir: Vector2, px: float) -> void:
 func use_primary() -> void:
 	if primary_cd > 0.0 or is_dead or shocked > 0.0:
 		return
-	if loadout == Loadout.CROSSBOW:
-		_fire_bolt()
-	elif brawler_kit:
-		match Arsenal.WEAPONS[weapon].kind:
-			"crossbow": _fire_crossbow()
-			"bow": _loose_arrow()
-			"sling": _fire_sling()
-			"throw": _throw_item()
-			_: _slash()
-		_last_cd = maxf(primary_cd, 0.01)
-	else:
-		_slash()
+	match Arsenal.WEAPONS[weapon].kind:
+		"crossbow": _fire_crossbow()
+		"bow": _loose_arrow()
+		"sling": _fire_sling()
+		"throw": _throw_item()
+		_: _slash()
+	_last_cd = maxf(primary_cd, 0.01)
 
 # --- Combat branch: weapons, hotbar, levels -------------------------------------
 
@@ -941,7 +785,7 @@ func _assist(dir: Vector2) -> Vector2:
 	return dir.slerp((best.global_position - global_position).normalized(), 0.75)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not brawler_kit or is_dead or get_tree().paused:
+	if is_dead or get_tree().paused:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var i: int = event.physical_keycode - KEY_1
@@ -1073,26 +917,16 @@ func _throw_item() -> void:
 func use_secondary() -> void:
 	if charges <= 0 or is_dead:
 		return
-	if loadout == Loadout.BLADE and rocks <= 0 and not brawler_kit:
-		Fx.popup(self, global_position + Vector2(0, -24), "No rocks", Color(0.8, 0.8, 0.8))
-		return
 	if charges >= secondary_max_charges:
 		charge_cd = _secondary_cooldown()
 	charges -= 1
-	if loadout == Loadout.CROSSBOW or brawler_kit:
-		_shove()
-	else:
-		_throw_rock()
+	_shove()
 
 func collect(kind: String, amount: int) -> bool:
 	if kind == "bolt":
 		if bolts >= max_bolts:
 			return false
 		bolts = mini(bolts + amount, max_bolts)
-	elif kind == "rock":
-		if rocks >= max_rocks:
-			return false
-		rocks = mini(rocks + amount, max_rocks)
 	elif kind == "food":
 		if health >= max_health:
 			return false
@@ -1126,22 +960,6 @@ func _swing(kind: String, dur: float = SWING_FX_TIME, anim: String = "") -> void
 	swing_dur = dur
 	swing_anim = anim
 	swing_spin = false
-
-func _fire_bolt() -> void:
-	if bolts <= 0:
-		primary_cd = 0.3
-		Fx.popup(self, global_position + Vector2(0, -24), "No bolts", Color(0.8, 0.8, 0.8))
-		return
-	bolts -= 1
-	primary_cd = RELOAD_TIME
-	_swing("shoot")
-	Sfx.play(self, "crossbow_shot")
-	var b := Bolt.new()
-	b.direction = aim
-	b.damage = BOLT_DAMAGE
-	b.position = global_position + aim * (RADIUS + 6.0)
-	get_parent().add_child(b)
-	add_shake(1.5)
 
 func start_dodge(dir: Vector2) -> void:
 	dodge_dir = dir
@@ -1418,7 +1236,7 @@ func _light_now() -> void:
 
 ## Let go of a wound-up blow. `k`: how far it was wound up, 0..1.
 func heavy_blow(k: float) -> void:
-	if primary_cd > 0.0 or is_dead or shocked > 0.0 or not brawler_kit or Arsenal.WEAPONS[weapon].kind != "melee":
+	if primary_cd > 0.0 or is_dead or shocked > 0.0 or Arsenal.WEAPONS[weapon].kind != "melee":
 		return
 	k = clampf(k, 0.0, 1.0)
 	var st: Dictionary = wstats().duplicate()
@@ -1468,14 +1286,6 @@ func heavy_blow(k: float) -> void:
 	_resolve_blow(dmg, knock, true, st)
 
 func _slash() -> void:
-	if not brawler_kit:
-		primary_cd = SLASH_COOLDOWN
-		_swing("slash", 0.17, "slash")
-		Sfx.play(self, "swing")
-		_swing_arc = SLASH_ARC
-		_swing_reach = SLASH_RANGE
-		_resolve_blow(SLASH_DAMAGE, SLASH_KNOCK, false, {})
-		return
 	var st := wstats()
 	var hits: int = st.dmg.size()
 	var step := combo_step % hits
@@ -1533,9 +1343,9 @@ func _swing_sound(anim: String) -> void:
 
 ## What a landed blow sounds like: blades cut, heavy things thud (the skillet rings on its own).
 func _impact_sound(e: Node, finisher: bool) -> void:
-	if weapon == "skillet" and brawler_kit:
+	if weapon == "skillet":
 		return
-	var blunt := brawler_kit and (weapon == "maul" or weapon == "flail")
+	var blunt := weapon == "maul" or weapon == "flail"
 	Sfx.play(e, "hit_blunt" if blunt else "hit_flesh", Vector2.INF, 2.0 if finisher else 0.0)
 
 ## The maul comes down: shockwave, dust, then the hit itself.
@@ -1565,7 +1375,7 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 	var killed := false
 	var parry_at := Vector2.INF
 	var block_at := Vector2.INF
-	var blunt := brawler_kit and (weapon == "maul" or weapon == "flail" or weapon == "skillet")
+	var blunt := weapon == "maul" or weapon == "flail" or weapon == "skillet"
 	if st.get("reflect", false):
 		_swat_bolts(dir, st)
 	for e in get_tree().get_nodes_in_group("pushable"):
@@ -1574,7 +1384,7 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 		if _in_arc(e, _swing_reach, _swing_arc, dir):
 			# Parry: a blow in the last moment of a guard's wind-up (or into his lunge) staggers him.
 			# Some weapons (the skillet, a duellist's sword) parry much earlier.
-			if brawler_kit and e.has_method("can_be_parried") and e.can_be_parried(st.get("parry_bonus", 0.0)):
+			if e.has_method("can_be_parried") and e.can_be_parried(st.get("parry_bonus", 0.0)):
 				e.parry(dir, upgrades.has("riposte") or st.get("riposte", false))
 				_mark(e)
 				parried = true
@@ -1621,9 +1431,9 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 				Fx.popup(e, e.global_position + Vector2(0, -30), "YANK", Color(0.9, 0.8, 0.6))
 			else:
 				e.apply_knockback(dir * kn, st.get("stun", 0.0))
-			if brawler_kit and not e.is_dying() and e.has_method("unsettle"):
+			if not e.is_dying() and e.has_method("unsettle"):
 				e.unsettle(float(st.get("foot", 2.0 if finisher else 1.0)), dir, st.get("sloppy", false))
-			if weapon == "skillet" and brawler_kit:
+			if weapon == "skillet":
 				bonged.append(e)
 			hit = true
 	for e in bonged:
@@ -1645,7 +1455,7 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 		Fx.hitstop(self, STOP_PARRY, 0.05)
 		add_shake(5.0)
 		kick_camera(dir, 4.0)
-	if brawler_kit and not hit and not parried:
+	if not hit and not parried:
 		# A blow into thin air: you're open a moment longer.
 		primary_cd += WHIFF_RECOVERY
 		open_t = maxf(open_t, primary_cd)
@@ -1735,13 +1545,6 @@ func apply_upgrade(id: String) -> void:
 func _rock_target() -> Vector2:
 	var to := (get_global_mouse_position() - global_position) if mouse_aim and not using_pad else aim * ROCK_RANGE
 	return global_position + to.limit_length(ROCK_RANGE)
-
-func _throw_rock() -> void:
-	rocks -= 1
-	_swing("throw")
-	var r := Rock.new()
-	r.setup(global_position + aim * (RADIUS + 4.0), _rock_target())
-	get_parent().add_child(r)
 
 # --- Elements ----------------------------------------------------------------------
 
@@ -1882,7 +1685,7 @@ func _light_arrow(delta: float) -> void:
 		if arrow_lit <= 0.0:
 			Fx.popup(self, global_position + Vector2(0, -36), "arrow burnt out", Color(0.7, 0.65, 0.6))
 		return
-	if not brawler_kit or not Arsenal.uses_bolts(weapon) or bolts <= 0:
+	if not Arsenal.uses_bolts(weapon) or bolts <= 0:
 		return
 	if near_flame():
 		arrow_lit = ARROW_LIT_TIME
@@ -2083,17 +1886,10 @@ func _draw_overlay() -> void:
 		o.draw_circle(tip + Vector2(0, -1), 2.0 * fl, Color(1.0, 0.95, 0.6))
 	if is_holding() or (swing_time > 0.0 and swing_kind in ["grab", "heave"]):
 		pass   # Both hands are full: the weapon is slung.
-	elif loadout == Loadout.CROSSBOW or (brawler_kit and weapon == "crossbow"):
+	elif weapon == "crossbow":
 		_draw_crossbow(o, hand, alpha)
-	elif brawler_kit:
-		_draw_weapon(o, hand, wd, ext, alpha)
 	else:
-		o.draw_line(hand + wd * 6.0, hand + wd * (RADIUS + 13.0), Color(0.8, 0.82, 0.86, alpha), 3.0)
-		if rocks > 0:
-			var target_local := _rock_target() - global_position
-			var rc := Color(0.85, 0.85, 0.85, 0.35 if charges > 0 else 0.12)
-			o.draw_arc(target_local, 10.0, 0.0, TAU, 16, rc, 1.5)
-			o.draw_dashed_line(aim * (RADIUS + 6.0), target_local, Color(1, 1, 1, 0.08), 1.0, 6.0)
+		_draw_weapon(o, hand, wd, ext, alpha)
 
 func _draw_body_flames(o: CanvasItem) -> void:
 	var tt := Time.get_ticks_msec() * 0.001

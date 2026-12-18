@@ -1,12 +1,8 @@
 extends CharacterBody2D
-## Basic fortress guard.
+## Basic fortress guard: a hunter in the wave game, who always knows where you are.
 ##
-## Senses: a vision cone. Seeing the player fills a suspicion meter (faster up close);
-## when it's full the guard stops to shout, which brings nearby guards running.
-## Kill or knock a guard mid-shout and the alarm never goes off.
-## After an alert, a guard stays wary for the rest of the room: it sees further,
-## notices faster, sweeps its surroundings and adds your last known spot to its patrol.
-## Combat: a telegraphed lunge, sometimes delayed as a feint.
+## Combat: a telegraphed lunge, sometimes delayed as a feint; the squad (Squad.gd) decides who
+## attacks and where everyone else stands.
 ## Physics: knockback slides it over pit rims and into water; it passes pushes on to
 ## guards and crates it hits, and a hard wall slam stuns it.
 
@@ -37,42 +33,16 @@ const GUARD_FACES := ["guard", "guard_1", "guard_2", "guard_3", "guard_4", "guar
 signal died(enemy: Node, cause: String)
 
 ## CHARGE is only used by enemy types that charge (see Gaoler.gd).
-enum State { PATROL, INVESTIGATE, SHOUT, ALERT, WINDUP, LUNGE, RECOVER, KNOCKED, STUNNED, DYING, CHARGE }
+enum State { ALERT, WINDUP, LUNGE, RECOVER, KNOCKED, STUNNED, DYING, CHARGE }
 
 @export var max_health: int = 3
 @export var walk_speed: float = 70.0
 @export var chase_speed: float = 125.0
-## Global positions to walk between, in order. Leave empty for a guard that stands still.
-@export var patrol_points: PackedVector2Array = PackedVector2Array()
 ## Direction a standing guard faces, in degrees. 0 = right, 90 = down, 180 = left.
 @export var facing_degrees: float = 0.0
-@export var vision_range: float = 380.0
-@export var vision_angle_degrees: float = 100.0
 
 const RADIUS := 14.0
-const CLOSE_SENSE := 55.0          # Notices the player this close even from behind.
-# Suspicion
-const NOTICE_TIME_NEAR := 0.3      # Seconds of sight to raise the alarm, up close...
-const NOTICE_TIME_FAR := 1.3       # ...and at the edge of vision.
-const SUSPICION_DECAY := 0.4       # Per second while the player is out of sight.
-const SUSPICION_INVESTIGATE := 0.25
-const CROUCH_NOTICE_MULT := 1.5
-# Light: in pitch darkness an unaware guard sees only this share of its normal range.
-const DARK_SIGHT_MULT := 0.35
-const DARK_SIGHT_MULT_ALERTED := 0.6
-const RELIGHT_REACH := 70.0
-# Bodies
-const BODY_LOOK_INTERVAL := 0.2
-const BODY_ALARM_RADIUS := 420.0
-const BODY_WEIGHT := 1.0   # A crouching player in the open takes longer to notice.
-# Alarm
-const SHOUT_TIME := 0.5            # Window to silence a guard before the alarm goes off.
-const ALARM_RADIUS := 330.0
-# Wariness after an alert
-const WARY_RANGE_MULT := 1.15
-const WARY_NOTICE_MULT := 0.65
-const WARY_SPEED_MULT := 1.2
-const WARY_PAUSE := 1.6
+const BODY_WEIGHT := 1.0
 # Attack
 const ATTACK_RANGE := 46.0
 const WINDUP_TIME := 0.45          # The telegraph. Long enough to dodge or shove.
@@ -92,12 +62,8 @@ const CHAIN_TRANSFER := 0.8        # Share of push passed to whatever it crashes
 const STUNNED_KNOCK_BONUS := 1.6   # Stunned guards fly further.
 const CRUMBLE_MIN_SPEED := 300.0   # Only a real shove (not a weapon tap) breaks a rim.
 # Movement
-const LOSE_TRACK_TIME := 2.5
-const PATROL_PAUSE := 0.8
-const INVESTIGATE_LOOK_TIME := 1.8
 const STUCK_TIME := 0.6
 const DETOUR_TIME := 0.8
-const CONE_RAYS := 14
 
 # Per-type tunables. Enemy types (Gaoler.gd, Hound.gd) change these before calling super._ready().
 var radius := RADIUS
@@ -108,10 +74,6 @@ var heavy := false
 var pay := 40
 ## How big a share of the pool he's worth, by how much trouble he is.
 var pay_weight := 1.0
-var close_sense := CLOSE_SENSE
-var close_sense_through_walls := false   # Hounds smell you behind cover.
-## Can a disguise fool this enemy? (Hounds go by smell.)
-var fooled_by_looks := true
 ## Combat mode: always knows where the player is, never needs to notice or shout.
 var hunting := false
 ## Combat mode: only enemies holding an attack slot attack; the rest circle the player.
@@ -144,8 +106,6 @@ var _path_goal := Vector2.INF
 var _path_t := 0.0
 const PARRY_WINDOW := 0.22   # The last part of a wind-up that a slash can parry.
 const PARRY_STAGGER := 1.3
-var body_alarm_pending := false
-var _body_look_t := 0.0
 var attack_range := ATTACK_RANGE
 var windup_time := WINDUP_TIME
 var feint_chance := FEINT_CHANCE
@@ -154,8 +114,6 @@ var lunge_speed := LUNGE_SPEED
 var lunge_knock := LUNGE_KNOCK
 var lunge_damage := 1
 var recover_time := RECOVER_TIME
-var shout_time := SHOUT_TIME
-var shout_text := "HEY!"
 ## How his wind-up shows on the floor (see _draw_tell), so each kind of attack reads at a glance:
 ##   "lunge"   a blade-shaped wedge out to where the lunge lands, filling as the wind-up runs
 ##   "pounce"  a hound's jaws closing on the spot he'll land on
@@ -231,32 +189,21 @@ var _flinch := Vector2.ZERO
 var _flinch_applied := Vector2.ZERO
 ## Whose voice: "guard", "brute" (the Gaoler) or "hound". Sounds are <voice>_<kind>.
 var voice := "guard"
-var alarm_radius := ALARM_RADIUS
 ## Multiplies every push this enemy receives. Light enemies > 1, heavy < 1.
 var knock_scale := 1.0
 
 var health := 3
-var state: State = State.PATROL
+var state: State = State.ALERT
 var state_time := 0.0
 var facing := Vector2.RIGHT
-var suspicion := 0.0
-var seeing := false
-var last_glimpse := Vector2.ZERO
-var has_shouted := false
-var wary := false
-var wary_waypoint_added := false
 var knock_velocity := Vector2.ZERO
 var knock_peak := 0.0
 var pending_stun := 0.0
 var stun_duration := 0.0
 var knock_hits: Array = []
 var embedded_bolts := 0
-var patrol_index := 0
-var wait_time := 0.0
-var look_time := 0.0
 var home := Vector2.ZERO
 var target_point := Vector2.ZERO
-var unseen_time := 0.0
 var windup_duration := WINDUP_TIME
 var lunge_dir := Vector2.ZERO
 var lunge_landed := false
@@ -264,7 +211,6 @@ var stuck_time := 0.0
 var detour_time := 0.0
 var detour_dir := Vector2.ZERO
 var hit_flash := 0.0
-var cone_points := PackedVector2Array()
 var player: Node2D
 ## Combat branch: which of the player's weapons last hurt this guard (mastery credit).
 var last_weapon := ""
@@ -453,16 +399,10 @@ func _update_sprite(delta: float) -> void:
 func is_dying() -> bool:
 	return state == State.DYING
 
-func is_unaware() -> bool:
-	return state == State.PATROL or state == State.INVESTIGATE
-
-## Lethal damage. Weapon hits on unaware guards kill outright (`allow_sneak`);
-## hits on stunned guards do double damage.
-func take_damage(amount: int, cause: String, allow_sneak: bool = true) -> void:
+## Lethal damage. Hits on stunned guards do double damage. (`_allow_sneak` is from the stealth
+## prototype, where a blow on an unaware guard killed outright; kept so callers needn't change.)
+func take_damage(amount: int, cause: String, _allow_sneak: bool = true) -> void:
 	if state == State.DYING:
-		return
-	if allow_sneak and is_unaware():
-		_die("sneak")
 		return
 	if state == State.STUNNED:
 		amount *= 2
@@ -495,32 +435,8 @@ func _apply_push(impulse: Vector2, stun: float) -> void:
 		knock_velocity += impulse * 0.5
 	knock_peak = maxf(knock_peak, knock_velocity.length())
 	pending_stun = maxf(pending_stun, stun)
-	wary = true
 	set_deferred("collision_mask", L.ENEMY_KNOCK_MASK)
 	_set_state(State.KNOCKED)
-
-func hear_noise(pos: Vector2, radius: float) -> void:
-	if not is_unaware():
-		return
-	if global_position.distance_to(pos) > radius:
-		return
-	if state == State.PATROL:
-		Fx.popup(self, global_position + Vector2(0, -30), "?", Color(1.0, 0.85, 0.3))
-		_voice("huh", -4.0)
-	_investigate(pos)
-
-func hear_alarm(source: Node, pos: Vector2, radius: float, target: Vector2) -> void:
-	if source == self or not is_unaware():
-		return
-	if global_position.distance_to(pos) > radius:
-		return
-	Fx.popup(self, global_position + Vector2(0, -30), "!", Color(1.0, 0.35, 0.3))
-	has_shouted = true   # Responders don't raise a second alarm.
-	wary = true
-	_set_state(State.ALERT)
-	suspicion = 1.0
-	unseen_time = 0.0
-	target_point = target
 
 # --- Main loop -------------------------------------------------------------------
 
@@ -565,12 +481,6 @@ func _physics_process(delta: float) -> void:
 		_do_special(delta)
 	else:
 		match state:
-			State.PATROL:
-				_do_patrol(delta)
-			State.INVESTIGATE:
-				_do_investigate(delta)
-			State.SHOUT:
-				_do_shout(delta)
 			State.ALERT:
 				if burn_time > 0.0:
 					_do_panic(delta)
@@ -611,12 +521,6 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		_track_stuck(wanted, delta)
 		_check_hazards()
-	# Vision cones are a stealth mechanic. In the wave game every hunter already knows where
-	# you are, so they have none (and cast no rays for one).
-	if hunting:
-		cone_points.clear()
-	else:
-		_update_cone()
 	_update_sprite(delta)
 	queue_redraw()
 	overlay.queue_redraw()
@@ -645,58 +549,27 @@ func _set_state(s: State) -> void:
 func _player_alive() -> bool:
 	return player != null and is_instance_valid(player) and not player.is_dead
 
-## Into the chase. The guard shouts first if it hasn't yet and can see the player.
+## Into the chase.
 func _wake_alert() -> void:
 	_set_state(State.ALERT)
-	suspicion = 1.0
-	unseen_time = 0.0
-	wary = true
 	if _player_alive():
 		target_point = player.global_position
 
-func _investigate(pos: Vector2) -> void:
-	target_point = pos
-	look_time = INVESTIGATE_LOOK_TIME
-	_set_state(State.INVESTIGATE)
-
 # --- Senses ----------------------------------------------------------------------
 
-func _sight_range(alerted: bool) -> float:
-	var r := vision_range * (WARY_RANGE_MULT if wary else 1.0)
-	return r * (1.4 if alerted else 1.0)
-
-func _can_see_player(alerted: bool) -> bool:
+## Does he know where you are? Always, except through steam: nobody sees into a cloud or out
+## of one, except right up close.
+func _can_see_player() -> bool:
 	if not _player_alive():
 		return false
-	# Steam: nobody sees into a cloud or out of one, except right up close.
 	if Fx.in_steam(self, global_position) or Fx.in_steam(self, player.global_position):
 		return global_position.distance_to(player.global_position) <= 40.0
-	if hunting:
-		return true
-	var to := player.global_position - global_position
-	var dist := to.length()
-	if dist > close_sense and dist > _sight_range(alerted) * _light_factor(alerted):
-		return false
-	if dist <= close_sense and close_sense_through_walls:
-		return true
-	if not alerted and dist > close_sense:
-		if absf(facing.angle_to(to)) > deg_to_rad(vision_angle_degrees) * 0.5:
-			return false
-	return _line_clear(player.global_position, _cover_mask())
-
-## How well the player can be seen where they stand: 1 in full light, less in darkness.
-func _light_factor(alerted: bool) -> float:
-	var l = player.get("light_level")
-	if l == null:
-		return 1.0
-	return lerpf(DARK_SIGHT_MULT_ALERTED if alerted else DARK_SIGHT_MULT, 1.0, l)
+	return true
 
 ## Combat mode: start hunting the player straight away.
 func start_hunting() -> void:
 	hunting = true
-	wary = true
-	has_shouted = true
-	# Hunters are faster and meaner than patrolling guards.
+	# Hunters are quicker and meaner than the scene's defaults.
 	windup_time *= 0.85
 	recover_time *= 0.7
 	chase_speed *= 1.2
@@ -738,9 +611,6 @@ func confuse(t: float) -> void:
 	_confuse_target = null
 	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "STUNG!", Color(1.0, 0.85, 0.2))
 	_voice("hurt")
-	if is_unaware() or state == State.SHOUT:
-		has_shouted = true
-		_set_state(State.ALERT)
 
 func _do_confused(delta: float) -> void:
 	# Lash out at the nearest body: another guard if one is close, else the player.
@@ -786,8 +656,7 @@ func ignite() -> void:
 		Sfx.play(self, "catch_fire")
 		_voice("burn")
 		_panic_t = 0.0
-		if is_unaware() or state == State.SHOUT or state == State.WINDUP or state == State.RECOVER:
-			has_shouted = true
+		if state == State.WINDUP or state == State.RECOVER:
 			_set_state(State.ALERT)
 	burn_time = BURN_TIME
 
@@ -891,81 +760,9 @@ func _try_slip() -> void:
 func attack_imminent() -> bool:
 	return can_be_parried() or state == State.CHARGE
 
-## Unaware guards notice bodies in their vision cone. Bodies in darkness are only spotted up close.
-func _look_for_bodies(delta: float) -> bool:
-	_body_look_t -= delta
-	if _body_look_t > 0.0:
-		return false
-	_body_look_t = BODY_LOOK_INTERVAL
-	for b in get_tree().get_nodes_in_group("body"):
-		if b.discovered:
-			continue
-		var to: Vector2 = b.global_position - global_position
-		var dist := to.length()
-		var reach := _sight_range(false) * lerpf(DARK_SIGHT_MULT, 1.0, b.light)
-		if dist > reach:
-			continue
-		if dist > close_sense and absf(facing.angle_to(to)) > deg_to_rad(vision_angle_degrees) * 0.5:
-			continue
-		if not _line_clear(b.global_position, L.SIGHT_MASK):
-			continue
-		b.discovered = true
-		body_alarm_pending = true
-		wary = true
-		Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 6), "!?", Color(1.0, 0.6, 0.3))
-		_investigate(b.global_position)
-		return true
-	return false
-
-## At the body: shout, and bring every guard in earshot to search the area.
-func _raise_body_alarm() -> void:
-	body_alarm_pending = false
-	velocity = Vector2.ZERO
-	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 6), "BODY!", Color(1.0, 0.35, 0.3))
-	_voice("shout")
-	Fx.alarm(self, global_position, BODY_ALARM_RADIUS, target_point)
-	look_time = INVESTIGATE_LOOK_TIME * 2.0
-	state_time = 6.0   # Stay here and look around.
-
-## A guard checking out a noise relights any doused torch it finds there.
-func _try_relight() -> void:
-	for t in get_tree().get_nodes_in_group("torch"):
-		if not t.lit and global_position.distance_to(t.global_position) <= RELIGHT_REACH:
-			t.relight()
-
-## Tall walls always block sight. Low cover (crates, barricades) only hides a crouching player.
-func _cover_mask() -> int:
-	return L.SIGHT_MASK if player.get("crouching") else L.WORLD
-
 func _line_clear(to_pos: Vector2, mask: int = L.SIGHT_MASK) -> bool:
 	var q := PhysicsRayQueryParameters2D.create(global_position, to_pos, mask)
 	return get_world_2d().direct_space_state.intersect_ray(q).is_empty()
-
-## Fill or drain the suspicion meter. Returns true when the guard has noticed the player.
-func _update_suspicion(delta: float) -> bool:
-	seeing = _can_see_player(false)
-	if seeing:
-		last_glimpse = player.global_position
-		var dist := global_position.distance_to(player.global_position)
-		if dist <= close_sense:
-			suspicion = 1.0
-		else:
-			var reach := maxf(_sight_range(false) * _light_factor(false), close_sense + 1.0)
-			var t := clampf((dist - close_sense) / (reach - close_sense), 0.0, 1.0)
-			var notice_time := lerpf(NOTICE_TIME_NEAR, NOTICE_TIME_FAR, t)
-			if wary:
-				notice_time *= WARY_NOTICE_MULT
-			if player.get("crouching"):
-				notice_time *= CROUCH_NOTICE_MULT
-			if player.has_method("notice_multiplier"):
-				notice_time *= player.notice_multiplier(dist, wary, fooled_by_looks)
-			suspicion += delta / notice_time
-	else:
-		suspicion = maxf(suspicion - SUSPICION_DECAY * delta, 0.0)
-	if suspicion >= 1.0:
-		_wake_alert()
-		return true
-	return false
 
 # --- Behaviours ------------------------------------------------------------------
 
@@ -1094,116 +891,21 @@ func _track_stuck(wanted: Vector2, delta: float) -> void:
 		stuck_time = maxf(stuck_time - delta, 0.0)
 	if stuck_time >= STUCK_TIME:
 		stuck_time = 0.0
-		if state == State.PATROL and not patrol_points.is_empty():
-			patrol_index = (patrol_index + 1) % patrol_points.size()
-		else:
-			detour_dir = wanted.normalized().orthogonal() * (1.0 if randf() < 0.5 else -1.0)
-			detour_time = DETOUR_TIME
+		detour_dir = wanted.normalized().orthogonal() * (1.0 if randf() < 0.5 else -1.0)
+		detour_time = DETOUR_TIME
 
-func _patrol_speed() -> float:
-	return walk_speed * (WARY_SPEED_MULT if wary else 1.0)
-
-func _do_patrol(delta: float) -> void:
-	if _update_suspicion(delta):
-		return
-	if _look_for_bodies(delta):
-		return
-	if seeing:
-		# "What was that?" Stop and stare while suspicion builds.
-		velocity = Vector2.ZERO
-		_face_dir((player.global_position - global_position).normalized(), delta, 5.0)
-		return
-	if suspicion >= SUSPICION_INVESTIGATE:
-		_investigate(last_glimpse)
-		return
-	if _on_patrol_tick(delta):
-		return
-	if patrol_points.is_empty():
-		_move_toward(home, _patrol_speed(), delta)
-		if global_position.distance_to(home) < 6.0:
-			if wary:
-				facing = facing.rotated(1.2 * delta)
-			else:
-				_face_dir(Vector2.RIGHT.rotated(deg_to_rad(facing_degrees)), delta, 4.0)
-		return
-	if wait_time > 0.0:
-		wait_time -= delta
-		velocity = Vector2.ZERO
-		if wary:
-			facing = facing.rotated(2.5 * delta)   # Sweep the area.
-		return
-	var target := patrol_points[patrol_index]
-	if global_position.distance_to(target) < 8.0:
-		patrol_index = (patrol_index + 1) % patrol_points.size()
-		wait_time = WARY_PAUSE if wary else PATROL_PAUSE
-		velocity = Vector2.ZERO
-	else:
-		_move_toward(target, _patrol_speed(), delta)
-
-func _do_investigate(delta: float) -> void:
-	if _update_suspicion(delta):
-		return
-	if not body_alarm_pending and _look_for_bodies(delta):
-		return
-	if seeing:
-		velocity = Vector2.ZERO
-		_face_dir((player.global_position - global_position).normalized(), delta, 5.0)
-		target_point = last_glimpse
-		return
-	# Walk to the spot (give up after a few seconds if blocked), then look around.
-	# Close enough? (Things like braziers are solid, so "right next to it" counts.)
-	var arrive_dist := 40.0 if get_real_velocity().length() < 20.0 and state_time > 0.3 else 12.0
-	if global_position.distance_to(target_point) > arrive_dist and state_time < 6.0:
-		_move_toward(target_point, _investigate_speed(), delta)
-	elif body_alarm_pending:
-		_raise_body_alarm()
-	elif _on_arrived():
-		return
-	else:
-		velocity = Vector2.ZERO
-		_try_relight()
-		facing = facing.rotated(2.0 * delta)
-		look_time -= delta
-		if look_time <= 0.0:
-			_return_to_patrol()
-
-func _return_to_patrol() -> void:
-	suspicion = 0.0
-	has_shouted = false
-	wait_time = 0.0
-	if wary and not wary_waypoint_added:
-		# Widen the patrol to cover where the intruder was last seen.
-		wary_waypoint_added = true
-		if patrol_points.is_empty():
-			patrol_points = PackedVector2Array([home, target_point])
-		else:
-			patrol_points.insert(patrol_index, target_point)
-	_set_state(State.PATROL)
-
-func _do_shout(delta: float) -> void:
+## Nobody left to fight (you've fallen): stand still.
+func _stand_down() -> void:
 	velocity = Vector2.ZERO
-	if _player_alive():
-		_face_dir((player.global_position - global_position).normalized(), delta, 10.0)
-	if state_time >= shout_time:
-		has_shouted = true
-		Fx.popup(self, global_position + Vector2(0, -30), shout_text, Color(1.0, 0.35, 0.3))
-		_voice("shout")
-		Fx.alarm(self, global_position, alarm_radius, player.global_position if _player_alive() else target_point)
-		_set_state(State.ALERT)
 
 func _do_chase(delta: float) -> void:
 	if not _player_alive():
-		_return_to_patrol()
+		_stand_down()
 		return
 	if hunting and _temper_chase(delta):
 		return
-	if _can_see_player(true):
+	if _can_see_player():
 		target_point = player.global_position
-		unseen_time = 0.0
-		if not has_shouted:
-			velocity = Vector2.ZERO
-			_set_state(State.SHOUT)
-			return
 		if hunting and not ranged and not has_token and global_position.distance_to(player.global_position) > attack_range * 0.8:
 			_orbit(delta)
 			return
@@ -1211,11 +913,6 @@ func _do_chase(delta: float) -> void:
 			_back_off(delta)
 			return
 		if off_balance_t <= 0.0 and not _player_grace() and _choose_attack():
-			return
-	else:
-		unseen_time += delta
-		if unseen_time >= LOSE_TRACK_TIME:
-			_investigate(target_point)
 			return
 	_move_toward(target_point, chase_speed, delta)
 
@@ -1279,17 +976,6 @@ func _try_land_lunge() -> void:
 		back_off_t = BACK_OFF_TIME
 
 # --- Hooks for enemy types --------------------------------------------------------
-
-## Called each patrol tick when the guard has nothing better to do. Return true if handled.
-func _on_patrol_tick(_delta: float) -> bool:
-	return false
-
-## Called when an investigation reaches its spot. Return true to keep going instead of looking around.
-func _on_arrived() -> bool:
-	return false
-
-func _investigate_speed() -> float:
-	return walk_speed * 1.4
 
 ## Decide whether to attack now (the player is in sight). Return true if an attack started.
 func _choose_attack() -> bool:
@@ -1424,7 +1110,6 @@ func _die(cause: String) -> void:
 	set_deferred("collision_mask", 0)
 	feet.set_deferred("monitoring", false)
 	velocity = Vector2.ZERO
-	cone_points.clear()
 	queue_redraw()
 	died.emit(self, cause)
 	_death_sounds(cause)
@@ -1474,7 +1159,6 @@ func flee() -> void:
 	set_deferred("collision_layer", 0)
 	set_deferred("collision_mask", 0)
 	velocity = Vector2.ZERO
-	cone_points.clear()
 	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 6), "FLED", Color(0.8, 0.8, 0.8))
 	died.emit(self, "fled")
 	var tw := create_tween()
@@ -1499,21 +1183,6 @@ func _death_sounds(cause: String) -> void:
 			Sfx.play(self, "body_fall", Vector2.INF, -3.0)
 
 # --- Drawing ---------------------------------------------------------------------
-
-func _update_cone() -> void:
-	cone_points.clear()
-	if state == State.KNOCKED or state == State.STUNNED or state == State.DYING or state == State.CHARGE:
-		return
-	var space := get_world_2d().direct_space_state
-	var half := deg_to_rad(vision_angle_degrees) * 0.5
-	var reach := _sight_range(false)
-	for i in CONE_RAYS + 1:
-		var ang := -half + (2.0 * half) * float(i) / CONE_RAYS
-		var end := global_position + facing.rotated(ang) * reach
-		var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(global_position, end, L.WORLD))
-		if not hit.is_empty():
-			end = hit.position
-		cone_points.append(end - global_position)
 
 ## Flames licking up a burning body (drawn over the sprite).
 func _draw_flames(o: CanvasItem, top: float) -> void:
@@ -1547,24 +1216,10 @@ func _draw_extra() -> void:
 	pass
 
 func _draw() -> void:
-	# Vision cone: white when calm, shading to yellow then red as suspicion builds.
-	if cone_points.size() >= 2:
-		var cc := Color(1, 1, 1, 0.06)
-		if state == State.PATROL or state == State.INVESTIGATE:
-			var calm := Color(1.0, 0.85, 0.3, 0.12) if state == State.INVESTIGATE else Color(1, 1, 1, 0.06)
-			cc = calm.lerp(Color(1.0, 0.3, 0.2, 0.2), suspicion)
-		else:
-			cc = Color(1.0, 0.3, 0.25, 0.07)
-		var cols := PackedColorArray([cc, cc, cc])
-		for i in cone_points.size() - 1:
-			draw_primitive(PackedVector2Array([Vector2.ZERO, cone_points[i], cone_points[i + 1]]), cols, PackedVector2Array())
-
 	if sprite != null and sprite.is_loaded():
-		# Contact shadow, and the "wary" ring on the floor around the feet.
+		# Contact shadow.
 		draw_set_transform(Vector2(0, 2), 0.0, Vector2(1.0, 0.45))
 		draw_circle(Vector2.ZERO, radius + 1.0, Color(0, 0, 0, 0.35))
-		if wary and state != State.DYING:
-			draw_arc(Vector2.ZERO, radius + 4.0, 0.0, TAU, 24, Color(1.0, 0.75, 0.3, 0.6), 1.5)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	else:
 		var body := _base_color()
@@ -1581,7 +1236,7 @@ func _draw() -> void:
 	_draw_footing()
 	_draw_extra()
 
-## Drawn above the sprite: telegraphs, stun stars, health, suspicion and alert icons.
+## Drawn above the sprite: telegraphs, stun stars, health, temperament.
 func _draw_overlay() -> void:
 	var o := overlay
 	var top := -_sprite_height()
@@ -1595,10 +1250,6 @@ func _draw_overlay() -> void:
 			_draw_glint(o, top)
 	if brace_t > 0.0 and state != State.DYING:
 		_draw_brace(o, top)
-	if state == State.SHOUT:
-		var sk := clampf(state_time / SHOUT_TIME, 0.0, 1.0)
-		for i in 2:
-			o.draw_arc(Vector2.ZERO, radius + 6.0 + i * 7.0 + sk * 6.0, -PI * 0.9, -PI * 0.1, 10, Color(1.0, 0.3, 0.25, 0.8 - i * 0.3), 2.0)
 	if state == State.STUNNED:
 		for k in 3:
 			var a := state_time * 4.0 + k * TAU / 3.0
@@ -1616,11 +1267,6 @@ func _draw_overlay() -> void:
 			a = 0.75 + 0.25 * sin(_mark_flash * 14.0)
 		Temperament.draw_mark(o, temperament, Vector2(0, top - 10.0), a)
 
-	# Suspicion meter above the head while it's building.
-	if (state == State.PATROL or state == State.INVESTIGATE) and suspicion > 0.02:
-		o.draw_rect(Rect2(-12, top - 10, 24, 4), Color(0, 0, 0, 0.6))
-		o.draw_rect(Rect2(-12, top - 10, 24 * suspicion, 4), Color(1.0, 0.85, 0.3).lerp(Color(1.0, 0.3, 0.2), suspicion))
-
 	if confused_time > 0.0:
 		# A few wasps buzzing round his head.
 		var tt := Time.get_ticks_msec() * 0.001
@@ -1637,12 +1283,6 @@ func _draw_overlay() -> void:
 			var p2 := p1 + Vector2.from_angle(a + randf_range(-0.8, 0.8)) * 8.0
 			o.draw_polyline(PackedVector2Array([p0, p1, p2]), Color(0.56, 0.88, 0.78, 0.9), 1.5)
 	_draw_overlay_extra(o)
-	var font := ThemeDB.fallback_font
-	# The alarm "!" is a stealth cue; in the wave game every hunter knows where you are.
-	if not hunting and (state == State.ALERT or state == State.WINDUP or state == State.LUNGE or state == State.RECOVER or state == State.SHOUT or state == State.CHARGE):
-		o.draw_string(font, Vector2(-3, top - 2), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.35, 0.3))
-	elif state == State.INVESTIGATE and suspicion <= 0.02:
-		o.draw_string(font, Vector2(-4, top - 2), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.85, 0.3))
 
 # --- Telegraphs and hit feel ------------------------------------------------------------------------
 
@@ -2217,8 +1857,7 @@ func _coward_chase(delta: float) -> bool:
 				# They're on your far side: break away sideways and go round.
 				goal = me + (-to_you).rotated(0.9 * _orbit_dir) * 160.0
 		_move_toward(goal, chase_speed * 1.1, delta)
-		if bark(["Help! HELP!", "Not alone!", "Lads, to me!"][randi() % 3], Temperament.COLORS[temperament]):
-			Fx.alarm(self, me, alarm_radius, player.global_position)
+		bark(["Help! HELP!", "Not alone!", "Lads, to me!"][randi() % 3], Temperament.COLORS[temperament])
 		return true
 	# Hang back at a safe distance, watching.
 	var hold := player.global_position + (me - player.global_position).normalized() * COWARD_HOLD

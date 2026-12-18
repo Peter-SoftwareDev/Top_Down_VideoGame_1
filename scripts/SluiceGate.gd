@@ -85,7 +85,6 @@ func open_gate() -> void:
 	Sfx.play(self, "sluice")
 	Sfx.play(self, "flood", Vector2.INF, -2.0)
 	Fx.shake(self, 5.0)
-	Fx.noise(self, global_position, 420.0)
 	var f := Fx.floor_at(self, _world_rect.get_center())
 	if f != null:
 		f.flood(_world_rect)

@@ -1,7 +1,6 @@
 extends CharacterBody2D
-## A dead guard. Left where it fell, it's evidence: an unaware guard who sees it raises the
-## alarm. You can kick it (or hit it with a rock) to slide it into a pit or deep water, where
-## it's never found. Darkness hides bodies too: guards spot them from much closer in shadow.
+## A dead guard, left where he fell. Kick it into a pit or deep water and it's gone; thrown or
+## kicked into the living, it knocks them about.
 
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
@@ -13,8 +12,6 @@ var look := {}
 ## Heavier bodies (the Gaoler) slide less.
 var weight := 1.0
 var radius := 14.0
-var discovered := false
-var light := 0.0
 var knock_velocity := Vector2.ZERO
 var sinking := false
 var feet: Area2D
@@ -47,10 +44,6 @@ func _ready() -> void:
 	s.set_lying(true)
 	s.set_tint(Color(0.7, 0.62, 0.62))
 	z_index = 0   # Above the floor (which draws at 0, first), below characters.
-	_update_light.call_deferred()
-
-func _update_light() -> void:
-	light = Fx.light_level(self, global_position)
 
 func is_dying() -> bool:
 	return sinking
@@ -78,12 +71,11 @@ func _physics_process(delta: float) -> void:
 	if knock_velocity.length() < 20.0:
 		knock_velocity = Vector2.ZERO
 		set_deferred("collision_mask", L.WORLD | L.LOW_WALL | L.HAZARD_EDGE)
-		_update_light()
 
 func _sink(cause: String) -> void:
 	sinking = true
 	remove_from_group("body")
-	Fx.popup(self, global_position + Vector2(0, -20), "HIDDEN" if not discovered else "GONE", Color(0.7, 0.8, 0.9))
+	Fx.popup(self, global_position + Vector2(0, -20), "GONE", Color(0.7, 0.8, 0.9))
 	if cause == "water":
 		Sfx.play(self, "splash_small")
 		Fx.ring(self, global_position, 30.0, Color(0.6, 0.8, 1.0, 0.9))

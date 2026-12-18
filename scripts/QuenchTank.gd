@@ -64,7 +64,6 @@ func tip_over(dir: Vector2) -> void:
 	Sfx.play(self, "tank_tip")
 	Sfx.play(self, "flood", Vector2.INF, -6.0)
 	Fx.shake(self, 4.0)
-	Fx.noise(self, global_position, 320.0)
 	var tw := create_tween()
 	tw.tween_property(self, "_tip", 1.0, 0.35).set_ease(Tween.EASE_IN)
 	tw.tween_callback(queue_redraw)

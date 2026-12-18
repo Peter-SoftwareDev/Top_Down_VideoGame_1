@@ -83,7 +83,6 @@ func extinguish() -> void:
 	Fx.popup(self, global_position + Vector2(0, -22), "doused", Color(0.7, 0.7, 0.75))
 	Sfx.play(self, "douse")
 	Fx.ring(self, global_position, 24.0, Color(0.5, 0.5, 0.55, 0.9))
-	Fx.noise(self, global_position, DOUSE_NOISE)
 	queue_redraw()
 
 ## Kicked: a brazier goes over and spills its coals. Returns true if anything happened.
@@ -96,7 +95,6 @@ func kicked(dir: Vector2, _by: Node = null) -> bool:
 	tip_dir = dir.normalized()
 	Fx.popup(self, global_position + Vector2(0, -24), "CRASH!", Color(1.0, 0.7, 0.35))
 	Sfx.play(self, "brazier_crash")
-	Fx.noise(self, global_position, DOUSE_NOISE)
 	Fx.shake(self, 4.0)
 	if lit:
 		lit = false
@@ -116,7 +114,6 @@ func _knock_down(dir: Vector2) -> bool:
 	tip_dir = dir.normalized() if dir != Vector2.ZERO else Vector2.DOWN
 	Fx.popup(self, global_position + Vector2(0, -22), "KNOCKED DOWN!", Color(1.0, 0.7, 0.35))
 	Sfx.play(self, "brazier_crash", Vector2.INF, -6.0, 1.3)
-	Fx.noise(self, global_position, DOUSE_NOISE)
 	if lit:
 		lit = false
 		light.enabled = false

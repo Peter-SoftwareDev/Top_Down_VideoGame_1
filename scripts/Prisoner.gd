@@ -15,7 +15,6 @@ func _ready() -> void:
 	windup_time = 0.4
 	feint_chance = 0.1
 	lunge_damage = 1
-	shout_text = "FREE!"
 	super._ready()
 	add_to_group("prisoner")
 

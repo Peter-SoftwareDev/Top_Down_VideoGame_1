@@ -40,36 +40,33 @@ func _ready() -> void:
 	_panel.add_child(col)
 	col.add_child(_label("DEBUG  (F1 to close)", 16, Color(1.0, 0.6, 0.4)))
 
-	if main.mode == "combat":
-		var row := HBoxContainer.new()
-		col.add_child(row)
-		row.add_child(_label("Wave", 14, Color(0.85, 0.85, 0.85)))
-		_wave_box = SpinBox.new()
-		_wave_box.min_value = 1
-		_wave_box.max_value = 30
-		_wave_box.value = maxi(main.wave, 1)
-		row.add_child(_wave_box)
-		row.add_child(_button("Start it", func(): start_wave(int(_wave_box.value))))
-		row.add_child(_button("Clear wave", clear_wave))
-		row.add_child(_button("Floor event", floor_event))
+	var row := HBoxContainer.new()
+	col.add_child(row)
+	row.add_child(_label("Wave", 14, Color(0.85, 0.85, 0.85)))
+	_wave_box = SpinBox.new()
+	_wave_box.min_value = 1
+	_wave_box.max_value = 30
+	_wave_box.value = maxi(main.wave, 1)
+	row.add_child(_wave_box)
+	row.add_child(_button("Start it", func(): start_wave(int(_wave_box.value))))
+	row.add_child(_button("Clear wave", clear_wave))
+	row.add_child(_button("Floor event", floor_event))
 
 	col.add_child(_label("Spawn beside you", 13, Color(0.7, 0.7, 0.7)))
 	col.add_child(_grid(ENEMIES.map(func(e): return [e[0], spawn.bind(e[1])]), 4))
-	if main.mode == "combat":
-		col.add_child(_label("Spawn a guard with a temperament", 13, Color(0.7, 0.7, 0.7)))
-		col.add_child(_grid([["Coward", spawn_temper.bind("coward")], ["Bloodthirsty", spawn_temper.bind("bloodthirsty")],
-			["Sly", spawn_temper.bind("sly")], ["Sergeant", spawn_temper.bind("sergeant")]], 4))
+	col.add_child(_label("Spawn a guard with a temperament", 13, Color(0.7, 0.7, 0.7)))
+	col.add_child(_grid([["Coward", spawn_temper.bind("coward")], ["Bloodthirsty", spawn_temper.bind("bloodthirsty")],
+		["Sly", spawn_temper.bind("sly")], ["Sergeant", spawn_temper.bind("sergeant")]], 4))
 
-	if main.mode == "combat":
-		col.add_child(_label("Give", 13, Color(0.7, 0.7, 0.7)))
-		var gifts: Array = []
-		for id in Arsenal.WEAPONS.keys():
-			if id != "rusty":
-				gifts.append([Arsenal.WEAPONS[id].short, give.bind(id)])
-		gifts.append(["Best of each + items", give_all])
-		gifts.append(["Max levels", max_levels])
-		col.add_child(_grid(gifts, 5))
-		col.add_child(_grid([["+500 points", add_points.bind(500)], ["+5000 points", add_points.bind(5000)]], 2))
+	col.add_child(_label("Give", 13, Color(0.7, 0.7, 0.7)))
+	var gifts: Array = []
+	for id in Arsenal.WEAPONS.keys():
+		if id != "rusty":
+			gifts.append([Arsenal.WEAPONS[id].short, give.bind(id)])
+	gifts.append(["Best of each + items", give_all])
+	gifts.append(["Max levels", max_levels])
+	col.add_child(_grid(gifts, 5))
+	col.add_child(_grid([["+500 points", add_points.bind(500)], ["+5000 points", add_points.bind(5000)]], 2))
 
 	var row2 := HBoxContainer.new()
 	col.add_child(row2)
@@ -170,9 +167,8 @@ func spawn(scene_path: String) -> Node:
 		spot = hit.position - p.aim * 24.0
 	e.position = spot
 	main.get_node("Enemies").add_child(e)
-	if main.mode == "combat":
-		e.died.connect(main._on_enemy_died)
-		main.wave_alive += 1
+	e.died.connect(main._on_enemy_died)
+	main.wave_alive += 1
 	e.start_hunting()
 	if "boss_name" in e:
 		main._announce_boss(e)

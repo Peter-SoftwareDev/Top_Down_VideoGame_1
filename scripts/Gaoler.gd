@@ -45,7 +45,6 @@ func _ready() -> void:
 	lunge_damage = 2
 	lunge_knock = 460.0
 	recover_time = 0.7
-	shout_text = "INTRUDER!"
 	voice = "brute"
 	knock_scale = 0.0
 	conductive = true   # All that iron.
@@ -84,15 +83,6 @@ func apply_knockback(impulse: Vector2, stun: float, impact: bool = false) -> voi
 			_heavy_popup_cd = 0.8
 			Fx.popup(self, global_position + Vector2(0, -34), "TOO HEAVY", Color(0.8, 0.8, 0.8))
 			Sfx.play(self, "hit_blunt", Vector2.INF, -4.0, 0.8)
-		if is_unaware():
-			_wake_alert()
-
-## No instant sneak kills on a brute: an unaware hit does triple damage instead.
-func take_damage(amount: int, cause: String, allow_sneak: bool = true) -> void:
-	if allow_sneak and is_unaware():
-		amount *= 3
-		_wake_alert()
-	super.take_damage(amount, cause, false)
 
 func _choose_attack() -> bool:
 	var dist := global_position.distance_to(target_point)
@@ -175,7 +165,6 @@ func _do_special(delta: float) -> void:
 			Sfx.play(self, "slam", Vector2.INF, 3.0, 0.8)
 			_voice("hurt")
 			Fx.hitstop(self, 0.1, 0.05)
-			Fx.noise(self, global_position, 200.0)
 			stun_duration = SLAM_STAGGER
 			_set_state(State.STUNNED)
 			return

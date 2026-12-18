@@ -1,22 +1,13 @@
 extends Node2D
-## M0 combat sandbox: one room to test whether physics combat is fun.
+## Pit Fights: waves of hunters on four floors, a boss at the bottom of each (the wave game).
 
 const Fx = preload("res://scripts/Fx.gd")
 const Lightning = preload("res://scripts/Lightning.gd")
 const Arsenal = preload("res://scripts/Arsenal.gd")
 const Sfx = preload("res://scripts/Sfx.gd")
-const LoadoutSelect = preload("res://scripts/LoadoutSelect.gd")
 const SaveData = preload("res://scripts/SaveData.gd")
 const DebugPanel = preload("res://scripts/DebugPanel.gd")
 
-## The loadout picked on the select screen. Survives room resets (R); the pause menu's
-## "Change loadout" clears it.
-static var chosen_loadout := -1
-
-## Which game this is. "combat": the Pit Fights prototype (waves, combo, score).
-## "sandbox": the original stealth test room. Tests set mode_override.
-@export var mode: String = "combat"
-static var mode_override := ""
 ## Your best score ever (kept on disk, see SaveData.gd).
 var best_score := 0
 ## Show the first three waves' tips: until you've once reached wave 4.
@@ -197,9 +188,8 @@ var wave_break := 0.0
 @onready var player = $Player
 @onready var hud = $HUD
 
-var kills := {"bolt": 0, "blade": 0, "sneak": 0, "pit": 0, "water": 0, "crush": 0}
-var enemies_total := 0
-var enemies_left := 0
+## Kills this run by cause ("blade", "pit", "water", "fire"...): for the end-of-run tally.
+var kills := {}
 var _slow_until_ms := 0
 var _slow_scale := 1.0
 
@@ -207,11 +197,9 @@ var _slow_scale := 1.0
 func _exit_tree() -> void:
 	preload("res://scripts/CharacterSprite.gd").wait_all()
 
-## A run (the wave game) doesn't use the stealth room's guards: take them out before they're
-## built (each one's look costs time, and they'd only be thrown away in _ready).
+## The scene's old test room comes with guards of its own: take them out before they're built
+## (each one's look costs time). Waves bring their own.
 func _enter_tree() -> void:
-	if (mode_override if mode_override != "" else mode) != "combat":
-		return
 	var enemies := get_node_or_null("Enemies")
 	if enemies == null:
 		return
@@ -224,30 +212,27 @@ func _ready() -> void:
 	add_to_group("game")
 	Engine.time_scale = 1.0
 	# Gloom: darken everything a little (cool in the shadows), then light the player and the
-	# torches. Lifted from the stealth days' near-black (0.36, 0.36, 0.46) so a long fight is easy
-	# on the eyes; torch pools still stand out. Purely the look: Fx.light_level() decides who's seen.
+	# torches. Lifted from a near-black (0.36, 0.36, 0.46) so a long fight is easy on the eyes;
+	# torch pools still stand out.
 	var dark := CanvasModulate.new()
 	dark.color = GLOOM
 	add_child(dark)
 	var lamp := PointLight2D.new()
 	lamp.texture = Fx.radial_texture()
-	# A faint glow so you can see where you're going. Guards ignore it: only torches
-	# and braziers make you visible (see the light meter).
+	# A glow round you so you can see where you're going.
 	lamp.texture_scale = 3.0
 	lamp.energy = 0.75
 	lamp.color = Color(1.0, 0.93, 0.82)
 	lamp.height = 20.0
 	player.add_child(lamp)
 
-	# Popups and noise rings go on their own layer so the darkness doesn't hide them.
+	# Popups and rings go on their own layer so the darkness doesn't hide them.
 	var fx_layer := CanvasLayer.new()
 	fx_layer.layer = 1
 	fx_layer.follow_viewport_enabled = true
 	fx_layer.add_to_group("fx_layer")
 	add_child(fx_layer)
 
-	if mode_override != "":
-		mode = mode_override
 	Controls.apply_saved()
 	# Esc pauses; R restarts the room any time (the pause menu handles both).
 	var pause_menu := preload("res://scripts/PauseMenu.gd").new()
@@ -274,72 +259,49 @@ func _ready() -> void:
 		valve.position = v[0]
 		valve.vent = v[1]
 		get_node("Props").add_child(valve)
-	player.brawler_kit = mode == "combat"
 	events = FloorEvents.new()
 	events.main = self
 	add_child(events)
 	debug_panel = DebugPanel.new()
 	debug_panel.main = self
 	add_child(debug_panel)
-	if mode == "combat":
-		# The stealth room's guards leave; waves of hunters come in instead.
-		for e in get_tree().get_nodes_in_group("enemy"):
-			e.remove_from_group("enemy")
-			e.remove_from_group("pushable")
-			e.queue_free()
-		if use_test_room:
-			_clear_map_for_waves()
-			_place_racks()
-		else:
-			_load_floor(0)
-		get_tree().call_group("kickable", "rearm")   # Every brazier lit, every coil charged.
-		player.bolts = 0   # No bow or crossbow yet.
-		player.died.connect(_on_player_died)
-		player.health_changed.connect(_on_player_health)
-		Sfx.ambience(self, "crowd", -12.0)   # The stands murmur through the whole fight.
-		music = MusicScript.new()
-		music.main = self
-		add_child(music)
-		squad = SquadScript.new()
-		squad.main = self
-		add_child(squad)
-		hud.setup(self, player)
-		_apply_loadout(1)   # Blade + kick
-		# A weak start: everything else is earned between waves.
-		player.weapon = "rusty"
-		player.max_health = 4
-		player.health = 4
-		player.secondary_max_charges = 1
-		player.charges = 1
-		wave_break = 2.0
-		if tutorial:
-			# The guided practice: no waves, nothing can hurt you (Tutorial.gd).
-			var tut := preload("res://scripts/Tutorial.gd").new()
-			tut.main = self
-			tut.player = player
-			add_child(tut)
-			return
-		if level != null:
-			wave_break = FIRST_BREAK
-			hud.announce_boss(level.title, level.subtitle)
-			hud.show_message("PIT FIGHTS\nFour floors, five waves each, a boss at the bottom of each.\nEnvironment kills and chains score more.", true)
-		else:
-			hud.show_message("PIT FIGHTS\nSurvive the waves. Environment kills and chains score more.")
-		return
-	for e in get_tree().get_nodes_in_group("enemy"):
-		e.died.connect(_on_enemy_died)
-		enemies_total += 1
-	enemies_left = enemies_total
-	player.died.connect(_on_player_died)
-	hud.setup(self, player)
-
-	if chosen_loadout < 0:
-		get_tree().paused = true
-		var select := LoadoutSelect.new()
-		select.chosen.connect(_on_loadout_chosen)
-		add_child(select)
+	if use_test_room:
+		_clear_map_for_waves()
+		_place_racks()
 	else:
-		_apply_loadout(chosen_loadout)
+		_load_floor(0)
+	get_tree().call_group("kickable", "rearm")   # Every brazier lit, every coil charged.
+	player.bolts = 0   # No bow or crossbow yet.
+	player.died.connect(_on_player_died)
+	player.health_changed.connect(_on_player_health)
+	Sfx.ambience(self, "crowd", -12.0)   # The stands murmur through the whole fight.
+	music = MusicScript.new()
+	music.main = self
+	add_child(music)
+	squad = SquadScript.new()
+	squad.main = self
+	add_child(squad)
+	hud.setup(self, player)
+	# A weak start: everything else is earned between waves.
+	player.weapon = "rusty"
+	player.max_health = 4
+	player.health = 4
+	player.secondary_max_charges = 1
+	player.charges = 1
+	wave_break = 2.0
+	if tutorial:
+		# The guided practice: no waves, nothing can hurt you (Tutorial.gd).
+		var tut := preload("res://scripts/Tutorial.gd").new()
+		tut.main = self
+		tut.player = player
+		add_child(tut)
+		return
+	if level != null:
+		wave_break = FIRST_BREAK
+		hud.announce_boss(level.title, level.subtitle)
+		hud.show_message("PIT FIGHTS\nFour floors, five waves each, a boss at the bottom of each.\nEnvironment kills and chains score more.", true)
+	else:
+		hud.show_message("PIT FIGHTS\nSurvive the waves. Environment kills and chains score more.")
 
 ## The wave game doesn't use the stealth room's loot: scattered gear, ammo and crate
 ## contents go. Crates stay as things to kick guards into.
@@ -385,19 +347,10 @@ func _maybe_drop_gear(enemy: Node) -> void:
 	g.position = enemy.global_position
 	get_node("Props").add_child.call_deferred(g)
 
-func _on_loadout_chosen(loadout: int) -> void:
-	chosen_loadout = loadout
-	_apply_loadout(loadout)
-	get_tree().paused = false
-
-func _apply_loadout(loadout: int) -> void:
-	player.loadout = loadout
-	player.charges = player.secondary_max_charges
-
 func _physics_process(delta: float) -> void:
 	# Between waves you get about faster (to the racks and back before the countdown ends).
-	player.between_waves = mode == "combat" and wave_alive <= 0 and not player.is_dead and not descending
-	if mode != "combat" or player.is_dead or won or descending:
+	player.between_waves = wave_alive <= 0 and not player.is_dead and not descending
+	if player.is_dead or won or descending:
 		return
 	chain_timer = maxf(chain_timer - delta, 0.0)
 	if chain_timer <= 0.0:
@@ -619,7 +572,7 @@ func _dress_for_wave(e: Node, sc: Variant) -> void:
 
 ## One of the reserves comes in, from a doorway a fair way off.
 func _call_reserve() -> void:
-	if reserve.is_empty() or mode != "combat" or won:
+	if reserve.is_empty() or won:
 		return
 	var sc: PackedScene = reserve.pop_front()
 	var spots := _spawn_points()
@@ -671,12 +624,11 @@ func _announce_boss(b: Node) -> void:
 ## A boss calls in help (prisoners, hounds): they join the wave.
 func add_minion(e: Node2D) -> void:
 	get_node("Enemies").add_child(e)
-	if mode == "combat":
-		e.died.connect(_on_enemy_died)
-		wave_alive += 1
-		if squad != null:
-			squad.reinforced()
-		e.pay = maxi(MIN_PAY, roundi(pay_rate * e.pay_weight * 0.5))
+	e.died.connect(_on_enemy_died)
+	wave_alive += 1
+	if squad != null:
+		squad.reinforced()
+	e.pay = maxi(MIN_PAY, roundi(pay_rate * e.pay_weight * 0.5))
 	e.start_hunting()
 
 ## Debug panel: jump straight to wave `n` (whatever was fighting has been cleared away).
@@ -733,7 +685,7 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 			squad.fighter_down(enemy)
 		# A boss's helpers scatter when it falls: they leave the wave, no points.
 		wave_alive -= 1
-		if wave_alive <= 0 and mode == "combat" and not won:
+		if wave_alive <= 0 and not won:
 			_wave_cleared()
 		return
 	kills[cause] = kills.get(cause, 0) + 1
@@ -744,41 +696,36 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 		if o != enemy and not o.is_dying() and o.has_method("ally_fell") and o.global_position.distance_to(enemy.global_position) < 260.0:
 			o.ally_fell(enemy.global_position, cause)
 	var boss := enemy.is_in_group("boss")
-	if boss and mode == "combat":
+	if boss:
 		_boss_down(enemy)
-	if mode == "combat":
-		chain = chain + 1 if chain_timer > 0.0 else 1
-		chain_timer = CHAIN_TIME + chain_bonus
-		_kill_upgrades(enemy)
-		_challenge_kill(cause)
-		# A boss pays a flat purse; everyone else their share of the pool, with style.
-		var points: int = enemy.bounty if boss else roundi(enemy.pay * kill_multiplier(cause))
-		score += points
-		purse += points
-		var label := "+%d" % points
-		if not boss and CAUSE_MULT.has(cause):
-			label += "  %s" % cause.to_upper()
-		if not boss and chain > 1:
-			label += "  CHAIN %d" % chain
-		Fx.popup(enemy, enemy.global_position + Vector2(0, -44), label, Color(1.0, 0.85, 0.4))
-		# The stands love a good fall.
-		if (cause == "pit" or cause == "water" or chain >= 4) and Time.get_ticks_msec() > _ooh_at:
-			_ooh_at = Time.get_ticks_msec() + 2500
-			Sfx.ui(self, "crowd_ooh", -6.0)
-		if "last_weapon" in enemy and enemy.last_weapon != "":
-			player.add_mastery(enemy.last_weapon)
-		if cause != "pit" and cause != "water":   # Gear that fell in the Drop is gone.
-			_maybe_drop_gear(enemy)
-		if (cause == "pit" or cause == "water") and player.upgrades.has("drop"):
-			player.collect("food", 1)
-		wave_alive -= 1
-		_call_reserve.call_deferred()   # Deaths can come from inside a physics callback.
-		if wave_alive <= 0 and not won:
-			_wave_cleared()
-		return
-	enemies_left -= 1
-	if enemies_left <= 0 and not player.is_dead:
-		hud.show_message("Room cleared!\nRestart from the menu (Esc) to try another approach.")
+	chain = chain + 1 if chain_timer > 0.0 else 1
+	chain_timer = CHAIN_TIME + chain_bonus
+	_kill_upgrades(enemy)
+	_challenge_kill(cause)
+	# A boss pays a flat purse; everyone else their share of the pool, with style.
+	var points: int = enemy.bounty if boss else roundi(enemy.pay * kill_multiplier(cause))
+	score += points
+	purse += points
+	var label := "+%d" % points
+	if not boss and CAUSE_MULT.has(cause):
+		label += "  %s" % cause.to_upper()
+	if not boss and chain > 1:
+		label += "  CHAIN %d" % chain
+	Fx.popup(enemy, enemy.global_position + Vector2(0, -44), label, Color(1.0, 0.85, 0.4))
+	# The stands love a good fall.
+	if (cause == "pit" or cause == "water" or chain >= 4) and Time.get_ticks_msec() > _ooh_at:
+		_ooh_at = Time.get_ticks_msec() + 2500
+		Sfx.ui(self, "crowd_ooh", -6.0)
+	if "last_weapon" in enemy and enemy.last_weapon != "":
+		player.add_mastery(enemy.last_weapon)
+	if cause != "pit" and cause != "water":   # Gear that fell in the Drop is gone.
+		_maybe_drop_gear(enemy)
+	if (cause == "pit" or cause == "water") and player.upgrades.has("drop"):
+		player.collect("food", 1)
+	wave_alive -= 1
+	_call_reserve.call_deferred()   # Deaths can come from inside a physics callback.
+	if wave_alive <= 0 and not won:
+		_wave_cleared()
 
 var _cleared_wave := -1
 func _wave_cleared() -> void:
@@ -902,24 +849,21 @@ func _on_player_health(current: int, _max: int) -> void:
 func _on_player_died() -> void:
 	if won:
 		return
-	if mode == "combat":
-		Sfx.ui(self, "crowd_roar", -4.0)
-		var again := "Open the menu (%s) to start a new run." % ("Start" if player.using_pad else "Esc")
-		if free_play:
-			# The run was already won; only a better score is kept.
-			if score > SaveData.best_score():
-				SaveData.store("best_score", score)
-			best_score = SaveData.best_score()
-			hud.show_message("The fortress claims you at last, on wave %d.  Score %d   (best %d)\n%s" % [wave, score, best_score, again])
-			return
-		var new_best := SaveData.record_run(score, wave)
+	Sfx.ui(self, "crowd_roar", -4.0)
+	var again := "Open the menu (%s) to start a new run." % ("Start" if player.using_pad else "Esc")
+	if free_play:
+		# The run was already won; only a better score is kept.
+		if score > SaveData.best_score():
+			SaveData.store("best_score", score)
 		best_score = SaveData.best_score()
-		if new_best:
-			hud.show_message("NEW BEST!  Score %d on wave %d\n%s" % [score, wave, again])
-		else:
-			hud.show_message("You fell on wave %d.  Score %d   (best %d, wave %d)\n%s" % [wave, score, best_score, SaveData.best_wave(), again])
+		hud.show_message("The fortress claims you at last, on wave %d.  Score %d   (best %d)\n%s" % [wave, score, best_score, again])
 		return
-	hud.show_message("You died.\nOpen the menu (Esc) to try again.")
+	var new_best := SaveData.record_run(score, wave)
+	best_score = SaveData.best_score()
+	if new_best:
+		hud.show_message("NEW BEST!  Score %d on wave %d\n%s" % [score, wave, again])
+	else:
+		hud.show_message("You fell on wave %d.  Score %d   (best %d, wave %d)\n%s" % [wave, score, best_score, SaveData.best_wave(), again])
 
 # --- Floors -----------------------------------------------------------------------------------
 

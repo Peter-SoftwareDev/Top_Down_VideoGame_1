@@ -36,8 +36,6 @@ func _ready() -> void:
 	_resume_button = _button(column, "Resume   (Esc)", resume)
 	_button(column, "Options", open_options)
 	_button(column, "Restart run   (debug)", restart)
-	if main != null and main.mode != "combat":
-		_button(column, "Change loadout", change_loadout)
 	_button(column, "Quit to menu", quit_to_menu)
 	_button(column, "Quit to desktop", quit)
 
@@ -126,10 +124,6 @@ func restart() -> void:
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	get_tree().reload_current_scene()
-
-func change_loadout() -> void:
-	main.get_script().chosen_loadout = -1
-	restart()
 
 func quit() -> void:
 	get_tree().quit()

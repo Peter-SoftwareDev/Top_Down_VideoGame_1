@@ -51,7 +51,6 @@ func _ready() -> void:
 	lunge_damage = 2
 	lunge_knock = 460.0
 	recover_time = 0.7
-	shout_text = "DOWN YOU GO..."
 	conductive = true   # Soaked through.
 	fire_immune = true
 	bounty = 500

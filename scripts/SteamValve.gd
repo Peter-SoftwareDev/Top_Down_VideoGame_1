@@ -43,7 +43,6 @@ func kicked(_dir: Vector2, _by: Node = null) -> bool:
 	Fx.popup(self, global_position + Vector2(0, -28), "FSSSSHH!", Color(0.9, 0.93, 0.97))
 	Sfx.play(self, "valve")
 	Sfx.play(self, "steam_jet")
-	Fx.noise(self, global_position, 260.0)
 	Fx.shake(self, 3.0)
 	return true
 

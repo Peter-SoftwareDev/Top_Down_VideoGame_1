@@ -30,22 +30,25 @@ func _initialize() -> void:
 	MainScript.use_test_room = true
 	_run.call_deferred()
 
+## The old test room in the wave game, with the waves held off, and two guards where the room
+## had them (Sentry and LedgeGuard), for the tests that work on one.
 func _fresh() -> void:
 	if scene != null:
 		scene.queue_free()
 		await process_frame
-	MainScript.chosen_loadout = 0   # Skip the weapon select screen.
-	MainScript.mode_override = "sandbox"
 	scene = load("res://scenes/Main.tscn").instantiate()
 	root.add_child(scene)
 	current_scene = scene
+	scene.wave_break = 1e9
+	scene.hud.show_message("")
 	deaths.clear()
 	await physics_frame
-	for e in get_nodes_in_group("enemy"):
-		e.died.connect(func(en, cause): deaths[en.name] = cause)
+	for spec in [["Sentry", Vector2(1250, 200)], ["LedgeGuard", Vector2(600, 460)]]:
+		var e := _guard(spec[1])
+		e.name = spec[0]
+	scene.wave_alive = 0
 	var p = scene.get_node("Player")
 	p.mouse_aim = false
-	p.light_override = 1.0   # Full light unless a test says otherwise.
 
 func _count_tokens() -> int:
 	var n := 0
@@ -73,749 +76,25 @@ func _check(name: String, ok: bool, info: Variant = "") -> void:
 		fails += 1
 
 func _run() -> void:
-	# 1. Crossbow shove sends a guard into the chasm.
-	await _fresh()
-	var p = scene.get_node("Player")
-	var g = scene.get_node("Enemies/ChasmGuard")
-	p.global_position = g.global_position + Vector2(0, -45)
-	p.aim = Vector2.DOWN
-	await _step(1)
-	p.use_secondary()
-	await _step(90)
-	_check("shove into chasm", deaths.get("ChasmGuard") == "pit", deaths)
-
-	# 2. Blade loadout: stun rock knocks a guard into deep water.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/PoolGuard")
-	p.loadout = p.Loadout.BLADE
-	p.global_position = g.global_position + Vector2(0, -150)
-	p.aim = Vector2.DOWN
-	await _step(1)
-	p.use_secondary()
-	await _step(120)
-	_check("rock into water", deaths.get("PoolGuard") == "water", deaths)
-
-	# 3. Bolt on an unaware sentry is a sneak kill.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/Sentry")
-	p.global_position = g.global_position + Vector2(0, 180)
-	p.aim = Vector2.UP
-	await _step(2)
-	_check("sentry unaware before shot", g.is_unaware(), g.state)
-	p.use_primary()
-	await _step(30)
-	_check("bolt sneak kill", deaths.get("Sentry") == "sneak", deaths)
-
-	# 4. Shoving one guard into another passes the push on (chain).
-	await _fresh()
-	p = scene.get_node("Player")
-	var a = scene.get_node("Enemies/LedgeGuard")
-	var b = scene.get_node("Enemies/CellGuard")
-	a.patrol_points = PackedVector2Array(); b.patrol_points = PackedVector2Array()
-	a.global_position = Vector2(560, 640); b.global_position = Vector2(620, 640)
-	a.home = a.global_position; b.home = b.global_position
-	p.global_position = Vector2(520, 640)
-	p.aim = Vector2.RIGHT
-	await _step(2)
-	p.use_secondary()
-	var b_knocked := false
-	for i in 30:
-		await physics_frame
-		if b.state == b.State.KNOCKED:
-			b_knocked = true
-	_check("chain knockback", b_knocked, b.global_position)
-
-	# 5. A guard that sees the player winds up and lands a hit.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/Sentry")
-	p.global_position = g.global_position + Vector2(-80, 70)
-	var saw_windup := false
-	for i in 360:
-		await physics_frame
-		if g.state == g.State.WINDUP:
-			saw_windup = true
-	_check("guard telegraphs attack", saw_windup)
-	_check("guard damages player", p.health < p.max_health, p.health)
-
-	# 6. Rock landing makes an unaware guard investigate.
-	await _fresh()
-	p = scene.get_node("Player")
-	p.loadout = p.Loadout.BLADE
-	g = scene.get_node("Enemies/ChasmGuard")
-	await _step(1)
-	var r = load("res://scripts/Rock.gd").new()
-	r.setup(Vector2(300, 120), Vector2(380, 120))
-	scene.add_child(r)
-	var investigated := false
-	for i in 60:
-		await physics_frame
-		if g.state == g.State.INVESTIGATE:
-			investigated = true
-	_check("noise draws investigation", investigated, g.state)
-
-	# 7. Walking guards never wander into hazards on their own.
-	await _fresh()
-	p = scene.get_node("Player")
-	p.global_position = Vector2(60, 60)
-	await _step(60 * 20)
-	_check("no accidental falls in 20s", deaths.is_empty(), deaths)
-
-
-	# 8. A guard that notices the player shouts, and a nearby guard comes running.
-	await _fresh()
-	p = scene.get_node("Player")
-	a = scene.get_node("Enemies/PoolGuard")
-	b = scene.get_node("Enemies/Sentry")
-	a.patrol_points = PackedVector2Array()
-	a.global_position = Vector2(1250, 450)
-	a.home = a.global_position
-	a.facing_degrees = 90.0
-	a.facing = Vector2.DOWN
-	p.global_position = b.global_position + Vector2(-150, 0)
-	var shouted := false
-	var responded := false
-	for i in 240:
-		await physics_frame
-		if a.state == a.State.SHOUT or b.state == b.State.SHOUT:
-			shouted = true
-		if shouted and (a.state == a.State.ALERT and b.state == b.State.ALERT):
-			responded = true
-	_check("guard shouts", shouted)
-	_check("alarm brings other guard", responded, [a.state, b.state])
-
-	# 9. Killing a guard mid-shout stops the alarm.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/Sentry")
-	var other = scene.get_node("Enemies/PoolGuard")
-	p.global_position = g.global_position + Vector2(-100, 0)
-	for i in 120:
-		await physics_frame
-		if g.state == g.State.SHOUT:
-			break
-	_check("reached shout", g.state == g.State.SHOUT, g.state)
-	g.take_damage(99, "bolt")
-	await _step(60)
-	_check("silenced guard raised no alarm", other.is_unaware(), other.state)
-
-	# 10. Suspicion builds before full alert at range.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/Sentry")
-	p.global_position = g.global_position + Vector2(-300, 130)
-	await _step(12)
-	_check("suspicion building, not yet alert", g.suspicion > 0.05 and g.is_unaware(), [g.suspicion, g.state])
-
-	# 11. A guard kicked to a stop on a crumbling rim falls in.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/ChasmGuard")
-	var chasm = scene.get_node("Hazards/Chasm")
-	g.patrol_points = PackedVector2Array()
-	g.global_position = Vector2(700, 138)
-	g.home = g.global_position
-	p.global_position = Vector2(700, 93)
-	p.aim = Vector2.DOWN
-	await _step(2)
-	p.use_secondary()
-	await _step(120)
-	_check("rim crumbles under guard", deaths.get("ChasmGuard") == "pit" and chasm.crumble_count == 1, [deaths, chasm.crumble_count])
-
-	# 12. A kicked crate crushes a guard.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/CellGuard")
-	var crate = scene.get_node("Props/CrateSouth")
-	g.patrol_points = PackedVector2Array()
-	crate.global_position = Vector2(560, 640)
-	g.global_position = Vector2(620, 640)
-	g.home = g.global_position
-	g.wary = true
-	g._wake_alert()
-	g.has_shouted = true
-	p.global_position = Vector2(520, 640)
-	p.aim = Vector2.RIGHT
-	await _step(2)
-	p.use_secondary()
-	await _step(30)
-	_check("crate crushes guard", g.health < g.max_health or deaths.has("CellGuard"), [g.health, deaths])
-
-	# 13. A lunge can throw the player into the chasm; they lose health and land somewhere safe.
-	await _fresh()
-	p = scene.get_node("Player")
-	p.global_position = Vector2(700, 230)   # Standing right at the chasm's top rim.
-	await _step(5)
-	var hp_before: int = p.health
-	p.take_damage(1, p.global_position + Vector2(0, -30), 380.0)
-	await _step(40)
-	_check("player fell and lost 1+2 health", p.health == hp_before - 3, [hp_before, p.health])
-	_check("player back on safe ground", p.global_position.y < 240, p.global_position)
-
-	# 14. Bolts are used up and can be picked up again.
-	await _fresh()
-	p = scene.get_node("Player")
-	p.global_position = Vector2(150, 150)
-	p.aim = Vector2.LEFT
-	var start_bolts: int = p.bolts
-	p.use_primary()
-	_check("firing spends a bolt", p.bolts == start_bolts - 1, p.bolts)
-	await _step(30)
-	var picks := get_nodes_in_group("_none")
-	var found := false
-	for n in scene.get_children():
-		if n.get_script() == load("res://scripts/Pickup.gd") and n.global_position.x < 60:
-			found = true
-	_check("spent bolt dropped (or snapped)", found or p.bolts == start_bolts - 1)
-	p.global_position = Vector2(30, 150)
-	await _step(10)
-	_check("walk over to pick it up", p.bolts == start_bolts or not found, p.bolts)
-
-	# 15. Kick uses a charge and refills.
-	await _fresh()
-	p = scene.get_node("Player")
-	await _step(2)
-	p.use_secondary()
-	_check("kick spends charge", p.charges == 0, p.charges)
-	await _step(100)
-	_check("charge refills", p.charges == 1, p.charges)
-
-	# --- Gaoler ---
-	# 16. Kicks don't move it.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/Gaoler")
-	g.patrol_points = PackedVector2Array()
-	g.home = g.global_position
-	var g_start: Vector2 = g.global_position
-	p.global_position = g.global_position + Vector2(-50, 0)
-	p.aim = Vector2.RIGHT
-	await _step(2)
-	p.use_secondary()
-	await _step(20)
-	_check("gaoler too heavy to kick", g.state != g.State.KNOCKED and g.global_position.distance_to(g_start) < 30, [g.state, g.global_position])
-
-	# 17. A charge that lands hurts and throws the player.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/Gaoler")
-	g.patrol_points = PackedVector2Array()
-	g.global_position = Vector2(1250, 650)
-	g.home = g.global_position
-	p.global_position = Vector2(1250, 450)
-	await _step(1)
-	g.wary = true; g._wake_alert(); g.has_shouted = true
-	var charged := false
-	var hp0: int = p.health
-	for i in 150:
-		await physics_frame
-		if g.state == g.State.CHARGE:
-			charged = true
-	_check("gaoler charges", charged)
-	_check("charge hits for 2+", p.health <= hp0 - 2, [hp0, p.health])
-
-	# 18. A dodged charge slams it into the wall and staggers it; then it can be kicked.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/Gaoler")
-	g.patrol_points = PackedVector2Array()
-	g.global_position = Vector2(1250, 240)
-	g.home = g.global_position
-	p.global_position = Vector2(1250, 100)
-	var sentry = scene.get_node("Enemies/Sentry")
-	sentry.global_position = Vector2(1300, 600)
-	sentry.home = sentry.global_position
-	await _step(1)
-	g.wary = true; g._wake_alert(); g.has_shouted = true
-	for i in 120:
-		await physics_frame
-		if g.state == g.State.CHARGE:
-			break
-	p.global_position = Vector2(1150, 100)   # Sidestep.
-	var staggered := false
-	for i in 90:
-		await physics_frame
-		if g.state == g.State.STUNNED:
-			staggered = true
-			break
-	_check("gaoler slams wall and staggers", staggered, g.state)
-	p.global_position = g.global_position + Vector2(-45, 0)
-	p.aim = Vector2.RIGHT
-	await _step(1)
-	p.charges = 1
-	p.use_secondary()
-	await _step(2)
-	_check("staggered gaoler can be kicked", g.state == g.State.KNOCKED, g.state)
-
-	# 19. It won't charge at you across the chasm...
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/Gaoler")
-	g.patrol_points = PackedVector2Array()
-	g.global_position = Vector2(700, 160)
-	g.home = g.global_position
-	p.global_position = Vector2(700, 430)
-	await _step(1)
-	g.wary = true; g._wake_alert(); g.has_shouted = true
-	var crossed := false
-	for i in 180:
-		await physics_frame
-		if g.state == g.State.CHARGE:
-			crossed = true
-	_check("no charge across the chasm", not crossed and not deaths.has("Gaoler"), [g.state, deaths])
-
-	# 19a. ...but with the chasm behind you, a dodged charge overshoots into it.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/Gaoler")
-	g.patrol_points = PackedVector2Array()
-	g.global_position = Vector2(700, 50)
-	g.home = g.global_position
-	p.global_position = Vector2(700, 210)
-	scene.get_node("Enemies/ChasmGuard").global_position = Vector2(300, 100)
-	await _step(1)
-	g.wary = true; g._wake_alert(); g.has_shouted = true
-	for i in 150:
-		await physics_frame
-		if g.state == g.State.CHARGE:
-			break
-	p.global_position = Vector2(620, 140)   # Sidestep.
-	await _step(90)
-	_check("dodged charge overshoots into chasm", deaths.get("Gaoler") == "pit", deaths)
-
-	# 19b. A guard bowled into a wall by the charge gets crushed.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/Gaoler")
-	var victim = scene.get_node("Enemies/Sentry")
-	g.patrol_points = PackedVector2Array()
-	g.global_position = Vector2(1250, 300)
-	g.home = g.global_position
-	p.global_position = Vector2(1350, 120)
-	await _step(1)
-	g.wary = true; g._wake_alert(); g.has_shouted = true
-	victim.global_position = Vector2(1250, 230)
-	victim.home = victim.global_position
-	g.charge_dir = Vector2.UP
-	g.charge_pending = true
-	g.facing = Vector2.UP
-	g._start_attack()
-	await _step(90)
-	_check("pinned guard crushed", deaths.get("Sentry") == "crush" or (is_instance_valid(victim) and victim.health < victim.max_health), deaths)
-
-	# --- Scent-hound ---
-	# 20. Follows a scent trail to the player.
-	await _fresh()
-	p = scene.get_node("Player")
-	var h = scene.get_node("Enemies/HoundA")
-	h.patrol_points = PackedVector2Array()
-	h.global_position = Vector2(470, 865)
-	h.home = h.global_position
-	p.global_position = Vector2(140, 560)
-	await _step(1)
-	p.scent.clear()
-	var trail := [Vector2(500, 830), Vector2(560, 760), Vector2(560, 640), Vector2(480, 600), Vector2(400, 580), Vector2(300, 570), Vector2(200, 560), Vector2(140, 560)]
-	for i in trail.size():
-		p.scent.append({"pos": trail[i], "time": p.scent_clock - 5.0 + i * 0.5})
-	var tracked := false
-	var found_player := false
-	for i in 600:
-		await physics_frame
-		if h.tracking:
-			tracked = true
-		if not h.is_unaware():
-			found_player = true
-			break
-	_check("hound picks up trail", tracked)
-	_check("hound tracks player down", found_player, [h.global_position, h.state])
-
-	# 21. Hounds are light: a kick sends them about twice as far.
-	await _fresh()
-	p = scene.get_node("Player")
-	h = scene.get_node("Enemies/HoundA")
-	p.global_position = h.global_position + Vector2(-40, 0)
-	p.aim = Vector2.RIGHT
-	await _step(1)
-	p.use_secondary()
-	await _step(1)
-	_check("hound knocked twice as hard", h.knock_velocity.length() > 900.0, h.knock_velocity.length())
-
-	# --- Crouch and low cover ---
-	# 22. Crouched behind a barricade, the sentry can't see you; standing, it can.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/Sentry")
-	p.global_position = Vector2(1110, 200)
-	p.crouch_hold = true
-	await _step(60)
-	_check("hidden when crouched behind barricade", g.suspicion == 0.0 and g.is_unaware(), [g.suspicion, g.state])
-	p.crouch_hold = false
-	await _step(20)
-	_check("seen over barricade when standing", g.suspicion > 0.0 or not g.is_unaware(), [g.suspicion, g.state])
-
-	# 23. Crates are low cover too.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/Sentry")
-	var c = scene.get_node("Props/CrateSentry")
-	c.global_position = Vector2(1170, 200)
-	p.global_position = Vector2(1130, 210)
-	scene.get_node("Walls/BarricadeSentry").global_position = Vector2(1150, 600)
-	p.crouch_hold = true
-	await _step(60)
-	_check("hidden behind crate when crouched", g.suspicion == 0.0, g.suspicion)
-
-	# 24. Weapon select screen pauses the game until a loadout is picked, then locks it.
-	MainScript.chosen_loadout = -1
-	MainScript.mode_override = "sandbox"
-	if scene != null:
-		scene.queue_free()
-		await process_frame
-	scene = load("res://scenes/Main.tscn").instantiate()
-	root.add_child(scene)
-	current_scene = scene
-	await process_frame
-	_check("select screen pauses", paused, paused)
-	var sel = null
-	for n in scene.get_children():
-		if n.has_signal("chosen"):
-			sel = n
-	_check("select screen shown", sel != null)
-	sel._pick(1)
-	await _step(2)
-	p = scene.get_node("Player")
-	_check("blade locked in", not paused and p.loadout == p.Loadout.BLADE and MainScript.chosen_loadout == 1, [paused, p.loadout])
-
-	# --- Gaoler and half walls ---
-	# 25. It won't charge through a barricade.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/Gaoler")
-	g.patrol_points = PackedVector2Array()
-	g.global_position = Vector2(1000, 200)
-	g.home = g.global_position
-	scene.get_node("Enemies/Sentry").global_position = Vector2(1300, 700)
-	scene.get_node("Walls/PillarB").global_position = Vector2(1060, 700)
-	p.global_position = Vector2(1250, 200)   # Barricade at x=1150 sits between them.
-	await _step(1)
-	g.wary = true; g._wake_alert(); g.has_shouted = true
-	var through := false
-	for i in 120:
-		await physics_frame
-		if g.state == g.State.CHARGE:
-			through = true
-	_check("no charge through a half wall", not through, g.state)
-
-	# --- Light and shadow ---
-	# 26. A guard spots you much further away in light than in darkness.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/Sentry")
-	p.global_position = g.global_position + Vector2(-200, 120)
-	p.light_override = 0.0
-	await _step(40)
-	_check("unseen at 230px in darkness", g.suspicion == 0.0 and g.is_unaware(), [g.suspicion, g.state])
-	p.light_override = 1.0
-	await _step(10)
-	_check("seen at 230px in light", g.suspicion > 0.0, g.suspicion)
-
-	# 27. Real lighting: near a lit torch you're bright; douse it and you're in the dark.
-	await _fresh()
-	p = scene.get_node("Player")
-	p.light_override = -1.0
-	var torch = scene.get_node("Torches/BrazierWest")
-	p.global_position = torch.global_position + Vector2(40, -40)
-	await _step(3)
-	var lit_level: float = p.light_level
-	torch.extinguish()
-	await _step(3)
-	_check("dousing a brazier darkens your spot", lit_level > 0.6 and p.light_level < lit_level - 0.4, [lit_level, p.light_level])
-
-	# 28. A bolt knocks out a torch, and a guard comes to relight it.
-	await _fresh()
-	p = scene.get_node("Player")
-	torch = scene.get_node("Torches/BrazierMiddle")
-	p.global_position = Vector2(860, 610)
-	p.aim = Vector2.UP
-	await _step(2)
-	p.use_primary()
-	await _step(20)
-	_check("bolt douses brazier", not torch.lit, torch.lit)
-	p.light_override = 0.0
-	p.global_position = Vector2(60, 60)   # Slip away into the dark.
-	var relit := false
-	for i in (900 if not torch.lit else 0):
-		await physics_frame
-		if torch.lit:
-			relit = true
-			break
-	_check("a guard relights it", relit)
-
-	# 29. Dropped ammo gets a marker above the darkness.
-	await _fresh()
-	p = scene.get_node("Player")
-	p.global_position = Vector2(150, 150)
-	p.aim = Vector2.LEFT
-	p.use_primary()
-	await _step(30)
-	var markers := 0
-	for n in get_first_node_in_group("fx_layer").get_children():
-		if n.get_script() == load("res://scripts/fx/PickupMarker.gd"):
-			markers += 1
-	var dropped := 0
-	for n in get_nodes_in_group("pickup"):
-		dropped += 1
-	_check("every pickup has a marker", markers == dropped and dropped > 0, [markers, dropped])
-
-	# 30. The Bridge: a kick sends the walkway guard off the edge.
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/BridgeGuard")
-	g.patrol_points = PackedVector2Array()
-	g.global_position = Vector2(1800, 315)
-	g.home = g.global_position
-	p.global_position = Vector2(1800, 270 + 0)
-	p.global_position = Vector2(1760, 315)
-	p.aim = Vector2(1, 1).normalized()
-	await _step(2)
-	p.use_secondary()
-	await _step(90)
-	_check("kicked off the bridge", deaths.get("BridgeGuard") == "pit", deaths)
-
-	# --- Floor materials and footsteps ---
-	# 31. The baked floor knows its materials.
-	await _fresh()
-	var fl = get_first_node_in_group("floor")
-	_check("catwalk is iron", fl.material_at(Vector2(1820, 315)) == "iron", fl.material_at(Vector2(1820, 315)))
-	_check("main hall is stone", fl.material_at(Vector2(300, 300)) == "stone", fl.material_at(Vector2(300, 300)))
-	_check("channel area is brick", fl.material_at(Vector2(700, 1050)) == "brick", fl.material_at(Vector2(700, 1050)))
-	var straw_at := Vector2.ZERO
-	for yy in range(700, 1380, 16):
-		for xx in range(1460, 2190, 16):
-			var ok := true
-			for o in [Vector2(-24, 0), Vector2(24, 0), Vector2(0, 0), Vector2(48, 0), Vector2(-48, 0)]:
-				if fl.material_at(Vector2(xx, yy) + o) != "straw":
-					ok = false
-			if ok and straw_at == Vector2.ZERO:
-				straw_at = Vector2(xx, yy)
-	_check("dark hall has straw", straw_at != Vector2.ZERO, straw_at)
-
-	# 32. Walking on the iron catwalk is loud enough to draw a guard; crouching is silent.
-	await _fresh()
-	p = scene.get_node("Player")
-	p.light_override = 0.0
-	g = scene.get_node("Enemies/BridgeGuard")
-	g.patrol_points = PackedVector2Array()
-	g.global_position = Vector2(1490, 250); g.home = g.global_position
-	g.facing_degrees = 270.0; g.facing = Vector2.UP
-	scene.get_node("Enemies/BridgeSentry").global_position = Vector2(2150, 560)
-	p.global_position = Vector2(1600, 315)
-	p.crouch_hold = true
-	Input.action_press("move_right")
-	await _step(40)
-	_check("crouching on iron is silent", g.is_unaware() and g.state == g.State.PATROL, g.state)
-	p.crouch_hold = false
-	p.global_position = Vector2(1600, 315)
-	p._step_timer = 0.0
-	var heard := false
-	for i in 40:
-		await physics_frame
-		if g.state == g.State.INVESTIGATE:
-			heard = true
-	Input.action_release("move_right")
-	_check("walking on iron draws a guard", heard, [g.state, p.floor_material])
-
-	# 33. Walking on straw is silent even close by.
-	await _fresh()
-	p = scene.get_node("Player")
-	p.light_override = 0.0
-	g = scene.get_node("Enemies/DarkSentry")
-	for e in get_nodes_in_group("enemy"):
-		if e != g:
-			e.global_position = Vector2(100, 100) + Vector2(randf() * 50, 0)
-	p.global_position = straw_at
-	g.global_position = straw_at + Vector2(-60, -100); g.home = g.global_position
-	g.facing_degrees = 270.0; g.facing = Vector2.UP
-	await _step(2)
-	Input.action_press("move_left")
-	await _step(6)
-	Input.action_release("move_left")
-	Input.action_press("move_right")
-	await _step(12)
-	Input.action_release("move_right")
-	_check("straw is silent", g.state == g.State.PATROL, [g.state, p.floor_material])
-
-	# 34. Ragged pit edges: the collision follows the drawn outline.
-	await _fresh()
-	var chasm2 = scene.get_node("Hazards/Chasm")
-	var space = scene.get_world_2d().direct_space_state
-	var matched := 0
-	var checked := 0
-	for i in range(0, chasm2.outline.size(), 4):
-		var lp: Vector2 = chasm2.outline[i]
-		var dir: Vector2 = (lp - chasm2.area.get_center()).normalized()
-		var q := PhysicsPointQueryParameters2D.new()
-		q.collision_mask = 8   # hazard rim
-		q.position = chasm2.to_global(lp - dir * 2.0)   # just inside the drawn edge: solid rim
-		var inside_hit: bool = not space.intersect_point(q).is_empty()
-		q.position = chasm2.to_global(lp + dir * 3.0)   # just outside it: open floor
-		var outside_hit: bool = not space.intersect_point(q).is_empty()
-		checked += 1
-		if inside_hit and not outside_hit:
-			matched += 1
-	_check("pit collision matches its drawn edge", matched >= checked * 0.9, [matched, checked])
-
-	# 35. Footstep sounds exist for every material and play while walking.
-	await _fresh()
-	p = scene.get_node("Player")
-	_check("step sounds loaded for all materials", p._step_sounds.size() == PlayerScript.STEP_NOISE.size() and p._step_sounds.has("wood") and p._step_sounds.has("sand"), p._step_sounds.keys())
-	p.global_position = Vector2(1600, 315)
-	Input.action_press("move_right")
-	var played := false
-	for i in 40:
-		await physics_frame
-		if p._step_player.playing:
-			played = true
-	Input.action_release("move_right")
-	_check("footstep plays while walking", played, p._step_player.stream)
-
-	# --- Gear that matters ---
-	# 36. Gear goes on with the interact key (not by walking over it); the old piece lands beside you.
-	await _fresh()
-	p = scene.get_node("Player")
-	var helm2 = scene.get_node("Gear/LockerHelm")
-	p.global_position = helm2.global_position
-	await _step(5)
-	_check("walking over gear does not equip it", p.gear().get("head", -1) != 2, p.gear())
-	_check("standing on gear offers it", p.gear_at_feet() == helm2)
-	_check("the prompt says what changes", p.gear_change_text("head", 2).contains("armour +1"), p.gear_change_text("head", 2))
-	p.pick_up()
-	await _step(2)
-	_check("interact equips it", p.gear().get("head", -1) == 2, p.gear())
-	_check("armour from the helm", p.armor_max == 1 and p.armor == 1, [p.armor, p.armor_max])
-	p.global_position = scene.get_node("Gear/RelicHelm").global_position
-	await _step(3)
-	p.pick_up()
-	await _step(3)
-	var dropped_helm: Node = null
-	for n in get_nodes_in_group("gear_pickup"):
-		if n.slot == "head" and n.tier == 2:
-			dropped_helm = n
-	_check("old helm set down for swapping back", p.gear().get("head", -1) == 3 and dropped_helm != null, p.gear())
-	_check("...beside you, not under your feet", dropped_helm != null and p.gear_at_feet() != dropped_helm,
-		dropped_helm.global_position.distance_to(p.global_position) if dropped_helm != null else -1.0)
-	await _step(10)
-	_check("standing still never swaps it back", p.gear().get("head", -1) == 3, p.gear())
-
-	# 37. Armour absorbs hits before health.
-	await _fresh()
-	p = scene.get_node("Player")
-	p.equip("torso", 3)
-	var hp0b: int = p.health
-	p.take_damage(2, p.global_position + Vector2(30, 0))
-	_check("armour soaks the hit", p.health == hp0b and p.armor == 1, [p.health, p.armor])
-
-	# 38. Heavy gear is loud even on straw; light gear is silent there.
-	await _fresh()
-	p = scene.get_node("Player")
-	p.floor_material = "straw"
-	p.equip("hands", 1)
-	_check("light gear on straw is silent", p.footstep_noise() == 0.0, p.footstep_noise())
-	p.equip("feet", 3); p.equip("torso", 2)
-	_check("heavy gear clanks on straw", p.footstep_noise() >= 40.0, p.footstep_noise())
-	p.crouch_hold = true; p.crouching = true
-	_check("crouching still clinks in heavy gear", p.footstep_noise() > 0.0, p.footstep_noise())
-
-	# 39. The Turncoat disguise slows guards down at a distance, not up close, not against hounds.
-	await _fresh()
-	p = scene.get_node("Player")
-	p.equip("head", 2); p.equip("torso", 2)
-	_check("disguise at range", p.notice_multiplier(200.0, false, true) > 2.5, p.notice_multiplier(200.0, false, true))
-	_check("no disguise up close", p.notice_multiplier(60.0, false, true) == 1.0, p.notice_multiplier(60.0, false, true))
-	_check("wary guards see through it", p.notice_multiplier(200.0, true, true) == 1.0, p.notice_multiplier(200.0, true, true))
-	_check("hounds aren't fooled", p.notice_multiplier(200.0, false, false) == 1.0, p.notice_multiplier(200.0, false, false))
-	g = scene.get_node("Enemies/Sentry")
-	p.global_position = g.global_position + Vector2(-200, 130)
-	await _step(30)
-	var disguised_susp: float = g.suspicion
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/Sentry")
-	p.global_position = g.global_position + Vector2(-200, 130)
-	await _step(30)
-	_check("disguised: suspicion builds much slower", disguised_susp < g.suspicion * 0.5, [disguised_susp, g.suspicion])
-
-	# --- Bodies ---
-	# 40. Weapon kills leave a body; pit kills don't.
-	await _fresh()
-	g = scene.get_node("Enemies/Sentry")
-	g.take_damage(99, "bolt")
-	await _step(5)
-	_check("weapon kill leaves a body", get_nodes_in_group("body").size() == 1, get_nodes_in_group("body").size())
-	await _fresh()
-	p = scene.get_node("Player")
-	g = scene.get_node("Enemies/ChasmGuard")
-	p.global_position = g.global_position + Vector2(0, -45)
-	p.aim = Vector2.DOWN
-	await _step(1)
-	p.use_secondary()
-	await _step(90)
-	_check("pit kill leaves no body", deaths.get("ChasmGuard") == "pit" and get_nodes_in_group("body").is_empty(), get_nodes_in_group("body").size())
-
-	# 41. A guard who sees a body raises the alarm.
-	await _fresh()
-	p = scene.get_node("Player")
-	p.global_position = Vector2(60, 60)
-	var victim2 = scene.get_node("Enemies/LedgeGuard")
-	victim2.global_position = Vector2(880, 200); victim2.home = victim2.global_position
-	victim2.take_damage(99, "blade")
-	await _step(5)
-	var finder = scene.get_node("Enemies/ChasmGuard")
-	var bystander = scene.get_node("Enemies/Gaoler")
-	var raised := false
-	for i in 600:
-		await physics_frame
-		if bystander.state == bystander.State.ALERT or bystander.wary:
-			raised = true
-			break
-	_check("body found, alarm raised", raised and finder.wary, [finder.state, bystander.state])
-
-	# 42. Kicking a body into the chasm hides it.
-	await _fresh()
-	p = scene.get_node("Player")
-	var v3 = scene.get_node("Enemies/ChasmGuard")
-	v3.global_position = Vector2(700, 200); v3.home = v3.global_position
-	v3.patrol_points = PackedVector2Array()
-	v3.take_damage(99, "blade")
-	await _step(5)
-	var body_node = get_nodes_in_group("body")[0]
-	p.global_position = Vector2(700, 165)
-	p.aim = Vector2.DOWN
-	await _step(1)
-	p.charges = 1
-	p.use_secondary()
-	await _step(60)
-	_check("body kicked into the pit is gone", get_nodes_in_group("body").is_empty(), get_nodes_in_group("body").size())
+	var p: Node = null
+	var g: Node = null
 
 	# ===== Combat branch: Pit Fights =====
 	# C1. Waves of hunters arrive.
-	MainScript.mode_override = "combat"
 	if scene != null:
 		scene.queue_free()
 		await process_frame
 	scene = load("res://scenes/Main.tscn").instantiate()
 	root.add_child(scene); current_scene = scene
-	p = scene.get_node("Player"); p.mouse_aim = false; p.light_override = 1.0
+	p = scene.get_node("Player"); p.mouse_aim = false
 	await _step(170)
 	var hunters := get_nodes_in_group("enemy")
 	var all_hunting := hunters.size() >= 3
 	for e in hunters:
-		if not e.hunting or e.is_unaware():
+		if not e.hunting:
 			all_hunting = false
 	_check("wave 1 of hunters arrives", scene.wave == 1 and all_hunting, [scene.wave, hunters.size()])
-	_check("brawler kit active", p.brawler_kit and p.secondary_name() == "Kick", p.secondary_name())
+	_check("the kick is the second action", p.secondary_name() == "Kick", p.secondary_name())
 	_check("weak start: rusty blade, 4 health, 1 kick", p.weapon == "rusty" and p.max_health == 4 and p.secondary_max_charges == 1, [p.weapon, p.max_health])
 	_check("only a few hunters attack at once", _count_tokens() <= 2 + scene.wave / 3, _count_tokens())
 
@@ -839,11 +118,8 @@ func _run() -> void:
 	scene.chain = 2
 
 	# C3. The third slash of the combo is a heavy finisher (the sword grows it at level II).
-	MainScript.mode_override = "sandbox"
 	await _fresh()
 	p = scene.get_node("Player")
-	p.brawler_kit = true
-	p.loadout = p.Loadout.BLADE
 	p.give_weapon("sword")
 	p.levels.sword = 3
 	g = scene.get_node("Enemies/Sentry")
@@ -864,7 +140,7 @@ func _run() -> void:
 	# C4. Slashing at the end of a wind-up parries it.
 	await _fresh()
 	p = scene.get_node("Player")
-	p.brawler_kit = true; p.loadout = p.Loadout.BLADE
+	pass
 	g = scene.get_node("Enemies/Sentry")
 	g.start_hunting()
 	p.global_position = g.global_position + Vector2(-40, 0)
@@ -881,7 +157,6 @@ func _run() -> void:
 	# C5. Dodging an attack that's about to land is a perfect dodge.
 	await _fresh()
 	p = scene.get_node("Player")
-	p.brawler_kit = true
 	g = scene.get_node("Enemies/Sentry")
 	g.start_hunting()
 	p.global_position = g.global_position + Vector2(-40, 0)
@@ -900,7 +175,6 @@ func _run() -> void:
 
 	# ===== Combat branch, round 2 =====
 	# N1. Pathfinding: a guard walks round a pillar instead of pushing into it.
-	MainScript.mode_override = "sandbox"
 	await _fresh()
 	await _step(3)
 	g = scene.get_node("Enemies/LedgeGuard")
@@ -939,7 +213,7 @@ func _run() -> void:
 	# S1. The Shieldbearer blocks a frontal slash; a kick breaks his guard; a maul smashes through.
 	await _fresh()
 	p = scene.get_node("Player")
-	p.brawler_kit = true; p.loadout = p.Loadout.BLADE; p.weapon = "rusty"
+	p.weapon = "rusty"
 	var sb = load("res://scenes/Shieldbearer.tscn").instantiate()
 	sb.position = Vector2(600, 600)
 	scene.get_node("Enemies").add_child(sb)
@@ -958,7 +232,7 @@ func _run() -> void:
 	_check("a kick breaks his guard", not sb.guard_up, sb.guard_up)
 	await _fresh()
 	p = scene.get_node("Player")
-	p.brawler_kit = true; p.loadout = p.Loadout.BLADE; p.weapon = "maul"
+	p.weapon = "maul"
 	sb = load("res://scenes/Shieldbearer.tscn").instantiate()
 	sb.position = Vector2(600, 600)
 	scene.get_node("Enemies").add_child(sb)
@@ -978,7 +252,7 @@ func _run() -> void:
 	# D1. Weapons: a hotbar of owned weapons, levels gated by mastery, level IV forks.
 	await _fresh()
 	p = scene.get_node("Player")
-	p.brawler_kit = true; p.loadout = p.Loadout.BLADE
+	pass
 	_check("you start with only the rusty blade", p.owned == ["rusty"] and p.weapon == "rusty", p.owned)
 	p.give_weapon("pike")
 	_check("a new weapon joins the hotbar and goes in hand", p.owned == ["rusty", "pike"] and p.weapon == "pike", p.owned)
@@ -1012,7 +286,7 @@ func _run() -> void:
 	for e in get_nodes_in_group("enemy"):
 		e.remove_from_group("enemy"); e.remove_from_group("pushable"); e.queue_free()
 	await _step(2)
-	p.brawler_kit = true; p.loadout = p.Loadout.BLADE; p.mouse_aim = false
+	p.mouse_aim = false
 	p.global_position = Vector2(600, 600); p.aim = Vector2.RIGHT
 	# Skillet: BONG stuns.
 	p.give_weapon("skillet")
@@ -1115,7 +389,6 @@ func _run() -> void:
 	g9.queue_free(); g10.queue_free()
 
 	# D2. Clearing a wave opens the draft (combat mode).
-	MainScript.mode_override = "combat"
 	if scene != null:
 		scene.queue_free()
 		await process_frame
@@ -1241,7 +514,6 @@ func _run() -> void:
 	anims["kick"] = p.swing_anim
 	_check("blade slashes, pike thrusts, maul smashes, boot kicks",
 		anims == {"rusty": "slash", "sword": "slash", "pike": "thrust", "maul": "smash", "kick": "kick"}, anims)
-	MainScript.mode_override = "sandbox"
 
 	await _elements()
 	await _elements2()
@@ -1324,7 +596,6 @@ func _tabletops() -> void:
 
 ## Fire and Rift lightning.
 func _elements() -> void:
-	MainScript.mode_override = "sandbox"
 	await _fresh()
 	await _clear_guards()
 	var p = scene.get_node("Player")
@@ -1434,8 +705,6 @@ func _elements() -> void:
 	await _clear_guards()
 	p = scene.get_node("Player")
 	field = get_first_node_in_group("fire_field")
-	p.loadout = p.Loadout.BLADE
-	p.brawler_kit = true
 	p.give_weapon("crossbow")
 	p.bolts = 6
 	br = scene.get_node("Torches/BrazierMiddle")
@@ -1633,7 +902,6 @@ func _dry_spot(field: Node, rx: float = 100.0, ry: float = 100.0) -> Vector2:
 ## Guards and the elements: fire avoidance, steam, valves, the Furnace hand, the Rift-touched,
 ## and the crowd's demands.
 func _elements2() -> void:
-	MainScript.mode_override = "sandbox"
 	await _fresh()
 	await _clear_guards()
 	var p = scene.get_node("Player")
@@ -1783,7 +1051,6 @@ func _elements2() -> void:
 	_check("when he dies he discharges into whoever is next to him", near.is_dying() or near.health < nhp, [nhp, near.health])
 
 	# C1. The crowd's demand pays a bonus.
-	MainScript.mode_override = "combat"
 	await _fresh()
 	scene.wave_break = 9999.0
 	scene.wave = 3
@@ -1797,7 +1064,6 @@ func _elements2() -> void:
 	_check("only the kills it asks for count", scene.challenge.have == 1)
 	scene._challenge_kill("fire")
 	_check("meeting the demand pays a bonus", scene.challenge.done and scene.purse == purse0 + 190, [scene.purse, purse0])
-	MainScript.mode_override = "sandbox"
 
 func Fx_in_hazard(pos: Vector2) -> bool:
 	return load("res://scripts/Fx.gd").in_hazard(scene, pos)
@@ -1829,7 +1095,6 @@ func _sounds() -> void:
 				missing.append(s)
 	_check("every sound the game plays exists", missing.is_empty(), missing)
 
-	MainScript.mode_override = "sandbox"
 	await _fresh()
 	await _clear_guards()
 	var p = scene.get_node("Player")
@@ -1905,7 +1170,6 @@ func _players_with(sound: String) -> int:
 
 ## A fresh Pit Fights (combat) room.
 func _combat_scene() -> void:
-	MainScript.mode_override = "combat"
 	if scene != null:
 		scene.queue_free()
 		await process_frame
@@ -1914,7 +1178,6 @@ func _combat_scene() -> void:
 	current_scene = scene
 	var p = scene.get_node("Player")
 	p.mouse_aim = false
-	p.light_override = 1.0
 	await _step(2)
 
 ## Saved best score, gamepad, the debug panel, the first waves' tips.
@@ -2020,7 +1283,6 @@ func _quickwins() -> void:
 	await _combat_scene()
 	await _step(150)
 	_check("a new room knows the best score and skips the tips", scene.best_score == 4321 and scene.hud.hint == "", [scene.best_score, scene.hud.hint])
-	MainScript.mode_override = "sandbox"
 
 # --- Bosses ------------------------------------------------------------------------------------
 
@@ -2361,7 +1623,6 @@ func _bosses() -> void:
 			if not SfxScript.exists(v + "_" + k):
 				mute.append(v + "_" + k)
 	_check("every boss has a voice", mute.is_empty(), mute)
-	MainScript.mode_override = "sandbox"
 
 # --- The floors -----------------------------------------------------------------------------
 

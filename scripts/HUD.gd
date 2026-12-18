@@ -163,7 +163,7 @@ func _draw_hurt_flash(vp: Vector2) -> void:
 ## A floor's boss is beaten: the way down. Off screen, a big pulsing arrow at the edge with the
 ## cage in it; on screen, an arrow bobbing over the cage until you're standing in it.
 func _draw_cage_pointer(vp: Vector2) -> void:
-	if main.mode != "combat" or player.is_dead or not main.has_method("cage_ready") or not main.cage_ready():
+	if player.is_dead or not main.has_method("cage_ready") or not main.cage_ready():
 		return
 	var lv: Node = main.get("level")
 	var cage: Node = lv.cage() if lv != null else null
@@ -192,7 +192,7 @@ func _draw_cage_pointer(vp: Vector2) -> void:
 	canvas.draw_colored_polygon(PackedVector2Array([tip, tip - dir * 16.0 + side * 11.0, tip - dir * 16.0 - side * 11.0]), gold)
 
 func _draw_offscreen_racks(vp: Vector2) -> void:
-	if main.mode != "combat" or player.is_dead or main.get("descending"):
+	if player.is_dead or main.get("descending"):
 		return
 	var between: bool = main.wave_alive <= 0
 	var xf := canvas.get_viewport().get_canvas_transform()
@@ -308,31 +308,6 @@ func _draw_pickup_prompt() -> void:
 		_text(Vector2(at.x - _text_width(note, 12) * 0.5, at.y + 28), note, 12, c)
 
 ## Kill tally or wave box, pickup prompts, controls and the centre message.
-func _draw_status_and_help(vp: Vector2, light: Color) -> void:
-	if main.mode == "combat":
-		_draw_combat_hud(vp, light)
-		return
-	# The stealth room: the kill tally, prompts and controls.
-	var k: Dictionary = main.kills
-	var lines := [
-		"Guards left: %d / %d" % [main.enemies_left, main.enemies_total],
-		"Bolt %d   Blade %d   Sneak %d" % [k.bolt, k.blade, k.sneak],
-		"Pit %d   Water %d   Crush %d" % [k.pit, k.water, k.crush],
-	]
-	canvas.draw_rect(Rect2(vp.x - 312, 12, 300, 14 + lines.size() * 20), Color(0, 0, 0, 0.5))
-	for i in lines.size():
-		_text(Vector2(vp.x - 300, 34 + i * 20), lines[i], 14, light)
-	_draw_offscreen_pickups(vp)
-	_draw_pickup_prompt()
-	var help := ["WASD move  |  Mouse aim  |  LMB attack  |  RMB kick  |  Space dodge  |  C crouch  |  G try on gear  |  Esc pause"]
-	if Player.using_pad:
-		help = ["Left stick move  |  Right stick aim  |  RT attack  |  LT kick  |  A dodge  |  B crouch  |  Start pause"]
-	for i in help.size():
-		_text(Vector2(16, vp.y - 18 + i * 18), help[i], 13, Color(0.8, 0.78, 0.72, 0.8))
-	_draw_boss(vp)
-	_draw_hint(vp)
-	_draw_message(vp, light)
-
 ## The wave game's HUD (fewer words, more pictures).
 func _draw_combat_hud(vp: Vector2, light: Color) -> void:
 	_draw_wave_box(vp, light)
@@ -533,34 +508,10 @@ func _draw_hud() -> void:
 	if player == null or main == null:
 		return
 	var vp := canvas.size
-	var light := Color(0.95, 0.92, 0.85)
-
-	if main.mode == "combat":
-		_draw_offscreen_threats(vp)
-		_draw_hurt_flash(vp)
-		_draw_vitals()
-	else:
-		_draw_vitals_text(light)
-
-	# Light meter: how visible you are right now (stealth only).
-	if main.mode == "combat":
-		_draw_status_and_help(vp, light)
-		return
-	var lv: float = player.light_level
-	var label := "LIT" if lv >= 0.6 else ("DIM" if lv >= 0.25 else "DARK")
-	var eye := Vector2(30, 128)
-	canvas.draw_rect(Rect2(12, 112, 412, 30), Color(0, 0, 0, 0.5))
-	canvas.draw_circle(eye, 8.0, Color(0.15, 0.15, 0.15))
-	canvas.draw_circle(eye, 8.0 * (0.35 + 0.65 * lv), Color(1.0, 0.8, 0.45).lerp(Color(0.35, 0.4, 0.55), 1.0 - lv))
-	_text(Vector2(46, 133), label, 14, Color(1.0, 0.85, 0.55) if lv >= 0.6 else Color(0.7, 0.75, 0.9))
-	var fm: String = player.floor_material
-	var loud: float = player.footstep_noise()
-	var step_label := "silent" if loud <= 0.0 else ("quiet" if loud < 60.0 else ("LOUD" if loud >= 140.0 else "noisy"))
-	_text(Vector2(100, 133), "Floor: %s (%s)" % [fm, step_label], 14, Color(1.0, 0.6, 0.45) if loud >= 100.0 else Color(0.78, 0.76, 0.7))
-	if player.crouching:
-		_text(Vector2(270, 133), "CROUCHED", 14, Color(0.75, 0.82, 1.0))
-
-	_draw_status_and_help(vp, light)
+	_draw_offscreen_threats(vp)
+	_draw_hurt_flash(vp)
+	_draw_vitals()
+	_draw_combat_hud(vp, Color(0.95, 0.92, 0.85))
 
 ## Top left, in pictures: hearts for health, shields for armour, then each action as its icon,
 ## its button and a bar that fills as it comes ready (the kick's charges as pips).
@@ -588,27 +539,6 @@ func _draw_vitals() -> void:
 		if row[0] == "boot":
 			for i in player.secondary_max_charges:
 				canvas.draw_rect(Rect2(x + 74 - i * 9, y - 6, 6, 6), Color(0.9, 0.85, 0.6) if i < player.charges else Color(0.3, 0.3, 0.28))
-
-## The stealth room's top-left panel (words; the wave game draws pictures).
-func _draw_vitals_text(light: Color) -> void:
-	canvas.draw_rect(Rect2(12, 12, 412, 96), Color(0, 0, 0, 0.5))
-	for i in player.max_health:
-		var hc := Color(0.85, 0.2, 0.2) if i < player.health else Color(0.25, 0.2, 0.2)
-		canvas.draw_rect(Rect2(24 + i * 22, 24, 18, 18), hc)
-	var ax: int = 24 + player.max_health * 22 + 10
-	for i in player.armor_max:
-		var ac := Color(0.7, 0.75, 0.82) if i < player.armor else Color(0.22, 0.23, 0.26)
-		canvas.draw_rect(Rect2(ax + i * 16, 27, 12, 12), ac)
-	var gs: String = player.gear_summary()
-	if gs != "":
-		_text(Vector2(ax + player.armor_max * 16 + 8, 38), gs, 13, Color(0.78, 0.82, 0.9))
-	_text(Vector2(24, 62), player.loadout_name(), 16, light)
-	_bar(Vector2(24, 72), key("LMB", "RT") + "  " + player.primary_name(), player.primary_ready())
-	_bar(Vector2(160, 72), key("RMB", "LT") + "  " + player.secondary_name(), player.secondary_ready())
-	_bar(Vector2(296, 72), "Dodge", player.dodge_ready())
-	for i in player.secondary_max_charges:
-		var cc := Color(0.9, 0.85, 0.6) if i < player.charges else Color(0.3, 0.3, 0.28)
-		canvas.draw_rect(Rect2(250 - i * 10, 76, 7, 7), cc)
 
 func _draw_message(vp: Vector2, light: Color) -> void:
 	if message != "":

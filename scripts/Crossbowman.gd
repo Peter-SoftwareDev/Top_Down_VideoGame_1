@@ -86,17 +86,12 @@ func _start_attack() -> void:
 
 func _do_chase(delta: float) -> void:
 	if not _player_alive():
-		_return_to_patrol()
+		_stand_down()
 		return
 	if hunting and _temper_chase(delta):
 		return
-	if _can_see_player(true):
+	if _can_see_player():
 		target_point = player.global_position
-		unseen_time = 0.0
-		if not has_shouted:
-			velocity = Vector2.ZERO
-			_set_state(State.SHOUT)
-			return
 		if off_balance_t <= 0.0 and _choose_attack():
 			return
 	if squad_role == "behind" and squad_spot != Vector2.INF and squad_spot_age < SPOT_FRESH:
