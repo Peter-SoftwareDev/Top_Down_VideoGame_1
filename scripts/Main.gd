@@ -116,6 +116,7 @@ const COILS := [
 ]
 const FireField = preload("res://scripts/FireField.gd")
 const FloorEvents = preload("res://scripts/FloorEvents.gd")
+const AmbienceScript = preload("res://scripts/Ambience.gd")
 const MusicScript = preload("res://scripts/Music.gd")
 ## The layered fight music (the wave game only; the stealth room keeps its silence).
 var music: Node
@@ -244,7 +245,9 @@ func _ready() -> void:
 		player.bolts = 0   # No bow or crossbow yet.
 		player.died.connect(_on_player_died)
 		player.health_changed.connect(_on_player_health)
-		Sfx.ambience(self, "crowd", -12.0)   # The stands murmur through the whole fight.
+		var crowd := Sfx.ambience(self, "crowd", -12.0)   # The stands murmur through the whole fight.
+		if crowd != null:
+			crowd.bus = AmbienceScript.ensure_bus()   # The pause menu's Ambience volume covers it.
 		music = MusicScript.new()
 		music.main = self
 		add_child(music)

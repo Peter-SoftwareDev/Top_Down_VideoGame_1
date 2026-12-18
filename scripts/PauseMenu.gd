@@ -10,7 +10,10 @@ var _panel: Control
 var _resume_button: Button
 var _music_button: Button
 var _soundtrack_button: Button
+var _sound_button: Button
+var _ambience_button: Button
 const MusicScript = preload("res://scripts/Music.gd")
+const AmbienceScript = preload("res://scripts/Ambience.gd")
 const MUSIC_STEPS := [1.0, 0.7, 0.4, 0.0]
 
 func _ready() -> void:
@@ -34,6 +37,8 @@ func _ready() -> void:
 	_resume_button = _button(column, "Resume   (Esc)", resume)
 	_music_button = _button(column, _music_text(), cycle_music)
 	_soundtrack_button = _button(column, _soundtrack_text(), cycle_soundtrack)
+	_sound_button = _button(column, _volume_text("Sound", Sfx.volume_setting()), cycle_sound)
+	_ambience_button = _button(column, _volume_text("Ambience", AmbienceScript.volume_setting()), cycle_ambience)
 	_button(column, "Restart run   (debug)", restart)
 	if main != null and main.mode != "combat":
 		_button(column, "Change loadout", change_loadout)
@@ -65,6 +70,27 @@ func cycle_music() -> void:
 			i = k
 	MusicScript.set_volume_setting(MUSIC_STEPS[(i + 1) % MUSIC_STEPS.size()])
 	_music_button.text = _music_text()
+
+func _volume_text(what: String, v: float) -> String:
+	return what + (": off" if v <= 0.0 else ": %d%%" % roundi(v * 100.0))
+
+## The next step down 100 / 70 / 40 / off from `v` (and round again).
+func _next_step(v: float) -> float:
+	var i := 0
+	for k in MUSIC_STEPS.size():
+		if absf(MUSIC_STEPS[k] - v) < 0.05:
+			i = k
+	return MUSIC_STEPS[(i + 1) % MUSIC_STEPS.size()]
+
+## Sound effects, ambience included (saved).
+func cycle_sound() -> void:
+	Sfx.set_volume_setting(_next_step(Sfx.volume_setting()))
+	_sound_button.text = _volume_text("Sound", Sfx.volume_setting())
+
+## Just the floors' ambience and the crowd (saved).
+func cycle_ambience() -> void:
+	AmbienceScript.set_volume_setting(_next_step(AmbienceScript.volume_setting()))
+	_ambience_button.text = _volume_text("Ambience", AmbienceScript.volume_setting())
 
 func _soundtrack_text() -> String:
 	return "Soundtrack: " + MusicScript.SOUNDTRACKS[MusicScript.soundtrack_setting()][1]
