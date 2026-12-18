@@ -51,7 +51,7 @@ func _choose_attack() -> bool:
 	if shot_cd > 0.0 or not _player_alive():
 		return false
 	var dist := global_position.distance_to(player.global_position)
-	if dist > KEEP_MAX + 80.0 or not _line_clear(player.global_position, L.WORLD | L.LOW_WALL):
+	if dist > KEEP_MAX + 80.0 or not _line_clear(player.global_position, L.WORLD):
 		return false
 	if friend_in_line(player.global_position):
 		_blocked_t = 0.5
@@ -112,7 +112,7 @@ func _do_chase(delta: float) -> void:
 	if dist < KEEP_MIN:
 		# Too close: back off.
 		_move_toward(global_position + (global_position - player.global_position).normalized() * 80.0, chase_speed, delta)
-	elif dist > KEEP_MAX or not _line_clear(player.global_position, L.WORLD | L.LOW_WALL):
+	elif dist > KEEP_MAX or not _line_clear(player.global_position, L.WORLD):
 		_move_toward(player.global_position, chase_speed, delta)
 	else:
 		# In range: drift sideways while reloading.

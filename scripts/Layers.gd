@@ -14,8 +14,9 @@ const TORCH := 128       # Layer 8: torches and braziers (can be knocked out).
 const LOW_COVER := PROP | LOW_WALL
 ## What blocks a guard's sight of a crouching player.
 const SIGHT_MASK := WORLD | LOW_COVER
-## What projectiles hit.
-const PROJECTILE_MASK := WORLD | ENEMY | LOW_COVER
+## What projectiles hit: walls, pillars and men. Bolts, arrows, sling stones and thrown things
+## fly over anything waist-high (tables, crates, braziers, half walls, decor bases).
+const PROJECTILE_MASK := WORLD | ENEMY
 
 ## Bodies on foot stop at the rim of a pit or pool...
 const PLAYER_MASK := WORLD | ENEMY | HAZARD_EDGE | LOW_COVER

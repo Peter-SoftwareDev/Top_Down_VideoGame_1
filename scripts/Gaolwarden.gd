@@ -95,7 +95,7 @@ func _fall_text() -> String:
 	return "INTO HIS OWN PIT!"
 
 func _pick_move(dist: float) -> String:
-	var clear := _line_clear(player.global_position, L.WORLD | L.LOW_COVER)
+	var clear := _line_clear(player.global_position, L.WORLD)   # Throws fly over low cover.
 	if ready_for("lasso") and clear and dist >= LASSO_MIN and dist <= LASSO_RANGE:
 		return "lasso"
 	if ready_for("manacles") and clear and player.manacled <= 0.0 and dist >= 140.0 and dist <= MANACLE_RANGE:
