@@ -794,7 +794,7 @@ func _victory() -> void:
 	if level != null:
 		get_tree().create_timer(5.0).timeout.connect(_connect_world)
 	# The tally, with a choice: back to the menu, or fight on in the joined-up fortress.
-	get_tree().create_timer(2.5).timeout.connect(func() -> void: _show_summary(true, new_best))
+	_after(2.5, func() -> void: _show_summary(true, new_best))
 
 # --- The crowd's demands -----------------------------------------------------------------
 
@@ -866,7 +866,19 @@ func _on_player_died() -> void:
 		new_best = SaveData.record_run(score, wave)
 	best_score = SaveData.best_score()
 	# A moment to see yourself fall, then the tally.
-	get_tree().create_timer(1.6).timeout.connect(func() -> void: _show_summary(false, new_best))
+	_after(1.6, func() -> void: _show_summary(false, new_best))
+
+## Call `f` after `t` seconds, on a timer that goes when this scene does (never late, into the
+## next one).
+func _after(t: float, f: Callable) -> void:
+	var tm := Timer.new()
+	tm.one_shot = true
+	tm.wait_time = t
+	tm.process_mode = Node.PROCESS_MODE_ALWAYS
+	tm.timeout.connect(f)
+	tm.timeout.connect(tm.queue_free)
+	add_child(tm)
+	tm.start()
 
 ## The end of a run: what it came to, in pictures, then back to the menu (RunSummary.gd).
 func _show_summary(victory: bool, new_best: bool) -> void:

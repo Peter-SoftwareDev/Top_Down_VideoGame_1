@@ -114,6 +114,11 @@ func _ready() -> void:
 	tw.tween_property(_root, "modulate:a", 1.0, 0.5)
 
 ## Back to the main menu, gracefully: a fade, then the menu.
+## Gone (a new scene, or Fight on): the game runs again.
+func _exit_tree() -> void:
+	if get_tree() != null:
+		get_tree().paused = false
+
 func to_menu() -> void:
 	Sfx.ui(self, "ui")
 	_leave(func() -> void: get_tree().change_scene_to_file(MENU_SCENE))

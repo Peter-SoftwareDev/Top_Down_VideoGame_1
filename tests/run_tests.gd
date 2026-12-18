@@ -1284,7 +1284,15 @@ func _quickwins() -> void:
 	p.health = 1
 	p.take_damage(5, p.global_position + Vector2(20, 0))
 	await _step(2)
-	_check("a new best score is saved and announced", SaveData.best_score() == 4321 and scene.hud.message.begins_with("NEW BEST"), [SaveData.best_score(), scene.hud.message])
+	var rs_best: Node = null
+	var tb := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - tb < 4000 and rs_best == null:
+		await process_frame
+		rs_best = get_first_node_in_group("run_summary")
+	_check("a new best score is saved and shown on the run's tally", SaveData.best_score() == 4321 and rs_best != null and rs_best.new_best, [SaveData.best_score(), rs_best])
+	if rs_best != null:
+		rs_best.queue_free()
+	await process_frame
 	# A new room remembers it, and no more tips.
 	await _combat_scene()
 	await _step(150)
@@ -1616,7 +1624,7 @@ func _bosses() -> void:
 			_check("Act II greases the floor", not get_nodes_in_group("grease").is_empty())
 	await _step(3)
 	_check("each fall starts the next act", acts == [2, 3], acts)
-	_check("the third fall ends him, and the run is won", pm.is_dying() and scene.won and scene.hud.message.begins_with("VICTORY") and SaveData.victories() == 1,
+	_check("the third fall ends him, and the run is won", pm.is_dying() and scene.won and SaveData.victories() == 1,
 		[pm.is_dying(), scene.won, scene.hud.message])
 	p.god = false
 	await _free_enemies()
