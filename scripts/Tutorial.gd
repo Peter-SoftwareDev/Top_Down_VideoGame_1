@@ -16,12 +16,25 @@ const STEPS := [
 	["move", "feet", "WASD", "L stick", "Move about"],
 	["attack", "sword", "LMB", "RT", "Hit the guard three times"],
 	["kick", "boot", "RMB", "LT", "Kick him"],
+	["drop", "pit", "RMB", "LT", "Kick him into the pit"],
 	["dodge", "roll", "Space", "A", "Dodge twice"],
 	["grab", "hands", "Q", "B", "Kick him off his feet, then grab him and throw him"],
 	["buy", "coin", "F", "X", "Stand at a rack and buy something"],
 	["trees", "tree", "Tab", "Back", "Open the upgrades"],
+	["elements", "flame", "F", "X", ""],
 	["done", "flag", "", "", "You're ready"],
 ]
+
+## The elements, one card each: [icon, words]. F (or a few seconds) for the next.
+const ELEMENTS := [
+	["pit", "Pits and deep water: kick men in. Those kills pay the most."],
+	["flame", "Fire: kick a brazier over, or light oil. On fire? Roll, or find water."],
+	["bolt", "Rift coils: kick or shoot one, then get clear. Iron and water carry the shock."],
+	["wing", "Steam valves: kick one for a scalding jet. Nobody sees through steam."],
+	["frostglass", "Frostglass freezes water to walk on, and men solid. It thaws when the next wave comes."],
+	["wall", "Rotten boards creak under heavy men, and give way. Listen for it."],
+]
+const ELEMENT_TIME := 7.0
 
 var main: Node
 var player: Node
@@ -35,6 +48,11 @@ var _was_dodging := false
 var _owned_from := 0
 var _purse_from := 0
 var _guards: Array = []
+var _drop_spot := Vector2.INF
+var _drop_into := "pit"
+var _dropped := false
+var _elem_i := 0
+var _elem_t := 0.0
 var _card: Control
 var _end: Control
 
@@ -69,6 +87,13 @@ func _process(delta: float) -> void:
 		return
 	if (current() == "attack" or current() == "kick" or current() == "grab") and _live_guards().is_empty():
 		_guards_needed(1)   # He fell in somewhere: here's another.
+	if current() == "drop" and not _dropped and _live_guards().is_empty():
+		_place_drop_guard()   # He wandered off somehow: another, by the edge.
+	if current() == "elements":
+		_elem_t += delta
+		if _elem_t >= ELEMENT_TIME or Input.is_action_just_pressed("interact"):
+			_elem_i += 1
+			_elem_t = 0.0
 	if _check():
 		Sfx.ui(self, "coins")
 		_done_t = 0.9
@@ -81,6 +106,13 @@ func _begin() -> void:
 			_hits_from = _damage_dealt()
 		"kick", "grab":
 			_guards_needed(1)
+		"drop":
+			_free_guards()
+			_find_drop_spot()
+			_place_drop_guard()
+		"elements":
+			_elem_i = 0
+			_elem_t = 0.0
 		"buy":
 			_free_guards()
 			_owned_from = player.owned.size()
@@ -119,7 +151,53 @@ func _check() -> bool:
 			return player.owned.size() > _owned_from or main.purse < _purse_from
 		"trees":
 			return main.drafting
+		"drop":
+			return _dropped
+		"elements":
+			return _elem_i >= ELEMENTS.size()
 	return false
+
+## The nearest spot of plain floor beside a pit or deep water, with a clear run at the edge.
+func _find_drop_spot() -> void:
+	var Fx: Script = load("res://scripts/Fx.gd")
+	var space: PhysicsDirectSpaceState2D = player.get_world_2d().direct_space_state
+	var best := Vector2.INF
+	var best_d := INF
+	var me: Vector2 = player.global_position
+	for y in range(-1400, 1401, 40):
+		for x in range(-1400, 1401, 40):
+			var h := me + Vector2(x, y)
+			var kind: String = Fx.hazard_at(player, h)
+			if kind != "pit" and kind != "water":
+				continue
+			for k in 8:
+				var d := Vector2.from_angle(k * TAU / 8.0)
+				var s := h - d * 80.0
+				if Fx.hazard_at(player, s) != "" or Fx.inside_hazard_rim(player, s) != "" or Fx.hazard_at(player, s - d * 40.0) != "":
+					continue
+				if not space.intersect_ray(PhysicsRayQueryParameters2D.create(s - d * 60.0, s, 1)).is_empty():
+					continue
+				var dist := me.distance_to(s)
+				if dist < best_d:
+					best_d = dist
+					best = s
+					_drop_into = kind
+	_drop_spot = best
+
+## A guard by the edge who stays put: kick him in.
+func _place_drop_guard() -> void:
+	if _drop_spot == Vector2.INF:
+		_dropped = true   # This floor has nowhere to drop a man: skip it.
+		return
+	var g: Node = main.debug_panel.spawn(GUARD)
+	g.global_position = _drop_spot
+	g.health = 99
+	g.max_health = 99
+	g.chase_speed = 0.0   # He holds his ground, so you can line up the kick.
+	g.died.connect(func(_e: Node, cause: String) -> void:
+		if cause == "pit" or cause == "water":
+			_dropped = true)
+	_guards.append(g)
 
 ## The practice guards: kept alive (lots of health), one at a time, a little way ahead of you.
 func _guards_needed(n: int) -> void:
@@ -152,12 +230,22 @@ func _draw_card() -> void:
 	if current() == "done":
 		return
 	var vp := _card.size
-	var s: Array = STEPS[step]
+	var s: Array = STEPS[step].duplicate()
+	if s[0] == "elements":
+		var e: Array = ELEMENTS[mini(_elem_i, ELEMENTS.size() - 1)]
+		s[1] = e[0]
+		s[4] = e[1]
+	elif s[0] == "drop":
+		s[4] = "Kick him into the %s" % ("water" if _drop_into == "water" else "pit")
+		_draw_pointer()
 	var pad: bool = Player.using_pad
-	var w := 520.0
-	var box := Rect2(vp.x * 0.5 - w * 0.5, 120, w, 74)
+	var w := 520.0 if s[0] != "elements" else 600.0
+	var box := Rect2(vp.x * 0.5 - w * 0.5, 120, w, 74 if s[0] != "elements" else 84)
 	_card.draw_rect(box, Color(0.05, 0.045, 0.05, 0.85))
 	_card.draw_rect(box, Color(0.75, 0.62, 0.35, 0.8), false, 2.0)
+	if s[0] == "elements":
+		var font2 := ThemeDB.fallback_font
+		_card.draw_string(font2, Vector2(box.end.x - 70, box.position.y + 14), "%d / %d" % [mini(_elem_i + 1, ELEMENTS.size()), ELEMENTS.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.7, 0.67, 0.6))
 	# Progress: one pip per step.
 	var n := STEPS.size() - 1
 	for i in n:
@@ -177,10 +265,32 @@ func _draw_card() -> void:
 		var kw := Icons.control(_card, kb, s[3], pad, Vector2(x + 18, y), 26.0)
 		x += kw + 22
 	var font := ThemeDB.fallback_font
-	_card.draw_string(font, Vector2(x, y + 7), s[4], HORIZONTAL_ALIGNMENT_LEFT, box.end.x - x - 40, 18, Color(0.95, 0.92, 0.85))
+	if s[0] == "elements":
+		# Longer words: wrapped onto two lines.
+		_card.draw_multiline_string(font, Vector2(x, y - 4), s[4], HORIZONTAL_ALIGNMENT_LEFT, box.end.x - x - 16, 15, 2, Color(0.95, 0.92, 0.85))
+	else:
+		_card.draw_string(font, Vector2(x, y + 7), s[4], HORIZONTAL_ALIGNMENT_LEFT, box.end.x - x - 40, 18, Color(0.95, 0.92, 0.85))
 	if _done_t > 0.0:
 		var c := Vector2(box.end.x - 26, y)
 		_card.draw_polyline(PackedVector2Array([c + Vector2(-10, 0), c + Vector2(-3, 8), c + Vector2(11, -9)]), Color(0.45, 0.85, 0.45), 4.0)
+
+## An arrow over the guard to kick in, bobbing (or at the screen's edge, pointing his way).
+func _draw_pointer() -> void:
+	var gs := _live_guards()
+	if gs.is_empty():
+		return
+	var xf := _card.get_viewport().get_canvas_transform()
+	var sp: Vector2 = xf * gs[0].global_position
+	var vp := _card.size
+	var gold := Color(1.0, 0.82, 0.35)
+	if Rect2(Vector2.ZERO, vp).grow(-30.0).has_point(sp):
+		var tip := sp + Vector2(0, -56 + sin(Time.get_ticks_msec() * 0.009) * 6.0)
+		_card.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-14, -18), tip + Vector2(-5, -18), tip + Vector2(-5, -34), tip + Vector2(5, -34), tip + Vector2(5, -18), tip + Vector2(14, -18)]), gold)
+		return
+	var c := vp * 0.5
+	var dir := (sp - c).normalized()
+	var at := c + dir * minf(vp.x, vp.y) * 0.42
+	_card.draw_colored_polygon(PackedVector2Array([at + dir * 22.0, at - dir * 8.0 + dir.orthogonal() * 14.0, at - dir * 8.0 - dir.orthogonal() * 14.0]), gold)
 
 ## The end: into a run, or back to the menu.
 func _show_end() -> void:

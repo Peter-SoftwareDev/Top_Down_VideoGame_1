@@ -3659,7 +3659,13 @@ func _tutorial_steps() -> void:
 		MainScript.tutorial = false
 		return
 	var order := []
-	for i in 7:
+	var drop_ok := false
+	for i in 20:
+		if tut.current() == "done":
+			break
+		if not order.is_empty() and order.back() == tut.current():
+			await _step(20)   # Still ticking off the last one.
+			continue
 		order.append(tut.current())
 		match tut.current():
 			"move":
@@ -3684,12 +3690,20 @@ func _tutorial_steps() -> void:
 				var gg: Array = tut._live_guards()
 				if not gg.is_empty():
 					gg[0].thrown(Vector2.RIGHT * 500.0)
+			"drop":
+				var gd: Array = tut._live_guards()
+				drop_ok = tut._drop_spot != Vector2.INF and not gd.is_empty() and gd[0].global_position.distance_to(tut._drop_spot) < 30.0
+				if not gd.is_empty():
+					gd[0]._die("pit")
+			"elements":
+				tut._elem_i = tut.ELEMENTS.size()
 			"buy":
 				scene.purse -= 50
 			"trees":
 				scene.toggle_trees()
 		await _step(70)
-	_check("the steps go move, attack, kick, dodge, grab, buy, upgrades", order == ["move", "attack", "kick", "dodge", "grab", "buy", "trees"], order)
+	_check("the steps go move, attack, kick, into the pit, dodge, grab, buy, upgrades, the elements", order == ["move", "attack", "kick", "drop", "dodge", "grab", "buy", "trees", "elements"], order)
+	_check("...the pit step puts a guard by the edge of a real pit or pool", drop_ok)
 	_check("...then you're ready: Fight or the menu", tut.current() == "done" and tut._end != null, tut.current())
 	_check("...and no wave came while you practised", scene.wave == 0, scene.wave)
 	MainScript.tutorial = false

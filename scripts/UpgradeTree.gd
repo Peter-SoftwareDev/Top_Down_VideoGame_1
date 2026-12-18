@@ -27,7 +27,7 @@ signal closed
 ## only as the run goes on (see TIER_WAVE): you can't rush a tree on the first floor.
 const TIER_WAVE := {1: 0, 2: 2, 3: 6, 4: 11}
 const TREES := [
-	{"title": "BOOT", "sub": "your kick", "nodes": [
+	{"title": "KICK", "sub": "your kick", "nodes": [
 		{"id": "kick1", "name": "Stronger kick", "desc": "+15% kick force per rank.", "price": [120, 190, 280], "ranks": 3, "tier": 1},
 		{"fork": [
 			{"id": "hobnails", "name": "Hobnails", "desc": "Kicks hit for 1 and stun twice as long.", "price": 340, "tier": 2},
@@ -40,7 +40,7 @@ const TREES := [
 			{"id": "chargekick", "name": "Haymaker", "desc": "NEW: hold kick to wind up (up to 1 s), release for up to 2.5x force that smashes shields and wounds.", "price": 750, "tier": 4, "capstone": true},
 			{"id": "earthshaker", "name": "Earthshaker", "desc": "NEW: a kick that hits nobody stamps the ground: everyone close is knocked off their feet.", "price": 750, "tier": 4, "capstone": true}]},
 	]},
-	{"title": "HIDE", "sub": "staying alive", "nodes": [
+	{"title": "SURVIVE", "sub": "staying alive", "nodes": [
 		{"id": "hearty", "name": "Hearty", "desc": "+1 max health and heal 2, per rank.", "price": [150, 260, 400], "ranks": 3, "tier": 1},
 		{"id": "step", "name": "Quick step", "desc": "Dodge cooldown 20% shorter per rank.", "price": [170, 290], "ranks": 2, "tier": 1},
 		{"fork": [
@@ -221,7 +221,7 @@ const SYMBOLS := {
 	"insulated": ["bolt", "shield", ""], "bandolier": ["firepot", "plus", ""], "stormcaller": ["bolt", "skull", ""],
 	"flametipped": ["bow", "flame", ""],
 }
-const TREE_ICON := {"BOOT": "boot", "HIDE": "heart", "CROWD": "crowd", "ELEMENTS": "flame"}
+const TREE_ICON := {"KICK": "boot", "SURVIVE": "heart", "CROWD": "crowd", "ELEMENTS": "flame"}
 const TILE := Vector2(58, 50)
 
 var _card_icon: Control
