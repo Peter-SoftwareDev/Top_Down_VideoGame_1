@@ -97,8 +97,8 @@ func _hit_torch(torch: Node) -> bool:
 		return true
 	if done or torch == null or not torch.has_method("extinguish") or not torch.lit:
 		return false
-	if torch.get("brazier") == true and hostile:
-		return false   # Their bolts fly over the brazier's bowl (it's waist-high).
+	if torch.get("brazier") == true and (hostile or weapon_id == ""):
+		return false   # Over the brazier's bowl (it's waist-high): it stays lit.
 	if weapon_id != "" and not hostile:
 		# The player's arrows and bolts fly through the flame and catch.
 		if not flaming:
@@ -116,7 +116,7 @@ func _hit_torch(torch: Node) -> bool:
 func _on_body_entered(body: Node) -> void:
 	if done:
 		return
-	if _hit_torch(body.get_parent()):   # A brazier's solid base (player shots fly over the bowl).
+	if _hit_torch(body.get_parent()):   # A Rift coil's or torch's body.
 		return
 	if body == shooter:
 		return
