@@ -1469,6 +1469,87 @@ def _cart_crash(rng, i):
     ore = grains(rng, n, 25, 0.0, 0.4, lambda r, k: _crate_knock(r, N(0.05)) * r.uniform(0.1, 0.4), 4.0)
     return clang + hit + ore
 
+# --- Ambience: the floors' far-off voices and machinery ------------------------------
+# (The rest of the floors' ambience is recorded: see tools/audio/foley.py. The game plays
+# these quietly and far away, through Ambience.gd.)
+
+def _far(x, cutoff=2200):
+    """Heard through stone from a few cells away: the highs gone, a little thinner."""
+    return hp(lp(x, cutoff, 2), 120)
+
+@sound("amb_moan", 4, -16)
+def _amb_moan(rng, i):
+    """A prisoner moaning in a far cell: a long, falling 'oh' that sinks into 'uh'."""
+    d = rng.uniform(1.4, 2.1)
+    f = rng.uniform(95, 135) * (1.6 if i == 3 else 1.0)       # one of them is a woman
+    v0 = ["o", "oo", "a", "o"][i]
+    x = voice(rng, d, [(0, f * 1.12), (d * 0.3, f * 1.05), (d, f * 0.78)], [(0, v0), (d * 0.6, v0), (d, "uh")],
+              [(0, 0), (0.25, 0.8), (d * 0.5, 1), (d, 0)], oq=0.65, breath=0.12, rough=rng.uniform(0.05, 0.25),
+              jitter=0.025, vib=(0.012, 4.5), scale=1.08 if i == 3 else rng.uniform(0.95, 1.03))
+    return _far(x)
+
+@sound("amb_cry", 3, -15)
+def _amb_cry(rng, i):
+    """Someone crying out down the corridor: a rising, breaking 'aah!' or 'hey...'."""
+    d = rng.uniform(0.8, 1.1)
+    f = rng.uniform(170, 230)
+    v = ["a", "e", "ae"][i]
+    x = voice(rng, d, [(0, f * 0.85), (0.15, f * 1.2), (d * 0.6, f * 1.1), (d, f * 0.7)], [(0, v), (d, "uh")],
+              [(0, 0), (0.06, 1), (d * 0.55, 0.8), (d, 0)], oq=0.42, breath=0.07, rough=rng.uniform(0.2, 0.4),
+              jitter=0.035, asp_pts=[(0, 0.5), (0.05, 0), (d, 0)], scale=rng.uniform(0.98, 1.06))
+    return _far(x, 2600)
+
+@sound("amb_sob", 2, -17)
+def _amb_sob(rng, i):
+    """Quiet sobbing: short catching breaths, each a small breathy 'uh'."""
+    d = rng.uniform(2.0, 2.6)
+    n = N(d)
+    y = np.zeros(n)
+    t = 0.05
+    f = rng.uniform(150, 200) * (1.5 if i == 1 else 1.0)
+    while t < d - 0.4:
+        m = rng.uniform(0.16, 0.3)
+        g = voice(rng, m, [(0, f * 1.1), (m, f * 0.85)], [(0, "uh"), (m, "er")], [(0, 0), (0.03, 1), (m, 0)],
+                  oq=0.7, breath=0.25, jitter=0.04, asp_pts=[(0, 0.6), (0.04, 0.1), (m, 0.3)],
+                  scale=1.06 if i == 1 else 1.0)
+        y = place(y, g * rng.uniform(0.5, 1.0), t)
+        t += m + rng.uniform(0.05, 0.25)
+    inhale = bp(white(rng, N(0.45)), 600, 4000) * keys(N(0.45), [(0, 0), (0.3, 0.25), (0.45, 0)])
+    y = place(y, inhale, d - 0.5)
+    return _far(y, 2400)
+
+@sound("amb_bellows", 3, -15)
+def _amb_bellows(rng, i):
+    """A great forge bellows worked across the hall: a slow draw, then the long push of air
+    into the coals, the leather and the beam creaking."""
+    d = rng.uniform(2.2, 2.8)
+    n = N(d)
+    draw = 0.9
+    air = lp(pink(rng, n), 1100) * keys(n, [(0, 0), (draw * 0.6, 0.25), (draw, 0.1), (draw + 0.25, 1.0),
+                                                (d * 0.8, 0.6), (d, 0)])
+    roar = lp(brown(rng, n), 300) * keys(n, [(0, 0), (draw + 0.3, 0), (draw + 0.6, 0.7), (d, 0)]) * 0.8
+    rate = keys(n, [(0, 6), (draw, 14), (draw + 0.2, 8), (d, 4)])
+    ph = np.cumsum(rate * rng.uniform(0.8, 1.2)) / SR
+    ticks = np.diff(np.floor(ph), prepend=0) * keys(n, [(0, 1), (draw + 0.4, 1), (draw + 0.6, 0.3), (d, 0.2)])
+    creak = resonators(ticks, [rng.uniform(300, 420), rng.uniform(700, 900)], [12, 9], [1, 0.5]) * 0.9
+    return _far(air * 1.4 + roar + creak, 1800)
+
+@sound("amb_metal_tick", 4, -16)
+def _amb_metal_tick(rng, i):
+    """Hot iron ticking as it cools: a few tiny, bright, uneven ticks."""
+    d = 0.9
+    n = N(d)
+    y = np.zeros(n)
+    t = 0.0
+    f0 = rng.uniform(2500, 4200)
+    for k in range(rng.integers(2, 5)):
+        m = N(0.08)
+        tick = modes(m, [f0, f0 * 2.3, f0 * 3.9], [1, 0.5, 0.25], [0.012, 0.008, 0.005], rng)
+        tick += bp(white(rng, m), 2000, 9000) * env(m, 0.0002, 0.002) * 0.8
+        y = place(y, tick * rng.uniform(0.4, 1.0), t)
+        t += rng.uniform(0.08, 0.3)
+    return y
+
 def normalize(x, level_db):
     """Scale to a target loudness (RMS of the loudest 50 ms). Sharp transients that would clip
     are soft-limited (up to about 6 dB), the way a real recording saturates, rather than

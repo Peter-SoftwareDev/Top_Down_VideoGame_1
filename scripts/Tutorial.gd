@@ -18,7 +18,7 @@ const STEPS := [
 	["kick", "boot", "RMB", "LT", "Kick him"],
 	["drop", "pit", "RMB", "LT", "Kick him into the pit"],
 	["dodge", "roll", "Space", "A", "Dodge twice"],
-	["grab", "hands", "Q", "B", "Kick him off his feet, then grab him and throw him"],
+	["grab", "hands", "Q", "B", "Kick him down, then grab and throw him"],
 	["buy", "coin", "F", "X", "Stand at a rack and buy something"],
 	["trees", "tree", "Tab", "Back", "Open the upgrades"],
 	["elements", "flame", "F", "X", ""],
@@ -35,6 +35,9 @@ const ELEMENTS := [
 	["wall", "Rotten boards creak under heavy men, and give way. Listen for it."],
 ]
 const ELEMENT_TIME := 7.0
+## The card's width less what's left of its words (the picture, the key, the tick), with room
+## for the widest key: the words are wrapped to fit in this.
+const TEXT_INSET := 230.0
 
 var main: Node
 var player: Node
@@ -55,9 +58,12 @@ var _elem_i := 0
 var _elem_t := 0.0
 var _card: Control
 var _end: Control
+## Where the card ends on screen: the HUD's tips go below it, not over it.
+var card_bottom := 0.0
 
 func _ready() -> void:
 	layer = 40
+	add_to_group("tutorial")
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	player.god = true            # Practice: nothing here can hurt you.
 	main.wave_break = 1e9        # And no waves come.
@@ -228,6 +234,7 @@ func _damage_dealt() -> int:
 ## The card: progress pips, the picture, the button, the words; a tick when it's done.
 func _draw_card() -> void:
 	if current() == "done":
+		card_bottom = 0.0
 		return
 	var vp := _card.size
 	var s: Array = STEPS[step].duplicate()
@@ -239,8 +246,17 @@ func _draw_card() -> void:
 		s[4] = "Kick him into the %s" % ("water" if _drop_into == "water" else "pit")
 		_draw_pointer()
 	var pad: bool = Player.using_pad
-	var w := 520.0 if s[0] != "elements" else 600.0
-	var box := Rect2(vp.x * 0.5 - w * 0.5, 120, w, 74 if s[0] != "elements" else 84)
+	# The words wrap, and the card grows to fit them: nothing is ever cut off. A long line gets
+	# the wider card and a smaller size before it wraps.
+	var font := ThemeDB.fallback_font
+	var fs := 18
+	var w := 520.0
+	if s[0] == "elements" or font.get_string_size(s[4], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w - TEXT_INSET:
+		w = 600.0
+		fs = 16
+	var th := font.get_multiline_string_size(s[4], HORIZONTAL_ALIGNMENT_LEFT, w - TEXT_INSET, fs).y
+	var box := Rect2(vp.x * 0.5 - w * 0.5, 120, w, maxf(74.0, th + 46.0))
+	card_bottom = box.end.y
 	_card.draw_rect(box, Color(0.05, 0.045, 0.05, 0.85))
 	_card.draw_rect(box, Color(0.75, 0.62, 0.35, 0.8), false, 2.0)
 	if s[0] == "elements":
@@ -251,7 +267,7 @@ func _draw_card() -> void:
 	for i in n:
 		var c := Color(0.45, 0.75, 0.45) if i < step or (i == step and _done_t > 0.0) else (Color(0.95, 0.85, 0.55) if i == step else Color(0.3, 0.29, 0.28))
 		_card.draw_circle(Vector2(box.position.x + w * 0.5 + (i - (n - 1) * 0.5) * 14.0, box.position.y + 10), 3.5, c)
-	var y := box.position.y + 44
+	var y := box.position.y + 20 + (box.size.y - 20) * 0.5
 	var x := box.position.x + 34
 	if s[1] == "roll":
 		Icons.roll(_card, Vector2(x, y), 11.0)
@@ -264,12 +280,8 @@ func _draw_card() -> void:
 	if kb != "":
 		var kw := Icons.control(_card, kb, s[3], pad, Vector2(x + 18, y), 26.0)
 		x += kw + 22
-	var font := ThemeDB.fallback_font
-	if s[0] == "elements":
-		# Longer words: wrapped onto two lines.
-		_card.draw_multiline_string(font, Vector2(x, y - 4), s[4], HORIZONTAL_ALIGNMENT_LEFT, box.end.x - x - 16, 15, 2, Color(0.95, 0.92, 0.85))
-	else:
-		_card.draw_string(font, Vector2(x, y + 7), s[4], HORIZONTAL_ALIGNMENT_LEFT, box.end.x - x - 40, 18, Color(0.95, 0.92, 0.85))
+	var room := minf(box.end.x - x - 40.0, w - TEXT_INSET)
+	_card.draw_multiline_string(font, Vector2(x, y - th * 0.5 + font.get_ascent(fs)), s[4], HORIZONTAL_ALIGNMENT_LEFT, room, fs, -1, Color(0.95, 0.92, 0.85))
 	if _done_t > 0.0:
 		var c := Vector2(box.end.x - 26, y)
 		_card.draw_polyline(PackedVector2Array([c + Vector2(-10, 0), c + Vector2(-3, 8), c + Vector2(11, -9)]), Color(0.45, 0.85, 0.45), 4.0)

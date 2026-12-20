@@ -31,8 +31,18 @@ extends Node2D
 ## Where this floor sits once every floor is joined up (in floors; see Main._connect_world).
 @export var grid: Vector2i = Vector2i.ZERO
 
+const AmbienceScript = preload("res://scripts/Ambience.gd")
+
 func _ready() -> void:
 	add_to_group("level")
+	# The floor's own sounds (drips, wind, the furnaces...): see Ambience.FLOORS.
+	var amb: Node2D = AmbienceScript.new()
+	amb.name = "Ambience"
+	amb.floor_id = id
+	add_child(amb)
+
+func ambience() -> Node:
+	return get_node_or_null("Ambience")
 
 func rect() -> Rect2:
 	return Rect2(position, size)

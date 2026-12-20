@@ -123,6 +123,14 @@ static func control(ci: CanvasItem, kb: String, pad: String, using_pad: bool, at
 		return mouse(ci, kb.left(1), at, h + 2.0, tint)
 	return keycap(ci, kb, at, h, tint)
 
+## How wide control() would draw, without drawing it (to lay things out beside it).
+static func control_width(kb: String, pad: String, using_pad: bool, h: float = 22.0) -> float:
+	var label := pad if using_pad else Controls.remap(kb)
+	if not using_pad and (label == "LMB" or label == "RMB"):
+		return (h + 2.0) * 0.7
+	var fs := int(h * 0.6)
+	return maxf(h, ThemeDB.fallback_font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + h * 0.6)
+
 ## A small dodge-roll glyph (a curling arrow), for the controls strip.
 static func roll(ci: CanvasItem, at: Vector2, r: float = 9.0, c: Color = Color(0.92, 0.88, 0.8)) -> void:
 	ci.draw_arc(at, r, PI * 0.15, PI * 1.6, 14, c, 2.5)

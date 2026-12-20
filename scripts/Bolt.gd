@@ -29,7 +29,8 @@ var cause := "bolt"
 var downed_mult := 1
 var _hit: Array = []
 ## A fire arrow: sets alight whatever it hits, and where it lands. The player's shots catch
-## fire passing through a torch or brazier's flame (instead of putting it out).
+## fire passing through a torch or brazier's flame (instead of putting it out); theirs catch
+## passing over a brazier (a wall torch they snuff, as before). Mind where you stand.
 var flaming := false
 
 func _field() -> Node:
@@ -87,6 +88,14 @@ func reflect(new_dir: Vector2, mult: int = 1) -> void:
 func _on_area_entered(area: Area2D) -> void:
 	_hit_torch(area.get_parent())
 
+func _catch_fire() -> void:
+	if flaming:
+		return
+	flaming = true
+	Fx.popup(self, global_position + Vector2(0, -14), "lit!", Color(1.0, 0.6, 0.25))
+	Sfx.play(self, "ignite_small", Vector2.INF, -6.0)
+	queue_redraw()
+
 ## Returns true if `torch` was a lit torch or brazier and the bolt put it out.
 func _hit_torch(torch: Node) -> bool:
 	if not done and torch != null and torch.has_method("shot"):
@@ -98,14 +107,12 @@ func _hit_torch(torch: Node) -> bool:
 	if done or torch == null or not torch.has_method("extinguish") or not torch.lit:
 		return false
 	if torch.get("brazier") == true and (hostile or weapon_id == ""):
-		return false   # Over the brazier's bowl (it's waist-high): it stays lit.
+		# Over the brazier's bowl (it's waist-high): it stays lit, and the shot catches.
+		_catch_fire()
+		return false
 	if weapon_id != "" and not hostile:
 		# The player's arrows and bolts fly through the flame and catch.
-		if not flaming:
-			flaming = true
-			Fx.popup(self, global_position + Vector2(0, -14), "lit!", Color(1.0, 0.6, 0.25))
-			Sfx.play(self, "ignite_small", Vector2.INF, -6.0)
-			queue_redraw()
+		_catch_fire()
 		return true
 	done = true
 	torch.extinguish()
@@ -123,6 +130,8 @@ func _on_body_entered(body: Node) -> void:
 	if hostile and body.is_in_group("player"):
 		done = true
 		body.take_damage(damage, global_position - direction * 20.0, 260.0)
+		if flaming and body.has_method("ignite"):
+			body.ignite()
 		queue_free()
 		return
 	if hostile and body.is_in_group("enemy"):
@@ -133,6 +142,8 @@ func _on_body_entered(body: Node) -> void:
 		body.apply_knockback(direction * knock, 0.0)
 		Fx.popup(body, body.global_position + Vector2(0, -34), "FRIENDLY FIRE", Color(1.0, 0.7, 0.4))
 		Sfx.play(body, "hit_flesh")
+		if flaming and body.has_method("ignite"):
+			body.ignite()
 		queue_free()
 		return
 	if body.is_in_group("enemy"):

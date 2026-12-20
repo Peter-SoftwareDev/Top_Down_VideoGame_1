@@ -126,6 +126,7 @@ var arms_rng := RandomNumberGenerator.new()
 var mods_offered: Array = []
 var mods_next: Array = []
 var mods_active: Array = []
+const AmbienceScript = preload("res://scripts/Ambience.gd")
 const MusicScript = preload("res://scripts/Music.gd")
 ## The layered fight music (the wave game only; the stealth room keeps its silence).
 var music: Node
@@ -279,7 +280,9 @@ func _ready() -> void:
 	player.bolts = 0   # No bow or crossbow yet.
 	player.died.connect(_on_player_died)
 	player.health_changed.connect(_on_player_health)
-	Sfx.ambience(self, "crowd", -12.0)   # The stands murmur through the whole fight.
+	var crowd := Sfx.ambience(self, "crowd", -12.0)   # The stands murmur through the whole fight.
+	if crowd != null:
+		crowd.bus = AmbienceScript.ensure_bus()   # The pause menu's Ambience volume covers it.
 	music = MusicScript.new()
 	music.main = self
 	add_child(music)
@@ -364,8 +367,8 @@ func _physics_process(delta: float) -> void:
 		chain = 0
 	if squad == null:
 		_update_attack_slots()   # (The squad brain plans the attacks when there is one.)
-	if wave_alive <= 0 and Input.is_action_just_pressed("trees"):
-		toggle_trees()
+	if Input.is_action_just_pressed("trees") and Engine.get_physics_frames() - _trees_key_frame > 2:
+		_trees_key()   # (A press with no key event behind it; the key itself is caught in _input.)
 	if cage_due:
 		var cage: Node = level.cage() if level != null else null
 		if cage != null and cage.waiting() and cage.has_player(player) and Input.is_action_just_pressed("interact"):
@@ -385,6 +388,21 @@ func ready_up() -> void:
 	if wave_alive > 0 or cage_due or descending:
 		return
 	wave_break = 0.0
+
+## Tab: caught before anything else sees it (a focused button would take it to move focus),
+## so it always works. Open, it closes the trees, whatever brought them up and whenever.
+var _trees_key_frame := -100
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("trees") and not event.is_echo():
+		_trees_key_frame = Engine.get_physics_frames()
+		get_viewport().set_input_as_handled()
+		_trees_key()
+
+func _trees_key() -> void:
+	if drafting:
+		toggle_trees()
+	elif wave_alive <= 0 and not player.is_dead and not won and not descending:
+		toggle_trees()
 
 ## Between waves: open or close the upgrade trees.
 func toggle_trees() -> void:
