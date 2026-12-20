@@ -7,6 +7,7 @@ const Sfx = preload("res://scripts/Sfx.gd")
 const Icons = preload("res://scripts/Icons.gd")
 const Controls = preload("res://scripts/Controls.gd")
 const MusicScript = preload("res://scripts/Music.gd")
+const AmbienceScript = preload("res://scripts/Ambience.gd")
 const Display = preload("res://scripts/Display.gd")
 
 signal closed
@@ -100,6 +101,9 @@ func _ready() -> void:
 	_style(_soundtrack)
 	music.add_child(_soundtrack)
 	_soundtrack.text = MusicScript.SOUNDTRACKS[MusicScript.soundtrack_setting()][1]
+	# Sound effects (the ambience included), and the floors' ambience and the crowd on their own.
+	_volume_row(col, "Sound", Sfx.volume_setting(), func(v: float) -> void: Sfx.set_volume_setting(v))
+	_volume_row(col, "Ambience", AmbienceScript.volume_setting(), func(v: float) -> void: AmbienceScript.set_volume_setting(v))
 
 	var foot := HBoxContainer.new()
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -163,6 +167,21 @@ func _refresh() -> void:
 	for action: String in _buttons:
 		var b: Button = _buttons[action]
 		b.text = "press a key..." if action == _waiting else Controls.kb_label(action)
+
+func _volume_row(col: Control, what: String, value: float, on_change: Callable) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_child(row)
+	row.add_child(_label(what, 15, Color(0.88, 0.86, 0.8)))
+	var s := HSlider.new()
+	s.min_value = 0.0
+	s.max_value = 1.0
+	s.step = 0.05
+	s.custom_minimum_size = Vector2(200, 24)
+	s.value = value
+	s.value_changed.connect(on_change)
+	row.add_child(s)
 
 func _cycle_soundtrack() -> void:
 	var names: Array = MusicScript.SOUNDTRACKS.keys()

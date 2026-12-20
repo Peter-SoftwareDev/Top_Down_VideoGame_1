@@ -13,6 +13,7 @@ extends RefCounted
 ## and a limiter so a big pile-up doesn't clip.
 
 const Assets = preload("res://scripts/Assets.gd")
+const SaveData = preload("res://scripts/SaveData.gd")
 const DIR := "res://assets/audio/sfx/"
 const BUS := "SFX"
 ## How far a sound carries, in pixels (about a screen and a half).
@@ -28,6 +29,10 @@ static var _bus := -1
 ## Set false to silence everything (tests don't need it: headless audio is a dummy driver).
 static var enabled := true
 
+## Make sure the SFX bus (echo and limiter) is there.
+static func ensure_bus() -> void:
+	_ensure_bus()
+
 static func _ensure_bus() -> void:
 	if _bus != -1 and _bus < AudioServer.bus_count and AudioServer.get_bus_name(_bus) == BUS:
 		return
@@ -38,6 +43,7 @@ static func _ensure_bus() -> void:
 	_bus = AudioServer.bus_count - 1
 	AudioServer.set_bus_name(_bus, BUS)
 	AudioServer.set_bus_send(_bus, "Master")
+	apply_volume()
 	var verb := AudioEffectReverb.new()
 	verb.room_size = 0.62
 	verb.damping = 0.55
@@ -51,6 +57,23 @@ static func _ensure_bus() -> void:
 	var limit := AudioEffectHardLimiter.new()
 	limit.ceiling_db = -0.5
 	AudioServer.add_bus_effect(_bus, limit)
+
+## The pause menu's Sound volume (0-1, saved): everything on the SFX bus, ambience included.
+static func volume_setting() -> float:
+	return clampf(float(SaveData.value("sound_volume", 1.0)), 0.0, 1.0)
+
+static func set_volume_setting(v: float) -> void:
+	SaveData.store("sound_volume", clampf(v, 0.0, 1.0))
+	_ensure_bus()
+	apply_volume()
+
+static func apply_volume() -> void:
+	var i := AudioServer.get_bus_index(BUS)
+	if i == -1:
+		return
+	var v := volume_setting()
+	AudioServer.set_bus_mute(i, v <= 0.0)
+	AudioServer.set_bus_volume_db(i, linear_to_db(maxf(v, 0.0001)))
 
 ## All the variations of a sound, as one randomizing stream (null if there are none).
 static func stream(sound: String) -> AudioStream:

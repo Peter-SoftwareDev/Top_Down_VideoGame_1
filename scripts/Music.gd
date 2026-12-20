@@ -20,9 +20,18 @@ const DIR := "res://assets/audio/music/"
 const LAYERS := ["drone", "drums", "pulse", "lead"]
 ## The wave soundtracks (same four layers each): the file prefix and the name in the menu.
 ##   dungeon  tools/audio/music.py: hurdy-gurdy, frame drums, plucked bass, shawm
-##   celtic   tools/audio/celtic.py, "The High Road": bodhran and kick drum, bouzouki and upright
-##            bass, tin whistle and violin, pipes and harp, a choir at the peak
-const SOUNDTRACKS := {"dungeon": ["", "Dungeon"], "celtic": ["celtic_", "The High Road (Celtic)"]}
+##   celtic   tools/audio/celtic.py, "The High Road": a jig on whistle, fiddle and uilleann pipes,
+##            bodhran, bouzouki, harp
+##   epic, danger, lament  tools/audio/celtic_moods.py, in the same Celtic style:
+##            "The Last Banner" (epic: orchestra and Highland pipes), "The Wolf Road" (danger: a
+##            7/8 reel), "Lament for the Fallen" (sad: a slow air on the low whistle)
+##   hunt, reivers, creep  tools/audio/celtic_dark.py, more danger: "The Wild Hunt" (a chase in
+##            11/8, hurdy-gurdy and hunting horns), "The Reivers" (a raid in 5/4, Highland pipes),
+##            "The Creeping Dark" (stealth, slow 6/8, pizzicato and a heartbeat)
+const SOUNDTRACKS := {"dungeon": ["", "Dungeon"], "celtic": ["celtic_", "The High Road (Celtic)"],
+	"epic": ["epic_", "The Last Banner (Epic)"], "danger": ["danger_", "The Wolf Road (Danger)"],
+	"lament": ["lament_", "Lament for the Fallen (Sad)"], "hunt": ["hunt_", "The Wild Hunt (Chase)"],
+	"reivers": ["reivers_", "The Reivers (Raid)"], "creep": ["creep_", "The Creeping Dark (Stealth)"]}
 const BUS := "Music"
 const SILENT_DB := -60.0
 const RISE := 0.9     # Per second, in layer weight (0..1).
