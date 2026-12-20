@@ -232,12 +232,25 @@ const STEP_MATERIALS := ["straw", "sand", "stone", "brick", "wood", "water", "ir
 var floor_material := "stone"
 
 # --- Gear effects -------------------------------------------------------------------
-## What each piece does: armor absorbs hits before health.
+## Your armour is the pieces you wear. Each soaks this much of a blow ("armor") and is then
+## knocked off: it flies off you and lands on the floor, where you can grab it back (mid-fight
+## if you dare; it's lost in a pit or water). Whatever's still lying there comes back when the
+## wave is cleared. A bronze or iron piece takes two (it dents first), but it's heavy: each heavy
+## piece makes your roll shorter, and wearing HEAVY_BOARDS of them, rotten boards give under you.
 const GEAR_STATS := {
-	"feet": {3: {"armor": 1}},
-	"torso": {1: {"armor": 1}, 2: {"armor": 2}, 3: {"armor": 3}},
-	"head": {2: {"armor": 1}, 3: {"armor": 1}},
+	"head": {1: {"armor": 1}, 2: {"armor": 1}, 3: {"armor": 2, "heavy": true}},
+	"torso": {1: {"armor": 1}, 2: {"armor": 1}, 3: {"armor": 2, "heavy": true}},
+	"hands": {0: {"armor": 0}, 1: {"armor": 1}, 2: {"armor": 1}, 3: {"armor": 2, "heavy": true}},
+	"feet": {1: {"armor": 1}, 2: {"armor": 1}, 3: {"armor": 2, "heavy": true}},
+	"back": {1: {"armor": 1}, 2: {"armor": 1}, 3: {"armor": 1}},
 }
+const GEAR_SLOTS := ["torso", "head", "feet", "hands", "back"]
+## Each heavy piece makes your roll this much shorter.
+const HEAVY_ROLL := 0.1
+## Wear this many heavy pieces and rotten boards give under you, as under a Gaoler.
+const HEAVY_BOARDS := 2
+## How far a piece flies when it's knocked off you.
+const SHED_DIST := Vector2(55.0, 90.0)
 const GEAR_NAMES := {
 	"hands": {0: "broken shackles", 1: "cloth wraps", 2: "leather gloves", 3: "bronze gauntlets"},
 	"feet": {1: "rag foot-wraps", 2: "leather boots", 3: "iron greaves"},
@@ -245,8 +258,23 @@ const GEAR_NAMES := {
 	"head": {1: "hood", 2: "Gaolwarden helm", 3: "imperial bronze helm"},
 	"back": {1: "tattered cloak", 2: "Gaolwarden cloak", 3: "Rift-teal mantle"},
 }
-var armor := 0
-var armor_max := 0
+## Armour points left, all told: on your pieces, then your skin (bonus_armor: upgrades).
+var armor: int:
+	get: return _bonus_left + _hits_left()
+	set(v): _set_armor(v)
+## Armour when whole: every piece you wear, every piece knocked off you that's still lying
+## about (its empty shield shows on the HUD), and your skin. (Set directly: skin.)
+var armor_max: int:
+	get: return bonus_armor + _pieces_max()
+	set(v):
+		var was := bonus_armor
+		bonus_armor = maxi(v - _pieces_max(), 0)
+		_bonus_left = clampi(_bonus_left + maxi(bonus_armor - was, 0), 0, bonus_armor)   # New skin comes whole.
+## Points left on each piece you wear (slot -> points).
+var piece_hits := {}
+## Pieces knocked off you and still lying where they landed (slot -> GearPickup).
+var shed := {}
+var _bonus_left := 0
 var _step_timer := 0.0
 var _step_player: AudioStreamPlayer2D
 var _step_sounds := {}
@@ -267,8 +295,7 @@ func _ready() -> void:
 	sprite = CharacterSprite.new()
 	sprite.gear = {"hands": 0}   # Broken shackles.
 	add_child(sprite)
-	_recalc_gear()
-	armor = armor_max
+	_restore_armour()
 	# Weapon, swing arcs and aim guides draw on top of the sprite.
 	overlay = Node2D.new()
 	add_child(overlay)
@@ -370,7 +397,7 @@ func _physics_process(delta: float) -> void:
 		invuln = maxf(invuln, 0.2)
 	if dodge_time > 0.0:
 		dodge_time -= delta
-		velocity = dodge_dir * DODGE_SPEED
+		velocity = dodge_dir * DODGE_SPEED * roll_scale()
 		if upgrades.has("shadowstep"):
 			_shadow_stumble()
 		if dodge_time <= 0.0:
@@ -562,14 +589,134 @@ func _play_step(mat: String) -> void:
 func gear() -> Dictionary:
 	return sprite.gear if sprite != null else {}
 
-## Put on a piece of gear. Returns the tier it replaced (-1 if the slot was empty).
+## Put on a piece of gear, whole. Returns the tier it replaced (-1 if the slot was empty).
 func equip(slot: String, tier: int) -> int:
 	var old: int = gear().get(slot, -1)
 	sprite.set_gear(slot, tier)
-	var old_max := armor_max
-	_recalc_gear()
-	armor = clampi(armor + maxi(armor_max - old_max, 0), 0, armor_max)
+	if shed.has(slot):
+		# Something else on in its place: a piece knocked off earlier is just gear lying there now.
+		var s0: Variant = shed[slot]
+		if is_instance_valid(s0):
+			s0.shed = false
+		shed.erase(slot)
+	var pts := piece_armour(slot, tier)
+	if pts > 0:
+		piece_hits[slot] = pts
+	else:
+		piece_hits.erase(slot)
 	return old
+
+## How much a piece soaks.
+static func piece_armour(slot: String, tier: int) -> int:
+	return int(GEAR_STATS.get(slot, {}).get(tier, {}).get("armor", 0))
+
+static func piece_heavy(slot: String, tier: int) -> bool:
+	return bool(GEAR_STATS.get(slot, {}).get(tier, {}).get("heavy", false))
+
+## Heavy pieces you're wearing.
+func heavy_count() -> int:
+	var n := 0
+	for slot: String in GEAR_SLOTS:
+		if gear().has(slot) and piece_heavy(slot, int(gear()[slot])):
+			n += 1
+	return n
+
+## Heavy enough that rotten boards give under you (RottenPlank.gd).
+func is_heavy() -> bool:
+	return heavy_count() >= HEAVY_BOARDS
+
+## How far a roll takes you, by the weight you wear (1: no heavy pieces).
+func roll_scale() -> float:
+	return maxf(1.0 - HEAVY_ROLL * heavy_count(), 0.5)
+
+func _hits_left() -> int:
+	var n := 0
+	for v: int in piece_hits.values():
+		n += v
+	return n
+
+func _pieces_max() -> int:
+	var n := 0
+	for slot: String in GEAR_SLOTS:
+		if gear().has(slot):
+			n += piece_armour(slot, int(gear()[slot]))
+		elif shed.has(slot) and is_instance_valid(shed[slot]):
+			n += piece_armour(slot, int(shed[slot].tier))
+	return n
+
+func _set_armor(v: int) -> void:
+	if v >= armor:
+		_restore_armour()
+	else:
+		_soak(armor - v, Vector2.ZERO)
+
+## Whole again (a wave cleared, bandages from the debug panel): every piece knocked off you that's
+## still lying about is back on, every dent beaten out, and your skin's armour is back.
+func _restore_armour() -> void:
+	for slot: String in shed.keys():
+		var g: Variant = shed[slot]
+		if is_instance_valid(g) and not gear().has(slot):
+			sprite.set_gear(slot, int(g.tier))
+			g.queue_free()
+	shed.clear()
+	piece_hits.clear()
+	for slot: String in GEAR_SLOTS:
+		if gear().has(slot):
+			var pts := piece_armour(slot, int(gear()[slot]))
+			if pts > 0:
+				piece_hits[slot] = pts
+	_bonus_left = bonus_armor
+
+## A blow of `amount` on your armour: the piece with the most left takes it (it dents, or it's
+## knocked off, flying away from `from_dir`), then the next, then your skin. Returns what gets
+## through to you.
+func _soak(amount: int, from_dir: Vector2) -> int:
+	while amount > 0:
+		var best := ""
+		for slot: String in GEAR_SLOTS:
+			if int(piece_hits.get(slot, 0)) > int(piece_hits.get(best, 0)):
+				best = slot
+		if best == "":
+			break
+		var take := mini(int(piece_hits[best]), amount)
+		piece_hits[best] = int(piece_hits[best]) - take
+		amount -= take
+		if int(piece_hits[best]) <= 0:
+			_knock_off(best, from_dir)
+		else:
+			Fx.popup(self, global_position + Vector2(0, -40), "DENT", Color(0.8, 0.82, 0.9))
+			Sfx.play(self, "clang", Vector2.INF, -2.0, 0.8)
+	if amount > 0 and _bonus_left > 0:
+		var t := mini(_bonus_left, amount)
+		_bonus_left -= t
+		amount -= t
+		Fx.popup(self, global_position + Vector2(0, -36), "ARMOUR", Color(0.75, 0.8, 0.9))
+		Sfx.play(self, "clang", Vector2.INF, -2.0)
+	return amount
+
+## A piece knocked off you: it flies off and lands a little way away, to be grabbed back.
+func _knock_off(slot: String, from_dir: Vector2) -> void:
+	var tier := int(gear().get(slot, 1))
+	sprite.set_gear(slot, -1)
+	piece_hits.erase(slot)
+	var g: Area2D = (load("res://scripts/GearPickup.gd") as GDScript).new()
+	g.slot = slot
+	g.tier = tier
+	g.shed = true
+	var dir := from_dir.normalized() if from_dir.length() > 0.1 else Vector2.from_angle(randf() * TAU)
+	dir = dir.rotated(randf_range(-0.6, 0.6))
+	g.position = global_position
+	g.toss(dir * randf_range(SHED_DIST.x, SHED_DIST.y))
+	shed[slot] = g
+	get_parent().add_child.call_deferred(g)
+	Sfx.play(self, "clang", Vector2.INF, 0.0, 1.1)
+	Fx.sparks(self, global_position + Vector2(0, -18), dir, "steel")
+
+## A piece knocked off you landed somewhere it can't be got back (a pit, the water).
+func lose_shed(g: Node) -> void:
+	for slot: String in shed.keys():
+		if shed[slot] == g:
+			shed.erase(slot)
 
 ## The gear you're standing on (closest piece), or null.
 func gear_at_feet() -> Node:
@@ -606,27 +753,26 @@ func rack_at_feet() -> Node:
 			best_d = d
 	return best
 
-## What putting this piece on would change, e.g. "armour 1 -> 3, louder".
+## What putting this piece on would change, e.g. "armour +1, heavy".
 func gear_change_text(slot: String, tier: int) -> String:
-	var now: Dictionary = GEAR_STATS.get(slot, {}).get(gear().get(slot, -1), {})
-	var new: Dictionary = GEAR_STATS.get(slot, {}).get(tier, {})
+	var cur0: int = gear().get(slot, -1)
 	var parts := []
-	var a0: int = now.get("armor", 0)
-	var a1: int = new.get("armor", 0)
+	var a0 := piece_armour(slot, cur0)
+	var a1 := piece_armour(slot, tier)
 	if a0 != a1:
 		parts.append("armour %+d" % (a1 - a0))
+	if piece_heavy(slot, tier) and not piece_heavy(slot, cur0):
+		parts.append("heavy")
+	elif piece_heavy(slot, cur0) and not piece_heavy(slot, tier):
+		parts.append("lighter")
 	var cur: int = gear().get(slot, -1)
 	if cur >= 0:
 		parts.append("replaces " + GEAR_NAMES[slot].get(cur, "?"))
 	return ", ".join(parts)
 
+## Skin armour changed (an upgrade): whole again.
 func _recalc_gear() -> void:
-	armor_max = 0
-	for slot in gear():
-		var stats: Dictionary = GEAR_STATS.get(slot, {}).get(gear()[slot], {})
-		armor_max += stats.get("armor", 0)
-	armor_max += bonus_armor
-	armor = mini(armor, armor_max)
+	_restore_armour()
 
 func gear_summary() -> String:
 	return "armour %d/%d" % [armor, armor_max] if armor_max > 0 else ""
@@ -1627,7 +1773,7 @@ func stagger(t: float) -> void:
 func crack_armour(n: int) -> void:
 	if armor <= 0 or god or invuln > 0.0 or dodge_time > 0.0:
 		return
-	armor = maxi(armor - n, 0)
+	_soak(n, Vector2.ZERO)
 	Fx.popup(self, global_position + Vector2(0, -50), "CRACK", Color(0.75, 0.8, 0.9))
 
 ## Caught in a frostglass splash: frozen solid for `t` seconds (not mid-roll).
@@ -1697,11 +1843,7 @@ func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 		return
 	amount += extra_hurt
 	if armor > 0:
-		var absorbed := mini(armor, amount)
-		armor -= absorbed
-		amount -= absorbed
-		Fx.popup(self, global_position + Vector2(0, -36), "ARMOUR" if armor > 0 else "ARMOUR BROKEN", Color(0.75, 0.8, 0.9))
-		Sfx.play(self, "clang", Vector2.INF, -2.0)
+		amount = _soak(amount, global_position - from_pos)
 	if amount >= health and second_wind_ready and upgrades.has("secondwind"):
 		second_wind_ready = false
 		amount = health - 1

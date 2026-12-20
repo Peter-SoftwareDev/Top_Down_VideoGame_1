@@ -3,7 +3,8 @@ extends Node2D
 ## A rotten timber catwalk over deep water (the Weeping Cistern).
 ##
 ## You can cross it (it creaks: wood is noisy underfoot). It gives way:
-##   - under anything heavy that stands on it a moment (Gaolers, shield guards, bosses),
+##   - under anything heavy that stands on it a moment (Gaolers, shield guards, bosses, and you
+##     in heavy armour: Player.HEAVY_BOARDS bronze or iron pieces),
 ##   - when a body is slammed onto it hard (kick a guard onto it),
 ##   - when it burns (wood burns like straw).
 ## Then it's deep water: everyone on it goes in. The Pit Master's crew lay new boards between waves.
@@ -130,6 +131,8 @@ func _physics_process(delta: float) -> void:
 			_load_at = to_local(c.global_position)
 			break_up("SPLINTERED!")
 			return
+	if _heavy_player() != null:
+		loaded = true   # You, in heavy armour (Player.is_heavy).
 	if loaded:
 		_load_at = to_local(_loaded_spot())
 		if not _warned:
@@ -176,7 +179,17 @@ func _warn(c: Color) -> void:
 	queue_redraw()
 	_badge.queue_redraw()
 
+## You, if you're on the boards in heavy armour.
+func _heavy_player() -> Node2D:
+	var p := get_tree().get_first_node_in_group("player") as Node2D
+	if p != null and not p.is_dead and p.has_method("is_heavy") and p.is_heavy() and area().has_point(p.global_position):
+		return p
+	return null
+
 func _loaded_spot() -> Vector2:
+	var hp := _heavy_player()
+	if hp != null:
+		return hp.global_position
 	for e in get_tree().get_nodes_in_group("enemy"):
 		if e.get("heavy") and area().has_point(e.global_position):
 			return e.global_position

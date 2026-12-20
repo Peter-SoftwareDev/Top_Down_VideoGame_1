@@ -562,6 +562,8 @@ func _run() -> void:
 	await _run_summary()
 	await _display_settings()
 	await _shots_over_braziers()
+	await _armour_pieces()
+	await _heavy_armour_boards()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -4630,3 +4632,112 @@ func _shots_over_braziers() -> void:
 			break
 	_check("bolts, arrows and stones fly over a brazier and leave it lit; yours catch fire in it",
 		torch.lit and lit_by == [true], [torch.lit, lit_by])
+
+## Armour is the pieces you wear: each soaks a blow (bronze and iron dent first, then go) and is
+## knocked off onto the floor, to be grabbed back; lost in a pit; back when the wave's cleared.
+## Heavy pieces shorten your roll.
+func _armour_pieces() -> void:
+	await _fresh()
+	var p = scene.get_node("Player")
+	p.god = false
+	p.health = p.max_health
+	p.equip("torso", 2)
+	p.equip("head", 3)
+	p.armor = p.armor_max
+	var hit := func(dmg: int) -> void:
+		p.invuln = 0.0
+		p.dodge_time = 0.0
+		p.take_damage(dmg, p.global_position + Vector2(-30, 0), 0.0)
+	_check("mail (1) and a bronze helm (2): three armour", p.armor == 3 and p.armor_max == 3, [p.armor, p.armor_max])
+	hit.call(1)
+	_check("a blow dents the bronze helm; it stays on", p.armor == 2 and p.gear().get("head", -1) == 3 and p.health == p.max_health, [p.armor, p.gear()])
+	hit.call(1)
+	await _step(1)
+	var flying: Array = get_nodes_in_group("gear_pickup").filter(func(g): return g.shed)
+	_check("the next knocks the mail off you", not p.gear().has("torso") and flying.size() == 1 and flying[0].slot == "torso"
+		and p.armor == 1 and p.armor_max == 3 and p.health == p.max_health, [p.gear(), flying.size(), p.armor, p.armor_max])
+	await _step(30)
+	var g: Node = flying[0]
+	var d: float = g.global_position.distance_to(p.global_position)
+	_check("...it flies off, away from the blow, and lands on the floor", d > 40.0 and g.global_position.x > p.global_position.x - 5.0, [d, g.global_position - p.global_position])
+	p.global_position = g.global_position
+	await _step(2)
+	_check("grab it back, and it's on you again, whole", p.pick_up() and p.gear().get("torso", -1) == 2 and p.armor == 2 and p.shed.is_empty(), [p.gear(), p.armor])
+	# A big blow: the piece is knocked off and the rest gets through.
+	p.equip("head", 1)
+	p.armor = p.armor_max
+	hit.call(3)
+	await _step(1)
+	_check("a hard blow knocks pieces off and the rest gets through", p.armor == 0 and p.health == p.max_health - 1, [p.armor, p.health])
+	await _step(30)
+	p.armor = p.armor_max   # The wave's cleared.
+	await _step(2)
+	_check("clearing the wave puts everything knocked off back on you", p.gear().get("torso", -1) == 2 and p.gear().get("head", -1) == 1
+		and p.armor == 2 and get_nodes_in_group("gear_pickup").filter(func(x): return x.shed).is_empty(), [p.gear(), p.armor])
+	# Knocked into a pit: gone.
+	var hz: Node2D = get_nodes_in_group("hazard")[0]
+	var pit_at: Vector2 = hz.global_position
+	p.global_position = pit_at + Vector2(0, -float(hz.get("size").y) * 0.5 - 70.0)
+	await _step(2)
+	if Fx.hazard_at(p, pit_at) != "":
+		p.equip("back", 1)
+		p.armor = p.armor_max
+		p.equip("torso", 2)
+		p.invuln = 0.0
+		p.dodge_time = 0.0
+		var before: int = p.armor_max
+		p.take_damage(1, p.global_position + Vector2(0, -60), 0.0)   # One piece goes...
+		var lost := ""
+		for slot in p.shed.keys():
+			lost = slot
+			p.shed[slot].global_position = pit_at
+			p.shed[slot]._fly = Vector2.ZERO
+		await _step(80)   # (The blow's hit-stop slows the flight.)
+		_check("a piece knocked into a pit is gone (and doesn't come back)", lost != "" and not p.shed.has(lost) and p.armor_max == before - 1, [lost, p.armor_max, before])
+		p.armor = p.armor_max
+	# Weight.
+	p.sprite.set_all_gear({"hands": 0})
+	p.armor = p.armor_max
+	var light: float = p.roll_scale()
+	p.equip("head", 3)
+	var one: float = p.roll_scale()
+	var one_heavy: bool = p.is_heavy()
+	p.equip("feet", 3)
+	_check("each bronze or iron piece shortens your roll; two make you heavy", light == 1.0 and one < light and p.roll_scale() < one
+		and not one_heavy and p.is_heavy(), [light, one, p.roll_scale()])
+	_check("the card says so: armour, and heavy", p.gear_change_text("torso", 3).begins_with("armour +2") and p.gear_change_text("torso", 3).contains("heavy"), p.gear_change_text("torso", 3))
+	p.sprite.set_all_gear({"hands": 0})
+	p.armor = p.armor_max
+	p.god = true
+	await _free_enemies()
+
+## Heavy armour on a rotten catwalk: it creaks and gives under you, like under a Gaoler.
+func _heavy_armour_boards() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	scene._load_floor(1)   # The Cistern.
+	await _step(10)
+	scene.wave_break = 1e9
+	var plank = get_nodes_in_group("plank")[0]
+	p.equip("torso", 2)
+	p.global_position = plank.global_position
+	p.velocity = Vector2.ZERO
+	await _step(20)
+	var light_ok: bool = not plank.warning() and not plank.broken
+	p.equip("torso", 3)
+	p.equip("feet", 3)
+	await _step(12)
+	var warned: bool = plank.warning() and not plank.broken
+	await _step(90)
+	_check("light armour crosses a rotten catwalk; in heavy armour it creaks, warns and gives under you",
+		light_ok and warned and (plank.broken or plank.giving > 0.0), [light_ok, warned, plank.broken, plank.giving])
+	await _step(60)
+	plank.rearm()
+	p.sprite.set_all_gear({"hands": 0})
+	p.armor = p.armor_max
+	await _step(4)
