@@ -21,6 +21,10 @@ const XBOW_SCENE = preload("res://scenes/Crossbowman.tscn")
 const SHIELD_SCENE = preload("res://scenes/Shieldbearer.tscn")
 const FURNACE_SCENE = preload("res://scenes/FurnaceHand.tscn")
 const TOUCHED_SCENE = preload("res://scenes/RiftTouched.tscn")
+## The late fighters (wave 16 on, and the fights after the victory): a reward for getting so far.
+const CHAMPION_SCENE = preload("res://scenes/Champion.tscn")
+const HUNTER_SCENE = preload("res://scenes/PaleHunter.tscn")
+const HOLLOWED_SCENE = preload("res://scenes/Hollowed.tscn")
 ## The bosses, at waves 5, 10, 15 and 20. The Pit Master is the last fight of the run.
 const GAOLWARDEN = preload("res://scripts/Gaolwarden.gd")
 const SLUICE_MOTHER = preload("res://scripts/SluiceMother.gd")
@@ -150,7 +154,7 @@ const FLOOR_CAP_BASE := 8
 const FLOOR_CAP_MAX := 12
 ## Pay weights of the reserves (the same as each type's pay_weight), so the wave's purse is
 ## split fairly before they've arrived.
-const RESERVE_WEIGHT := {"Enemy": 1.0, "Hound": 0.7, "Shieldbearer": 1.5, "Crossbowman": 1.2, "Gaoler": 2.5, "FurnaceHand": 1.6, "RiftTouched": 1.6}
+const RESERVE_WEIGHT := {"Enemy": 1.0, "Hound": 0.7, "Shieldbearer": 1.5, "Crossbowman": 1.2, "Gaoler": 2.5, "FurnaceHand": 1.6, "RiftTouched": 1.6, "Champion": 2.4, "PaleHunter": 1.6, "Hollowed": 3.0}
 var reserve: Array = []
 const CHAIN_TIME := 3.0          # Kill again within this to keep the chain going.
 ## The break between waves: time to buy at the racks, spend in the upgrade trees and learn the
@@ -456,6 +460,12 @@ func _wave_roster(n: int) -> Array:
 	if n % 3 == 1: r.append(GAOLER_SCENE)
 	for i in n / 4: r.append(FURNACE_SCENE)
 	for i in (n - 3) / 4: r.append(TOUCHED_SCENE)
+	# The last floor and beyond: champions, Pale Hunters and the Hollowed, more as it goes on.
+	if n >= 16:
+		for i in 1 + (n - 16) / 3: r.append(CHAMPION_SCENE)
+		for i in 1 + (n - 16) / 2: r.append(HUNTER_SCENE)
+	if n >= 17:
+		for i in 1 + (n - 17) / 4: r.append(HOLLOWED_SCENE)
 	return r
 
 ## Between waves: the upgrade trees. They don't stop the game: walk about and buy at the racks.
@@ -524,6 +534,10 @@ func _spawn_wave() -> void:
 	var cap := floor_cap()
 	if roster.size() > cap:
 		roster.shuffle()   # A mix on the floor and a mix in reserve (big waves have no boss).
+		# The late fighters are the wave's reward for getting this far: on the floor from the start.
+		var late := roster.filter(func(x): return x == CHAMPION_SCENE or x == HUNTER_SCENE or x == HOLLOWED_SCENE)
+		var rest := roster.filter(func(x): return not (x == CHAMPION_SCENE or x == HUNTER_SCENE or x == HOLLOWED_SCENE))
+		roster = late + rest
 	for i in roster.size():
 		if i >= cap and roster[i] is PackedScene:
 			reserve.append(roster[i])   # They'll come in as the others fall.
@@ -547,6 +561,7 @@ func _spawn_wave() -> void:
 		if boss:
 			_announce_boss(e)
 	wave_alive = roster.size()
+	_introduce_late_fighters(roster)
 	_share_pool()
 	# Some of them have a character of their own (none on wave 1; more as the waves go on).
 	var fighters := []
@@ -558,6 +573,23 @@ func _spawn_wave() -> void:
 		squad.wave_started(fighters.size() + reserve.size())
 	if level != null and events != null:
 		events.wave_started(wave, BOSS_WAVES.has(wave))
+
+## The first time each late fighter turns up in a run, a tip on how to beat him.
+const LATE_TIPS := {
+	"Champion": ["A SWORN CHAMPION: he parries any blow from the front.\nKick him off his feet, then cut him.", ""],
+	"PaleHunter": ["PALE HUNTERS throw nets: caught, you can't roll.\nRoll through the throw, or keep cover between you.", ""],
+	"Hollowed": ["THE HOLLOWED: stuns barely hold him and blades wear him down slowly.\nKick him into the room: pits, water, fire.", ""],
+}
+var _late_seen := {}
+func _introduce_late_fighters(roster: Array) -> void:
+	for sc in roster:
+		if not sc is PackedScene:
+			continue
+		var kind: String = (sc as PackedScene).resource_path.get_file().get_basename()
+		if LATE_TIPS.has(kind) and not _late_seen.has(kind):
+			_late_seen[kind] = true
+			hud.show_hint(LATE_TIPS[kind][0], "", 10.0)
+			return   # One at a time; the next wave introduces the next.
 
 ## How many may be on the floor at once this wave (the rest wait in reserve).
 func floor_cap() -> int:
@@ -638,7 +670,14 @@ func kill_multiplier(cause: String) -> float:
 	if player.upgrades.has("bloodsport") and (cause == "pit" or cause == "water" or cause == "crush"):
 		mult *= 1.5
 	mult *= minf(1.0 + CHAIN_STEP * (chain - 1), CHAIN_MAX)
-	return minf(mult, MULT_MAX)
+	mult = minf(mult, MULT_MAX)
+	# Tier V: the crowd pays a legend more (on top of the cap).
+	if player.upgrades.has("legend"):
+		mult *= 1.25
+	mult *= 1.0 + 0.06 * int(player.upgrades.get("fame", 0))
+	if cause == "fire" or cause == "steam" or cause == "shock":
+		mult *= 1.0 + 0.08 * int(player.upgrades.get("elementalist", 0))
+	return mult
 
 func _announce_boss(b: Node) -> void:
 	hud.announce_boss(b.boss_name, b.boss_title)
@@ -727,6 +766,10 @@ func _on_enemy_died(enemy: Node, cause: String) -> void:
 	best_chain = maxi(best_chain, chain)
 	chain_timer = CHAIN_TIME + chain_bonus
 	_kill_upgrades(enemy)
+	# Elemental fury: the room's kills give you a kick back.
+	if player.upgrades.has("stormheart") and cause in ["fire", "steam", "shock", "pit", "water"] \
+			and player.charges < player.secondary_max_charges:
+		player.charges += 1
 	_challenge_kill(cause)
 	# A boss pays a flat purse; everyone else their share of the pool, with style.
 	var points: int = enemy.bounty if boss else roundi(enemy.pay * kill_multiplier(cause))
@@ -777,6 +820,10 @@ func _wave_cleared() -> void:
 		player.health += 1   # Field dressing.
 		player.health_changed.emit(player.health, player.max_health)
 		Fx.popup(player, player.global_position + Vector2(0, -80), "+1 field dressing", Color(0.6, 1.0, 0.6))
+	if player.upgrades.has("unbreakable") and player.health < player.max_health:
+		player.health = mini(player.health + 2, player.max_health)   # Unbreakable.
+		player.health_changed.emit(player.health, player.max_health)
+		Fx.popup(player, player.global_position + Vector2(0, -98), "+2 unbreakable", Color(0.6, 1.0, 0.6))
 	if cage_due and level != null and level.cage() != null:
 		level.cage().call_down()
 		hud.announce_boss("THE CAGE IS COMING DOWN", "Step in and ride it to the next floor")
@@ -790,6 +837,8 @@ func _wave_cleared() -> void:
 ## A boss is down: its helpers scatter, you're patched up, and after the Pit Master, it's over.
 func _boss_down(b: Node) -> void:
 	bosses_down += 1
+	player.capstone_slots = mini(player.capstone_slots + 1, UpgradeTree.MAX_CAPSTONES)
+	Fx.popup(player, player.global_position + Vector2(0, -122), "A NEW CAPSTONE", Color(1.0, 0.9, 0.5))
 	for m in get_tree().get_nodes_in_group("minion"):
 		if not m.is_dying():
 			m.flee.call_deferred()   # After the boss itself has left the wave.

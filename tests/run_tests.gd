@@ -423,10 +423,15 @@ func _run() -> void:
 	tree.buy("charge")
 	scene.wave = 11
 	_check("Spare boots adds a kick charge", p.secondary_max_charges == charges0 + 1)
-	_check("tier III opens later still", tree.buy("wallslam") and tree.price_of("chargekick") == 750, tree.price_of("chargekick"))
+	_check("tier III opens later still", tree.buy("wallslam"), tree.price_of("wallslam"))
+	_check("no capstone before you've beaten a boss", tree.price_of("chargekick") == -1, tree.price_of("chargekick"))
+	p.capstone_slots = 1   # (A boss down.)
 	_check("a capstone is a new ability (Haymaker)...", tree.buy("chargekick") and p.upgrades.has("chargekick"))
 	p.upgrades["hearty"] = 1; p.upgrades["step"] = 1; p.upgrades["ironskin"] = 1; p.upgrades["dressing"] = 1; p.upgrades["rollkick"] = 1
-	_check("...and only ONE capstone per run", tree.price_of("laststand") == -1 and not tree.buy("doubledodge"), tree.price_of("laststand"))
+	_check("...one per boss beaten: with one boss down, no second", tree.price_of("laststand") == -1 and not tree.buy("doubledodge"), tree.price_of("laststand"))
+	p.capstone_slots = 2
+	_check("...beat another and a second capstone opens", tree.price_of("laststand") == 700, tree.price_of("laststand"))
+	p.capstone_slots = 0
 	for u in ["hearty", "step", "ironskin", "dressing", "rollkick", "wallslam", "chargekick"]:
 		p.upgrades.erase(u)   # Keep the rest of these checks plain.
 	scene.wave = 1
@@ -566,6 +571,8 @@ func _run() -> void:
 	await _hounds_bark()
 	await _trees_tab_key()
 	await _armour_hud()
+	await _tier_five()
+	await _late_fighters()
 	await _ambience()
 	await _armour_pieces()
 	await _heavy_armour_boards()
@@ -3994,6 +4001,118 @@ func _armour_hud() -> void:
 	_check("the HUD shows a picture per armour piece, and keeps one knocked off (to pick up again)",
 		before == 2 and after == 2 and p.shed.has("torso"), [before, after, p.shed.keys()])
 	p.god = true
+
+## Tier V (wave 16 on): a new perk per tree that doesn't wait on a capstone, then a mastery you
+## can buy again and again, dearer each rank.
+func _tier_five() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	scene.wave = 15
+	scene.purse = 20000
+	scene._open_draft()
+	await _step(3)
+	var tree: Node = null
+	for n in scene.get_children():
+		if n.has_signal("bought"):
+			tree = n
+	for u in ["kick1", "hobnails", "charge", "sweep"]:
+		p.upgrades[u] = 3 if u == "kick1" else (2 if u == "charge" else 1)
+	_check("tier V waits for wave 16", tree.price_of("thunderfoot") == -1, tree.price_of("thunderfoot"))
+	scene.wave = 16
+	_check("...then opens without a capstone above it (they're earned from bosses)", tree.price_of("thunderfoot") == 900 and p.capstone_slots == 0, tree.price_of("thunderfoot"))
+	var charges0: int = p.secondary_max_charges
+	tree.buy("thunderfoot")
+	_check("Thunderfoot: another kick charge, and they come back faster", p.secondary_max_charges == charges0 + 1 and p.kick_cd_mult < 1.0, [p.secondary_max_charges, p.kick_cd_mult])
+	var kf: float = p.kick_force
+	var prices := []
+	for i in 3:
+		prices.append(tree.price_of("kickmastery"))
+		tree.buy("kickmastery")
+	_check("a mastery can be bought again and again, dearer each time", prices == [500, 700, 900] and p.upgrades.get("kickmastery", 0) == 3 and p.kick_force > kf * 1.18, [prices, p.kick_force / kf])
+	var m0: float = scene.kill_multiplier("blade")
+	p.upgrades["legend"] = 1
+	p.upgrades["fame"] = 2
+	_check("Legend of the Pit and Fame: kills pay more", is_equal_approx(scene.kill_multiplier("blade"), m0 * 1.25 * 1.12), [m0, scene.kill_multiplier("blade")])
+	for u in ["kick1", "hobnails", "charge", "sweep", "thunderfoot", "kickmastery", "legend", "fame"]:
+		p.upgrades.erase(u)
+	scene.toggle_trees()
+	await _step(2)
+
+## The late fighters (wave 16 on): a Sworn champion parries until he's knocked off his feet, a
+## Pale Hunter's net tangles you, the Hollowed shrugs off stuns but can be kicked about.
+func _late_fighters() -> void:
+	await _fresh()
+	Engine.time_scale = 1.0
+	var p = scene.get_node("Player")
+	p.god = true
+	p.weapon = "rusty"
+	var r16: Array = scene._wave_roster(16).map(func(x): return x.resource_path.get_file().get_basename())
+	var r17: Array = scene._wave_roster(17).map(func(x): return x.resource_path.get_file().get_basename())
+	var r12: Array = scene._wave_roster(12).map(func(x): return x.resource_path.get_file().get_basename())
+	_check("wave 16 brings champions and Pale Hunters, 17 the Hollowed too; none before",
+		r16.has("Champion") and r16.has("PaleHunter") and r17.has("Hollowed") and not r12.has("Champion") and not r12.has("Hollowed"), [r16, r17])
+	# The champion.
+	var c = load("res://scenes/Champion.tscn").instantiate()
+	c.position = Vector2(1250, 260)
+	scene.get_node("Enemies").add_child(c)
+	await _step(2)
+	c.start_hunting()
+	c.set_physics_process(false)
+	c.facing = Vector2.LEFT
+	c._set_state(c.State.ALERT)
+	p.global_position = c.global_position + Vector2(-40, 0)
+	p.aim = Vector2.RIGHT
+	var hp: int = c.health
+	p.primary_cd = 0.0
+	p.use_primary()
+	await _step(20)
+	_check("a Sworn champion parries a blow from the front", c.health == hp, [hp, c.health])
+	c._set_state(c.State.ALERT)   # (His answer to the parry would be parried in turn: not this test.)
+	c._lose_footing(Vector2.RIGHT, false)
+	c.facing = Vector2.LEFT
+	p.primary_cd = 0.0
+	p.combo_step = 0
+	p.use_primary()
+	await _step(20)
+	_check("...knocked off his feet, he can be cut", c.health < hp, [hp, c.health])
+	c.queue_free()
+	# The Pale Hunter's net.
+	var h = load("res://scenes/PaleHunter.tscn").instantiate()
+	h.position = Vector2(1250, 260)
+	scene.get_node("Enemies").add_child(h)
+	await _step(2)
+	h.start_hunting()
+	p.global_position = h.global_position + Vector2(-200, 0)
+	p.manacled = 0.0
+	var net: Node2D = load("res://scripts/Net.gd").new()
+	net.position = h.global_position
+	net.target = p.global_position
+	net.thrower = h
+	scene.add_child(net)
+	for i in 60:
+		await physics_frame
+		if p.manacled > 0.0:
+			break
+	_check("a Pale Hunter's net tangles you: slowed, no rolling", p.manacled > 0.0, p.manacled)
+	_check("...and he rushes in", h._rush_t > 0.0, h._rush_t)
+	h.queue_free()
+	# The Hollowed.
+	var w = load("res://scenes/Hollowed.tscn").instantiate()
+	w.position = Vector2(1250, 260)
+	scene.get_node("Enemies").add_child(w)
+	await _step(2)
+	w.start_hunting()
+	w.apply_knockback(Vector2.RIGHT * 600.0, 2.0)
+	_check("the Hollowed can be kicked about (unlike a Gaoler)", w.knock_velocity.length() > 300.0, w.knock_velocity)
+	_check("...but stuns barely hold him", w.pending_stun <= 0.6, w.pending_stun)
+	_check("...and he takes a lot of cutting", w.max_health >= 10, w.max_health)
+	w.queue_free()
+	await _step(2)
 
 func _guard_arms() -> void:
 	MainScript.use_test_room = false

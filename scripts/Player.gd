@@ -135,6 +135,8 @@ var combo_step := 0
 ## Combat branch: the weapon in hand, and upgrades taken (id -> times taken).
 var weapon := "rusty"
 var upgrades := {}
+## Capstones you may take: one per boss beaten (UpgradeTree.capstone_slots; Main sets it).
+var capstone_slots := 0
 ## Hotbar: weapons and throwables you own, in the order you got them. 1-9 / mouse wheel.
 var owned: Array[String] = ["rusty"]
 ## The weapon the last purchase replaced ("" if none): it goes back on its rack.
@@ -333,8 +335,10 @@ func secondary_name() -> String:
 func primary_ready() -> float:
 	return 1.0 - clampf(primary_cd / maxf(_last_cd, 0.01), 0.0, 1.0)
 
+## Thunderfoot: kick charges come back faster.
+var kick_cd_mult := 1.0
 func _secondary_cooldown() -> float:
-	return SHOVE_COOLDOWN
+	return SHOVE_COOLDOWN * kick_cd_mult
 
 ## Progress towards the next charge (1.0 when all charges are full).
 func secondary_ready() -> float:
@@ -1675,6 +1679,18 @@ func apply_upgrade(id: String) -> void:
 	match id:
 		"kick1":
 			kick_force *= 1.17
+		"thunderfoot":
+			secondary_max_charges += 1
+			charges = secondary_max_charges
+			kick_cd_mult *= 0.7
+		"kickmastery":
+			kick_force *= 1.06
+		"unbreakable":
+			max_health += 2
+			health = mini(health + 2, max_health)
+		"toughness":
+			max_health += 1
+			health = mini(health + 1, max_health)
 		"charge":
 			secondary_max_charges += 1
 			charges = secondary_max_charges

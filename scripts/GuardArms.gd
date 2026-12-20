@@ -44,6 +44,8 @@ const PROFILES := {
 const ARMS := {
 	"Enemy": [["sword", 6.0, 1], ["spear", 2.0, 3], ["axe", 1.5, 4], ["cudgel", 1.5, 2], ["mace", 1.0, 6]],
 	"Shieldbearer": [["sword", 3.0, 1], ["spear", 2.0, 1]],
+	"Champion": [["sword", 1.0, 1]],
+	"PaleHunter": [["spear", 1.0, 1]],
 	"Crossbowman": [["crossbow", 1.0, 1]],
 	"Gaoler": [["club", 1.0, 1]],
 	"FurnaceHand": [["hammer", 1.0, 1], ["tongs", 1.0, 1]],

@@ -21,11 +21,15 @@ signal closed
 
 ## A node is {id, name, desc, price, tier}, plus optional:
 ##   ranks    bought more than once (price is then a list, one per rank): small, steady gains
-##   capstone the big new ability at the end of a tree. ONLY ONE CAPSTONE PER RUN.
+##   capstone the big new ability at the end of a tree. One per boss you've beaten (the player's
+##            capstone_slots, at most four): beat a boss, earn another.
 ## A fork is {"fork": [node, node]}: take one and the other closes for the run.
 ## A step opens once you own at least one rank of the step above it, and deeper tiers open
 ## only as the run goes on (see TIER_WAVE): you can't rush a tree on the first floor.
-const TIER_WAVE := {1: 0, 2: 2, 3: 6, 4: 11}
+const TIER_WAVE := {1: 0, 2: 2, 3: 6, 4: 11, 5: 16}
+## Tier V, the last floor and beyond: a new perk in each tree (no capstone needed above it),
+## then a mastery you can buy again and again, each rank dearer ("repeat": price is
+## {base, step}: base + step x ranks owned).
 const TREES := [
 	{"title": "KICK", "sub": "your kick", "nodes": [
 		{"id": "kick1", "name": "Stronger kick", "desc": "+17% kick force per rank.", "price": [120, 190, 280], "ranks": 3, "tier": 1},
@@ -39,6 +43,8 @@ const TREES := [
 		{"fork": [
 			{"id": "chargekick", "name": "Haymaker", "desc": "NEW: hold kick to wind up (up to 1 s), release for up to 2.5x force that smashes shields and wounds.", "price": 750, "tier": 4, "capstone": true},
 			{"id": "earthshaker", "name": "Earthshaker", "desc": "NEW: a kick that hits nobody stamps the ground: everyone close is knocked off their feet.", "price": 750, "tier": 4, "capstone": true}]},
+		{"id": "thunderfoot", "name": "Thunderfoot", "desc": "+1 kick charge, and your charges come back 30% faster.", "price": 900, "tier": 5},
+		{"id": "kickmastery", "name": "Kick mastery", "desc": "+6% kick force per rank. No limit.", "price": {"base": 500, "step": 200}, "ranks": 99, "repeat": true, "tier": 5},
 	]},
 	{"title": "SURVIVE", "sub": "staying alive", "nodes": [
 		{"id": "hearty", "name": "Hearty", "desc": "+1 max health and heal 2, per rank.", "price": [150, 260, 400], "ranks": 3, "tier": 1},
@@ -53,6 +59,8 @@ const TREES := [
 		{"fork": [
 			{"id": "laststand", "name": "Last stand", "desc": "NEW: on your last point of health you hit twice as hard and move 25% faster.", "price": 700, "tier": 4, "capstone": true},
 			{"id": "doubledodge", "name": "Double dodge", "desc": "NEW: two dodges back to back before the cooldown.", "price": 700, "tier": 4, "capstone": true}]},
+		{"id": "unbreakable", "name": "Unbreakable", "desc": "+2 max health, and heal 2 at the end of every wave.", "price": 900, "tier": 5},
+		{"id": "toughness", "name": "Toughness", "desc": "+1 max health per rank. No limit.", "price": {"base": 600, "step": 300}, "ranks": 99, "repeat": true, "tier": 5},
 	]},
 	{"title": "CROWD", "sub": "points and style", "nodes": [
 		{"id": "showman", "name": "Showman", "desc": "Kill chains last 1 s longer per rank.", "price": [130, 220], "ranks": 2, "tier": 1},
@@ -67,6 +75,8 @@ const TREES := [
 		{"fork": [
 			{"id": "favourite", "name": "Crowd favourite", "desc": "NEW: once per floor, a killing blow leaves you standing on 2 (the crowd won't let you die).", "price": 750, "tier": 4, "capstone": true},
 			{"id": "showstopper", "name": "Showstopper", "desc": "NEW: every 5-kill chain refills your kicks and dodge and readies a critical hit.", "price": 750, "tier": 4, "capstone": true}]},
+		{"id": "legend", "name": "Legend of the Pit", "desc": "Every kill pays 25% more.", "price": 900, "tier": 5},
+		{"id": "fame", "name": "Fame", "desc": "Every kill pays 6% more per rank. No limit.", "price": {"base": 500, "step": 200}, "ranks": 99, "repeat": true, "tier": 5},
 	]},
 	{"title": "ELEMENTS", "sub": "fire, steam, lightning", "nodes": [
 		{"id": "asbestos", "name": "Asbestos", "desc": "Burning hurts you 35% less often per rank.", "price": [150, 250], "ranks": 2, "tier": 1},
@@ -78,6 +88,8 @@ const TREES := [
 		{"fork": [
 			{"id": "stormcaller", "name": "Stormcaller", "desc": "NEW: every 4th kill calls Rift lightning down on the nearest guard.", "price": 750, "tier": 4, "capstone": true},
 			{"id": "flametipped", "name": "Flame-tipped", "desc": "NEW: every bow and crossbow shot flies alight.", "price": 750, "tier": 4, "capstone": true}]},
+		{"id": "stormheart", "name": "Elemental fury", "desc": "A kill by fire, steam, lightning, a pit or water gives you back a kick charge.", "price": 900, "tier": 5},
+		{"id": "elementalist", "name": "Elementalist", "desc": "Fire, steam and lightning kills pay 8% more per rank. No limit.", "price": {"base": 500, "step": 200}, "ranks": 99, "repeat": true, "tier": 5},
 	]},
 ]
 
@@ -101,12 +113,14 @@ static func ranks_of(option: Dictionary) -> int:
 ## The price of the next rank of `option` for this player.
 static func next_price(p: Node, option: Dictionary) -> int:
 	var pr = option.price
+	if pr is Dictionary:   # A mastery: dearer each rank.
+		return int(pr.base) + int(pr.step) * int(p.upgrades.get(option.id, 0))
 	if pr is Array:
 		return pr[clampi(p.upgrades.get(option.id, 0), 0, pr.size() - 1)]
 	return pr
 
 ## The state of one option: "owned" (every rank), "other" (the other branch was taken),
-## "capstone" (you've taken another capstone), "locked" (take the step above first),
+## "capstone" (every capstone slot is used: beat another boss), "locked" (take the step above first),
 ## "tier" (not this early in the run), or "open".
 static func node_state(p: Node, tree: Dictionary, index: int, option: Dictionary, wave: int = 999) -> String:
 	var id: String = option.id
@@ -117,22 +131,43 @@ static func node_state(p: Node, tree: Dictionary, index: int, option: Dictionary
 		for o in step.fork:
 			if o.id != id and p.upgrades.has(o.id):
 				return "other"   # The other branch was taken.
-	if option.get("capstone", false) and p.upgrades.has(id) == false and capstone_taken(p) != "":
+	if option.get("capstone", false) and p.upgrades.has(id) == false and capstones_taken(p).size() >= capstone_slots(p):
 		return "capstone"
-	if index > 0 and not _step_taken(p, tree.nodes[index - 1]):
+	if index > 0 and not _step_taken(p, _step_before(tree, index)):
 		return "locked"
 	if wave < TIER_WAVE.get(option.get("tier", 1), 0):
 		return "tier"
 	return "open"
 
-## The capstone you've taken this run, or "".
-static func capstone_taken(p: Node) -> String:
+## The capstones you've taken this run.
+static func capstones_taken(p: Node) -> Array:
+	var out := []
 	for t in TREES:
 		for step in t.nodes:
 			for o in (step.fork if step.has("fork") else [step]):
 				if o.get("capstone", false) and p.upgrades.has(o.id):
-					return o.id
-	return ""
+					out.append(o.id)
+	return out
+
+## How many capstones you may take: one per boss beaten, at most MAX_CAPSTONES.
+const MAX_CAPSTONES := 4
+static func capstone_slots(p: Node) -> int:
+	var n = p.get("capstone_slots")
+	return clampi(int(n) if n != null else 0, 0, MAX_CAPSTONES)
+
+## The step that has to be taken before step `index`: the one above it, passing over a capstone
+## (capstones are earned from bosses; what's below one doesn't wait for it).
+static func _step_before(tree: Dictionary, index: int) -> Dictionary:
+	var i := index - 1
+	while i > 0 and _is_capstone_step(tree.nodes[i]):
+		i -= 1
+	return tree.nodes[i]
+
+static func _is_capstone_step(step: Dictionary) -> bool:
+	for o in (step.fork if step.has("fork") else [step]):
+		if o.get("capstone", false):
+			return true
+	return false
 
 static func _step_taken(p: Node, step: Dictionary) -> bool:
 	if step.has("fork"):
@@ -220,6 +255,10 @@ const SYMBOLS := {
 	"asbestos": ["flame", "shield", ""], "pyromaniac": ["flame", "coin", ""], "kindling": ["flame", "boot", ""],
 	"insulated": ["bolt", "shield", ""], "bandolier": ["firepot", "plus", ""], "stormcaller": ["bolt", "skull", ""],
 	"flametipped": ["bow", "flame", ""],
+	"thunderfoot": ["boot", "bolt", ""], "kickmastery": ["boot", "plus", "+6%"],
+	"unbreakable": ["heart", "shield", ""], "toughness": ["heart", "plus", "+1"],
+	"legend": ["crowd", "coin", ""], "fame": ["coin", "plus", "+6%"],
+	"stormheart": ["flame", "boot", "+1"], "elementalist": ["bolt", "coin", "+8%"],
 }
 const TREE_ICON := {"KICK": "boot", "SURVIVE": "heart", "CROWD": "crowd", "ELEMENTS": "flame"}
 const TILE := Vector2(58, 50)
@@ -258,6 +297,24 @@ func _build() -> void:
 	column.add_child(head)
 	head.add_child(_icon_rect("coin", 1.4))
 	head.add_child(_label("%d" % main.purse, 26, Color(1.0, 0.85, 0.4)))
+	# Capstones: a star for each one you may take (one per boss beaten): gold while it's yours
+	# to spend, dim once spent.
+	var slots := capstone_slots(player)
+	if slots > 0:
+		var taken := capstones_taken(player).size()
+		var stars := HBoxContainer.new()
+		stars.add_theme_constant_override("separation", 0)
+		stars.tooltip_text = "Capstones: one for each boss you've beaten"
+		for i in slots:
+			stars.add_child(_tinted_icon("star", 0.9, Color(0.42, 0.38, 0.32) if i < taken else Color(1.0, 0.85, 0.35)))
+		var back := PanelContainer.new()
+		var box := _box(Color(0.06, 0.055, 0.05, 0.92), Color(0.75, 0.62, 0.35, 0.6))
+		box.set_content_margin_all(3)
+		back.add_theme_stylebox_override("panel", box)
+		back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		back.tooltip_text = stars.tooltip_text
+		back.add_child(stars)
+		head.add_child(back)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)
@@ -352,7 +409,7 @@ func _build() -> void:
 func _legend() -> Control:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 6)
-	for pair in [["lock", "take the one above first"], ["hourglass", "later in the run"], ["star", "capstone: one per run"]]:
+	for pair in [["lock", "take the one above first"], ["hourglass", "later in the run"], ["star", "capstone: one per boss beaten"]]:
 		h.add_child(_icon_rect(pair[0], 0.8))
 		h.add_child(_label(pair[1] + "     ", 12, Color(0.62, 0.6, 0.55)))
 	h.add_child(_label("A fork: pick one side.", 12, Color(0.62, 0.6, 0.55)))
@@ -557,11 +614,13 @@ func _option_button(t: Dictionary, i: int, o: Dictionary) -> Button:
 	match st:
 		"owned": tail = "Taken"
 		"other": tail = "Closed: you took the other side"
-		"capstone": tail = "Closed: one capstone per run"
+		"capstone": tail = "Beat another boss for another capstone"
 		"locked": tail = "%d   (take the one above first)" % price
 		"tier": tail = "%d   (opens after wave %d)" % [price, TIER_WAVE[o.get("tier", 1)]]
 		_: tail = "%d" % price if price <= main.purse else "%d   (%d short)" % [price, price - main.purse]
 	var title: String = o.name + ("   (rank %d of %d)" % [mini(have + (0 if st == "owned" else 1), ranks), ranks] if ranks > 1 else "")
+	if o.get("repeat", false):
+		title = o.name + ("   (rank %d)" % (have + 1))
 	if cap:
 		title += "   (capstone)"
 	var desc: String = String(o.desc).replace("NEW: ", "")
@@ -593,7 +652,12 @@ func _tile(sym: Array, st: String, price: int, can: bool, cap: bool, have: int =
 			tint = Color(1, 1, 1, 0.75)
 		_draw_symbol(b, sym, c, 1.3, tint)
 		# Rank pips along the top.
-		if ranks > 1:
+		if ranks > 9:
+			if have > 0:   # A mastery: how many ranks, as a number.
+				var f2 := ThemeDB.fallback_font
+				var t2 := "x%d" % have
+				b.draw_string(f2, Vector2(b.size.x * 0.5 - f2.get_string_size(t2, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x * 0.5, 10), t2, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, GREEN)
+		elif ranks > 1:
 			for r in ranks:
 				var px := b.size.x * 0.5 + (r - (ranks - 1) * 0.5) * 8.0
 				b.draw_circle(Vector2(px, 6), 2.6, GREEN if r < have else Color(0.3, 0.29, 0.28))
