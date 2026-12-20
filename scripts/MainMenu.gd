@@ -20,10 +20,23 @@ var _first: Button
 var _cam: Camera2D
 var _t := 0.0
 
+## The menu plays the chosen soundtrack quietly: its drone, bass and tune, no drums. With no
+## fight to follow, the music keeps the mix it's given. Picking a soundtrack in Options swaps
+## it here too.
+const MENU_MIX := {"drone": 1.0, "drums": 0.0, "pulse": 0.55, "lead": 0.7}
+var music: Node
+
+func _start_music() -> void:
+	music = MusicScript.new()
+	music.name = "MenuMusic"
+	music.target = MENU_MIX.duplicate()
+	add_child(music)
+
 func _ready() -> void:
 	Controls.apply_saved()
 	Display.apply_saved()
 	MusicScript.apply_bus_volume()
+	_start_music()
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST   # Crisp pixel icons.

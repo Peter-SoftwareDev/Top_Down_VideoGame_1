@@ -166,6 +166,9 @@ var hold_time := 2.0
 var held_by: Node = null
 var _held_t := 0.0
 var thrown_t := 0.0
+## Being carried by a sluice's current (seconds left): he slides with the water, so walls and
+## friends he bumps into don't slam or chain him.
+var current_t := 0.0
 ## How high a held man is lifted off his shadow, in pixels.
 const HELD_RAISE := 6.0
 var drops_blade := true
@@ -421,6 +424,18 @@ func apply_knockback(impulse: Vector2, stun: float, impact: bool = false) -> voi
 		return
 	_apply_push(impulse * knock_scale, stun)
 
+## A sluice's current carries him along: water, not a blow, so no stagger, no broken guard,
+## and heavy or not, he goes with it (bosses have their own say). Called every frame he's in
+## the surge; he's only pushed again once he's slowed.
+const CARRY_STUN := 0.8
+func carry(push: Vector2) -> void:
+	if state == State.DYING or held_by != null:
+		return
+	current_t = 0.3
+	if state == State.KNOCKED and knock_velocity.dot(push.normalized()) >= push.length() * 0.6:
+		return
+	_apply_push(push, CARRY_STUN)
+
 func _apply_push(impulse: Vector2, stun: float) -> void:
 	if state == State.STUNNED:
 		impulse *= STUNNED_KNOCK_BONUS
@@ -452,6 +467,7 @@ func _physics_process(delta: float) -> void:
 	_flinch = _flinch.move_toward(Vector2.ZERO, FLINCH_DECAY * delta)
 	crush_t = maxf(crush_t - delta, 0.0)
 	thrown_t = maxf(thrown_t - delta, 0.0)
+	current_t = maxf(current_t - delta, 0.0)
 	if frozen_t > 0.0:
 		frozen_t = maxf(frozen_t - delta, 0.0)
 		if frozen_t > 0.0:
@@ -1028,7 +1044,9 @@ func _do_knocked(delta: float) -> void:
 				thing.shot(self)
 			elif thing.has_method("kicked") and thing.is_in_group("torch"):
 				thing.kicked(knock_velocity, self)
-		if other is Node and other.has_method("apply_knockback"):
+		# In a sluice's current everyone is carried already: bumping into each other there
+		# isn't a chain (no bowling each other out over the channel's sides).
+		if other is Node and other.has_method("apply_knockback") and current_t <= 0.0:
 			if other != self and not knock_hits.has(other) and not other.is_dying():
 				knock_hits.append(other)
 				other.apply_knockback(knock_velocity * CHAIN_TRANSFER, 0.4, true)
@@ -1044,7 +1062,7 @@ func _do_knocked(delta: float) -> void:
 				if other.is_in_group("enemy"):
 					Fx.popup(other, other.global_position + Vector2(0, -28), "CHAIN", Color(1.0, 0.6, 0.25))
 					Sfx.play(other, "hit_blunt", Vector2.INF, -2.0)
-		elif other is StaticBody2D and speed_before >= WALL_SLAM_SPEED and not slammed:
+		elif other is StaticBody2D and speed_before >= WALL_SLAM_SPEED and not slammed and current_t <= 0.0:
 			slammed = true
 			pending_stun = maxf(pending_stun, WALL_SLAM_STUN)
 			_lose_footing(Vector2.ZERO, false, pending_stun)

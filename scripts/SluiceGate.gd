@@ -23,6 +23,7 @@ const HINT_RANGE := 190.0
 
 const SURGE_SPEED := 560.0
 const PUSH := 620.0
+const STEER := 320.0   # Most sideways push the current gives, towards the channel's middle.
 const CURRENT_TIME := 1.6   # After the front reaches the end, the current still runs this long.
 const FLOOD_TIME := 7.0
 
@@ -124,6 +125,7 @@ func _physics_process(delta: float) -> void:
 func _sweep() -> void:
 	var r := _world_rect.grow(8.0)
 	var origin := global_position
+	var across := Vector2(-flow.y, flow.x)
 	# Everyone the water has reached is carried along by the current until they're out of
 	# the channel (or under the water at its end).
 	for b in get_tree().get_nodes_in_group("pushable"):
@@ -135,10 +137,21 @@ func _sweep() -> void:
 		var along := (p - origin).dot(flow)
 		if along > _front:
 			continue
-		var kv = b.get("knock_velocity")
-		if kv is Vector2 and kv.dot(flow) >= PUSH * 0.6:
-			continue
-		b.apply_knockback(flow * PUSH, 1.0, true)
+		# The water funnels in towards the middle of the channel, so nobody is pinned against
+		# the end of a side wall where the channel narrows (the current would hold him there).
+		var off := (p - _world_rect.get_center()).dot(across)
+		var push := flow * PUSH - across * clampf(off * 6.0, -STEER, STEER)
+		if b.is_in_group("boss"):
+			# A boss takes the surge once, on his own terms (braced, staggered...).
+			if not _swept.has(b):
+				b.apply_knockback(push, 0.6, false)
+		elif b.has_method("carry"):
+			b.carry(push)   # Water, not a blow: no stagger, no slams, heavy or not.
+		else:
+			var kv = b.get("knock_velocity")
+			if kv is Vector2 and kv.dot(flow) >= PUSH * 0.6:
+				continue
+			b.apply_knockback(push, 1.0, true)
 		if not _swept.has(b):
 			_swept.append(b)
 			Fx.ring(self, p, 20.0, Color(0.7, 0.88, 1.0, 0.9))

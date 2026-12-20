@@ -562,6 +562,7 @@ func _run() -> void:
 	await _run_summary()
 	await _display_settings()
 	await _shots_over_braziers()
+	await _sluice_crowd()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -3645,6 +3646,12 @@ func _main_menu() -> void:
 	for b in m.find_children("*", "Button", true, false):
 		names.append(b.text)
 	_check("the main menu offers Fight, Tutorial, Options and Quit", names == ["Fight", "Tutorial", "Options", "Quit"], names)
+	var mm: Node = m.get_node_or_null("MenuMusic")
+	var mix_ok: bool = mm != null and mm.player.playing and mm.target.drone >= 1.0 and mm.target.lead > 0.0 and mm.target.drums == 0.0
+	for i in 40:
+		await process_frame
+	_check("the menu plays the soundtrack quietly: drone, bass and tune, no drums", mix_ok and mm.weight.lead > 0.0 and mm.weight.drums == 0.0,
+		[mm != null, mm.target if mm != null else null, mm.weight if mm != null else null])
 	m.open_options()
 	await process_frame
 	_check("...and Options opens over it", not m._menu.visible and m.find_children("*", "GridContainer", true, false).size() == 1)
@@ -3804,6 +3811,60 @@ func _weapon_art() -> void:
 	await _step(4)
 
 ## Guards fight by what they carry (GuardArms.gd).
+## A sluice's surge through a crowd: water carries everyone into the reservoir (heavies too),
+## and it's a current, not a blow: no SLAM, STAGGERED or GUARD BROKEN spam, no hitstops.
+func _sluice_crowd() -> void:
+	await _floor_scene()
+	scene.player.god = true
+	scene._load_floor(1)
+	await _step(10)
+	scene.player.global_position = Vector2(2020, 1200)
+	var pops := {}
+	var hook := func(n: Node) -> void:
+		if n.get("text") is String and n.get("color") is Color:
+			pops[n.text] = pops.get(n.text, 0) + 1
+	node_added.connect(hook)
+	var kinds := ["Enemy", "Shieldbearer", "Gaoler", "Hound", "Crossbowman", "FurnaceHand", "RiftTouched"]
+	var drowned := {}
+	var total := 0
+	var shoved_ids := {}   # Shoved out sideways on purpose: they may land anywhere.
+	for s in get_nodes_in_group("sluice"):
+		s.rearm()
+		var across := Vector2(-s.flow.y, s.flow.x)
+		var gs := []
+		for i in kinds.size():
+			var g: Node = load("res://scenes/%s.tscn" % kinds[i]).instantiate()
+			g.position = s.global_position + s.flow * (30.0 + (i / 2) * 40.0) + across * (-30.0 if i % 2 == 0 else 30.0)
+			scene.get_node("Enemies").add_child(g)
+			g.died.connect(func(en, cause): drowned[en.get_instance_id()] = cause)
+			g.start_hunting()
+			gs.append(g)
+		total += gs.size() - 1
+		shoved_ids[gs[0].get_instance_id()] = true
+		await _step(2)
+		s.open_gate()
+		var shoved := false
+		for f in 1500:   # (Drownings in a row slow time down: wait for them, not the clock.)
+			await physics_frame
+			if not shoved and is_instance_valid(gs[0]) and gs[0].current_t > 0.0:
+				shoved = true   # The water has him: he's shoved hard into the side wall.
+				gs[0].apply_knockback(across * 700.0, 0.5, true)
+			if gs.all(func(x): return not is_instance_valid(x) or x.is_dying()):
+				break
+			if f > 120 and s._front < 0.0 and not gs.any(func(x): return is_instance_valid(x) and not x.is_dying() and (x.state == x.State.KNOCKED or x.current_t > 0.0)):
+				break   # The current is spent and nobody's still sliding.
+		for g in gs:
+			if is_instance_valid(g) and not g.is_dying():
+				g.queue_free()
+		await _step(int(s.FLOOD_TIME * 60) + 5)
+	node_added.disconnect(hook)
+	var wet := 0
+	for id in drowned:
+		if drowned[id] == "water" and not shoved_ids.has(id):
+			wet += 1
+	_check("a sluice's surge washes a whole crowd into the reservoir, the Gaoler and shieldbearer too", wet == total, [wet, total])
+	_check("the surge is a current, not a blow: no slam, stagger or broken-guard spam", pops.get("SLAM", 0) <= 3 and pops.get("STAGGERED", 0) == 0 and pops.get("GUARD BROKEN", 0) == 0 and pops.get("TOO HEAVY", 0) == 0, pops)
+
 func _guard_arms() -> void:
 	MainScript.use_test_room = false
 	await _combat_scene()
