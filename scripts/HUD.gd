@@ -518,14 +518,57 @@ func _draw_hud() -> void:
 
 ## Top left, in pictures: hearts for health, shields for armour, then each action as its icon,
 ## its button and a bar that fills as it comes ready (the kick's charges as pips).
+## Each piece of armour you have: its picture, and a pip under it for each hit it has left. One
+## knocked off (lying on the floor to pick up again) shows greyed and struck through. Returns
+## where the row ends.
+func _armour_piece_count() -> int:
+	if player.get("piece_hits") == null:
+		return 0
+	var n := 0
+	var gear: Dictionary = player.gear()
+	for slot: String in player.GEAR_SLOTS:
+		if (gear.has(slot) and player.piece_armour(slot, int(gear[slot])) > 0) \
+				or (not gear.has(slot) and player.shed.has(slot) and is_instance_valid(player.shed[slot])):
+			n += 1
+	return n
+
+func _draw_armour_pieces(x: float) -> float:
+	if player.get("piece_hits") == null:
+		return x
+	var gear: Dictionary = player.gear()
+	for slot: String in player.GEAR_SLOTS:
+		var worn: bool = gear.has(slot) and player.piece_armour(slot, int(gear[slot])) > 0
+		var lying: bool = not worn and player.shed.has(slot) and is_instance_valid(player.shed[slot])
+		if not worn and not lying:
+			continue
+		var tier: int = int(gear[slot]) if worn else int(player.shed[slot].tier)
+		var full: int = player.piece_armour(slot, tier)
+		var left: int = int(player.piece_hits.get(slot, 0)) if worn else 0
+		var at := Vector2(x + 9, 27)
+		canvas.draw_circle(at, 10.0, Color(0.85, 0.8, 0.7, 0.22) if worn else Color(0.8, 0.25, 0.2, 0.3))
+		Icons.draw(canvas, slot, at, 0.72, Color.WHITE if worn else Color(0.7, 0.66, 0.64, 0.55))
+		if lying:
+			canvas.draw_line(at + Vector2(-8, 8), at + Vector2(8, -8), Color(0.9, 0.35, 0.3, 0.9), 2.0)
+		for k in full:
+			var px := at + Vector2((k - (full - 1) * 0.5) * 7.0 - 2.5, 11.0)
+			canvas.draw_rect(Rect2(px, Vector2(5, 4)), Color(0.75, 0.85, 1.0) if k < left else Color(0.25, 0.25, 0.28))
+		x += 22.0
+	return x + 4.0
+
 func _draw_vitals() -> void:
 	var pad: bool = Player.using_pad
-	canvas.draw_rect(Rect2(12, 12, 300, 92), Color(0, 0, 0, 0.5))
+	var skin_n: int = int(player.get("bonus_armor")) if player.get("bonus_armor") != null else 0
+	var row_end: float = 30.0 + player.max_health * 24.0 + 12.0 + _armour_piece_count() * 22.0 + skin_n * 20.0
+	canvas.draw_rect(Rect2(12, 12, maxf(300.0, row_end), 92), Color(0, 0, 0, 0.5))
 	for i in player.max_health:
 		Icons.draw(canvas, "heart", Vector2(30 + i * 24, 30), 0.85, Color.WHITE if i < player.health else Color(0.25, 0.22, 0.24, 0.9))
-	var ax: float = 30.0 + player.max_health * 24.0 + 6.0
-	for i in player.armor_max:
-		Icons.draw(canvas, "shield", Vector2(ax + i * 20, 30), 0.7, Color.WHITE if i < player.armor else Color(0.25, 0.25, 0.28, 0.9))
+	var ax: float = 30.0 + player.max_health * 24.0 + 8.0
+	ax = _draw_armour_pieces(ax)
+	# Armour from upgrades (your skin): plain shields after the pieces.
+	var skin: int = int(player.get("bonus_armor")) if player.get("bonus_armor") != null else player.armor_max
+	var skin_left: int = int(player.get("_bonus_left")) if player.get("_bonus_left") != null else player.armor
+	for i in skin:
+		Icons.draw(canvas, "shield", Vector2(ax + i * 20, 30), 0.7, Color.WHITE if i < skin_left else Color(0.25, 0.25, 0.28, 0.9))
 	var rows := [[player.weapon, "LMB", "RT", player.primary_ready()], ["boot", "RMB", "LT", player.secondary_ready()], ["roll", "Space", "A", player.dodge_ready()]]
 	for k in rows.size():
 		var x := 24.0 + k * 96.0

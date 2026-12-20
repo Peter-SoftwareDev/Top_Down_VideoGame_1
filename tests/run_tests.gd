@@ -565,6 +565,7 @@ func _run() -> void:
 	await _sluice_crowd()
 	await _hounds_bark()
 	await _trees_tab_key()
+	await _armour_hud()
 	await _ambience()
 	await _armour_pieces()
 	await _heavy_armour_boards()
@@ -3968,6 +3969,28 @@ func _trees_tab_key() -> void:
 	_check("Tab closes the upgrades, though they opened by themselves and a tile has focus", closed, closed)
 	_check("...opens them again between waves, and closes them even with a wave on", reopened and not scene.drafting, [reopened, scene.drafting])
 	scene.wave_alive = 0
+
+## The HUD shows each armour piece, a knocked-off one included (greyed, to be picked up).
+func _armour_hud() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.equip("torso", 3)
+	p.equip("head", 2)
+	p.armor = p.armor_max
+	await _step(2)
+	var before: int = scene.hud._armour_piece_count()
+	p.god = false
+	for i in 2:
+		p.invuln = 0.0
+		p.take_damage(1, p.global_position + Vector2(30, 0), 100.0)
+		await _step(4)
+	var after: int = scene.hud._armour_piece_count()
+	_check("the HUD shows a picture per armour piece, and keeps one knocked off (to pick up again)",
+		before == 2 and after == 2 and p.shed.has("torso"), [before, after, p.shed.keys()])
+	p.god = true
 
 func _guard_arms() -> void:
 	MainScript.use_test_room = false
