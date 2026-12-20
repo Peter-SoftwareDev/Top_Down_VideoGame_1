@@ -468,6 +468,8 @@ func _physics_process(delta: float) -> void:
 	crush_t = maxf(crush_t - delta, 0.0)
 	thrown_t = maxf(thrown_t - delta, 0.0)
 	current_t = maxf(current_t - delta, 0.0)
+	no_grip_t = maxf(no_grip_t - delta, 0.0)
+	_since_thrown += delta
 	if frozen_t > 0.0:
 		frozen_t = maxf(frozen_t - delta, 0.0)
 		if frozen_t > 0.0:
@@ -1153,9 +1155,7 @@ func _die(cause: String) -> void:
 			Fx.drop(self, global_position, "bolt", embedded_bolts)
 			if hunting and drops_food and randf() < 0.3:
 				Fx.drop(self, global_position + Vector2(8, 4), "food", 1)
-			if cause == "sneak":
-				Fx.popup(self, above, "SNEAK KILL", Color(0.75, 1.0, 0.6))
-			elif cause == "fire":
+			if cause == "fire":
 				Fx.popup(self, above, "BURNED", Color(1.0, 0.5, 0.2))
 			elif cause == "shock":
 				Fx.popup(self, above, "FRIED", Color(0.56, 0.88, 0.78))
@@ -1193,9 +1193,6 @@ func _death_sounds(cause: String) -> void:
 		"crush":
 			Sfx.play(self, "crunch")
 			_voice("die")
-		"sneak":
-			Sfx.play(self, "hit_flesh", Vector2.INF, -4.0)
-			Sfx.play(self, "body_fall")
 		_:
 			_voice("die")
 			Sfx.play(self, "body_fall", Vector2.INF, -3.0)
@@ -1322,10 +1319,23 @@ func freeze(t: float) -> void:
 
 ## --- Grabbed and thrown ---
 
-## Can he be picked up? Only off his feet (off balance, or stunned), and never a boss.
+## Can he be picked up? Only off his feet (off balance, or stunned), and never a boss. And not
+## once he's been thrown MAX_THROWS times running: he's wise to it for a while.
 func grabbable() -> bool:
 	return hunting and footing_max > 0.0 and state != State.DYING and held_by == null \
+		and (off_balance() or state == State.STUNNED) and no_grip_t <= 0.0
+
+## Off his feet, but he won't be picked up again just now (thrown too often).
+func grip_refused() -> bool:
+	return no_grip_t > 0.0 and state != State.DYING and held_by == null \
 		and (off_balance() or state == State.STUNNED)
+
+## Thrown this many times in a row (no THROW_REST between), he can't be grabbed for THROW_REST.
+const MAX_THROWS := 4
+const THROW_REST := 8.0
+var throws_in_row := 0
+var no_grip_t := 0.0
+var _since_thrown := 0.0
 
 func grabbed(by: Node) -> void:
 	held_by = by
@@ -1385,6 +1395,13 @@ func hold_reach() -> float:
 ## Thrown: he flies along `impulse`, back on his feet when he lands. Heavy men fly shorter.
 func thrown(impulse: Vector2) -> void:
 	_release()
+	if _since_thrown > THROW_REST:
+		throws_in_row = 0
+	throws_in_row += 1
+	_since_thrown = 0.0
+	if throws_in_row >= MAX_THROWS:
+		throws_in_row = 0
+		no_grip_t = THROW_REST
 	footing = footing_max
 	thrown_t = 1.0
 	_apply_push(impulse * (0.7 if heavy else 1.0), 0.8)

@@ -455,6 +455,9 @@ func _draw_hint(vp: Vector2) -> void:
 	w += 36.0
 	var h := parts.size() * 22.0 + 18.0
 	var top := 128.0
+	var tut := get_tree().get_first_node_in_group("tutorial")
+	if tut != null and float(tut.card_bottom) > 0.0:
+		top = float(tut.card_bottom) + 10.0   # Under the tutorial's card, not over it.
 	canvas.draw_rect(Rect2((vp.x - w) * 0.5, top, w, h), Color(0.05, 0.04, 0.03, 0.78 * a))
 	canvas.draw_rect(Rect2((vp.x - w) * 0.5, top, 4, h), Color(1.0, 0.75, 0.4, a))
 	for i in parts.size():
@@ -532,7 +535,9 @@ func _draw_vitals() -> void:
 			Icons.roll(canvas, Vector2(x + 10, y), 8.0)
 		else:
 			Icons.draw(canvas, row[0], Vector2(x + 10, y), 0.95)
-		Icons.control(canvas, row[1], row[2], pad, Vector2(x + 40, y), 18.0, Color(1, 1, 1, 0.85))
+		# The key just right of the picture, however wide it is ("Space" is).
+		var kw := Icons.control_width(row[1], row[2], pad, 18.0)
+		Icons.control(canvas, row[1], row[2], pad, Vector2(maxf(x + 40.0, x + 24.0 + kw * 0.5), y), 18.0, Color(1, 1, 1, 0.85))
 		var ratio: float = row[3]
 		canvas.draw_rect(Rect2(x, y + 16, 80, 5), Color(0.15, 0.15, 0.15))
 		canvas.draw_rect(Rect2(x, y + 16, 80 * ratio, 5), Color(0.9, 0.85, 0.6) if ratio >= 1.0 else Color(0.5, 0.48, 0.4))

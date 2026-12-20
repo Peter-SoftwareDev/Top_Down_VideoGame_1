@@ -198,7 +198,7 @@ func _process(_delta: float) -> void:
 func _countdown_text() -> String:
 	if main.get("cage_due"):
 		return "The cage is down: ride it to the next floor"
-	return "%d   (waits while this is open)" % ceili(maxf(main.wave_break, 0.0))
+	return "%d  paused" % ceili(maxf(main.wave_break, 0.0))
 
 # --- UI ----------------------------------------------------------------------------
 # Pictures, not paragraphs: every upgrade is a tile (its symbol, a small badge, its price in
@@ -261,15 +261,20 @@ func _build() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)
+	# The modifiers on offer sit in the middle of the head (or on a row of their own under it
+	# when the cage's longer message needs the room).
 	var mods := _mods_row()
-	if mods != null:
+	var own_row: bool = main.get("cage_due") == true
+	if mods != null and not own_row:
 		head.add_child(mods)
-	var spacer2 := Control.new()
-	spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(spacer2)
+		var spacer2 := Control.new()
+		spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(spacer2)
 	head.add_child(_icon_rect("hourglass", 1.2))
 	_timer_label = _label(_countdown_text(), 20, Color(1.0, 0.75, 0.5))
 	head.add_child(_timer_label)
+	if mods != null and own_row:
+		column.add_child(mods)
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -396,8 +401,11 @@ func _box(bgc: Color, border: Color) -> StyleBoxFlat:
 	box.set_content_margin_all(8)
 	return box
 
-## Risk for reward (WaveMods.gd): the modifiers offered for the next wave, as icon cards. Click
-## to take one (it lights red), again to drop it. The purse multiplier shows on the right.
+## Risk for reward (WaveMods.gd): the modifiers offered for the next wave, as cards. Each shows
+## its cost in red (a skull: they get stronger; a heart: you get weaker) and its pay in green
+## (a coin, +N%). Click to take one (it lights red), again to drop it. The total pay is on the
+## right.
+const PAY := Color(0.5, 0.9, 0.45)
 func _mods_row() -> Control:
 	var offered: Array = main.get("mods_offered") if main.get("mods_offered") != null else []
 	if offered.is_empty():
@@ -405,39 +413,77 @@ func _mods_row() -> Control:
 	var h := HBoxContainer.new()
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_theme_constant_override("separation", 10)
-	h.add_child(_label("Next wave", 16, Color(0.95, 0.75, 0.6)))
+	var lead := HBoxContainer.new()
+	lead.add_theme_constant_override("separation", 4)
+	lead.add_child(_tinted_icon("skull", 1.0, RISK))
+	lead.add_child(_label("Dare?", 15, Color(0.95, 0.75, 0.6)))
+	h.add_child(lead)
 	for id: String in offered:
 		var m: Dictionary = WaveMods.MODS[id]
 		var b := Button.new()
 		b.toggle_mode = true
-		b.icon = Icons.texture(m.icon)
-		b.expand_icon = true
-		b.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		b.text = "%s  +%d%%" % [m.label, roundi(float(m.bonus) * 100.0)]
 		b.tooltip_text = m.desc
-		b.custom_minimum_size = Vector2(150, 46)
-		b.add_theme_color_override("icon_normal_color", m.tint)
-		b.add_theme_color_override("icon_pressed_color", m.tint)
-		b.add_theme_color_override("icon_hover_color", m.tint)
-		b.add_theme_color_override("icon_hover_pressed_color", m.tint)
+		b.custom_minimum_size = Vector2(180, 48)
 		b.button_pressed = main.mods_next.has(id)
 		_style(b, b.button_pressed, RISK)
 		b.focus_mode = Control.FOCUS_ALL   # The d-pad can reach these.
+		var inner := MarginContainer.new()
+		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for side in ["left", "right"]:
+			inner.add_theme_constant_override("margin_" + side, 10)
+		for side in ["top", "bottom"]:
+			inner.add_theme_constant_override("margin_" + side, 2)
+		b.add_child(inner)
+		var v := VBoxContainer.new()
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_theme_constant_override("separation", -2)
+		inner.add_child(v)
+		var top := HBoxContainer.new()
+		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top.add_child(_tinted_icon(m.icon, 0.95, m.tint))
+		top.add_child(_label(m.label, 15, Color(0.96, 0.92, 0.84), HORIZONTAL_ALIGNMENT_LEFT))
+		var gap := Control.new()
+		gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top.add_child(gap)
+		top.add_child(_tinted_icon("coin", 0.7, Color.WHITE))
+		top.add_child(_label("+%d%%" % roundi(float(m.bonus) * 100.0), 15, PAY))
+		v.add_child(top)
+		var cost := HBoxContainer.new()
+		cost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cost.add_theme_constant_override("separation", 4)
+		cost.add_child(_tinted_icon("skull" if m.get("who", "foe") == "foe" else "heart", 0.7, RISK))
+		cost.add_child(_label(str(m.get("short", m.desc)), 13, Color(1.0, 0.55, 0.5), HORIZONTAL_ALIGNMENT_LEFT))
+		v.add_child(cost)
+		for l in v.find_children("*", "Label", true, false):
+			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.toggled.connect(func(_on: bool) -> void:
 			main.toggle_mod(id)
 			_style(b, main.mods_next.has(id), RISK)
 			b.focus_mode = Control.FOCUS_ALL
 			_update_mods_total())
 		h.add_child(b)
-	_mods_total = _label("", 18, Color(1.0, 0.85, 0.4))
+	_mods_total = _label("", 18, PAY)
+	_mods_total.custom_minimum_size = Vector2(96, 0)
 	h.add_child(_mods_total)
 	_update_mods_total()
 	return h
 
+## A picture, tinted.
+func _tinted_icon(name: String, scale: float, tint: Color) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(24, 24) * scale
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.draw.connect(func() -> void: Icons.draw(c, name, c.size * 0.5, scale, tint))
+	return c
+
 func _update_mods_total() -> void:
 	if _mods_total != null:
 		var m := WaveMods.purse_mult(main.mods_next)
-		_mods_total.text = "Purse  x%.2f" % m if m > 1.0 else ""
+		_mods_total.text = "+%d%% coin" % roundi((m - 1.0) * 100.0) if m > 1.0 else ""
 
 func _panel(icon: String, title: String) -> Array:
 	var panel := PanelContainer.new()

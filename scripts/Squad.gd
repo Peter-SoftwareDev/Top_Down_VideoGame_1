@@ -167,11 +167,17 @@ func _update_mood() -> void:
 		if w != null:
 			w.bark("Run! RUN!" if m == "broken" else "He's a devil!", Color(0.9, 0.85, 0.7))
 
+## Someone near `p` to say something: a man if there is one (a hound only barks).
 func _anyone_near(p: Vector2, r: float) -> Node:
+	var dog: Node = null
 	for e in get_tree().get_nodes_in_group("enemy"):
 		if not e.is_dying() and not e.is_in_group("boss") and e.global_position.distance_to(p) < r:
+			if e.get("voice") == "hound":
+				if dog == null:
+					dog = e
+				continue
 			return e
-	return null
+	return dog
 
 ## An order, called by the sergeant if he lives (else sometimes by the man doing it).
 ## Each order at most every few seconds.
@@ -183,7 +189,7 @@ func order(key: String, text: String, doer: Node) -> void:
 	if sarge != null:
 		sarge.bark(text, Temperament.COLORS[Temperament.SERGEANT])
 	elif doer != null and randf() < 0.5:
-		doer.bark(text, Color(0.95, 0.85, 0.7))
+		doer.bark(text, Color(0.95, 0.85, 0.7))   # (A hound just barks it.)
 
 ## Who attacks, and where everyone else stands.
 func plan() -> void:

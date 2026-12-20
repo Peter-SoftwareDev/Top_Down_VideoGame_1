@@ -25,6 +25,28 @@ func _ready() -> void:
 	knock_scale = 2.0
 	super._ready()
 
+## A hound doesn't talk. Whatever the pack is shouting, it barks (or, when they're losing
+## their nerve or crying for help, yelps).
+const SCARED_WORDS := ["Run", "Help", "BACK", "devil", "alone", "down", "me!"]
+const BARKS := ["WOOF!", "Grrr...", "ARF! ARF!"]
+const YELPS := ["Yip! Yip!", "Whine..."]
+func bark(text: String, _color: Color = Color(1.0, 0.85, 0.6)) -> bool:
+	var now := Engine.get_physics_frames()
+	if _bark_cd > 0.0 or now - _last_bark_frame < 54:
+		return false
+	_last_bark_frame = now
+	_bark_cd = 4.0
+	_mark_flash = 1.5
+	var scared := false
+	for w: String in SCARED_WORDS:
+		if text.contains(w):
+			scared = true
+			break
+	var said: String = (YELPS if scared else BARKS)[randi() % (YELPS if scared else BARKS).size()]
+	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 18), said, Color(0.9, 0.8, 0.65))
+	_voice("hurt" if scared else "shout", -5.0)
+	return true
+
 func _make_sprite() -> Node2D:
 	var s := CharacterSprite.new()
 	s.sheet_path = "res://assets/art/chars/hound.png"

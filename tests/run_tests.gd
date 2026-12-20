@@ -563,6 +563,8 @@ func _run() -> void:
 	await _display_settings()
 	await _shots_over_braziers()
 	await _sluice_crowd()
+	await _hounds_bark()
+	await _trees_tab_key()
 
 	await _ambience()
 
@@ -3444,6 +3446,23 @@ func _grab_and_throw() -> void:
 			freed = true
 			break
 	_check("a held man struggles free after a couple of seconds", freed and p.held == null, [freed, g.held_by])
+	# No endless wall-juggling: thrown four times running, he can't be grabbed for a while.
+	var grabs := 0
+	g.throws_in_row = 0   # (Thrown once already, above.)
+	for i in 6:
+		g._lose_footing(Vector2.ZERO, false)
+		g.global_position = p.global_position + p.aim * 36.0
+		if not p.try_grab():
+			break
+		grabs += 1
+		p.throw_held()
+		await _step(3)
+	_check("a man can be thrown four times running, then not grabbed again for a while", grabs == g.MAX_THROWS and g.no_grip_t > 0.0, [grabs, g.no_grip_t])
+	g.no_grip_t = 0.0
+	g._lose_footing(Vector2.ZERO, false)
+	g.global_position = p.global_position + p.aim * 36.0
+	_check("...and after the rest he can be grabbed again", p.try_grab(), g.no_grip_t)
+	p.drop_held()
 	g.queue_free()
 	f.queue_free()
 	await _step(30)
@@ -3881,6 +3900,73 @@ func _sluice_crowd() -> void:
 			wet += 1
 	_check("a sluice's surge washes a whole crowd into the reservoir, the Gaoler and shieldbearer too", wet == total, [wet, total])
 	_check("the surge is a current, not a blow: no slam, stagger or broken-guard spam", pops.get("SLAM", 0) <= 3 and pops.get("STAGGERED", 0) == 0 and pops.get("GUARD BROKEN", 0) == 0 and pops.get("TOO HEAVY", 0) == 0, pops)
+
+## Hounds bark: whatever the pack is shouting, a hound says it as a dog would.
+func _hounds_bark() -> void:
+	await _fresh()
+	await _free_enemies()
+	var said := []
+	var hook := func(n: Node) -> void:
+		if n.get("text") is String and n.get("color") is Color:
+			said.append(n.text)
+	node_added.connect(hook)
+	var h: Node = load("res://scenes/Hound.tscn").instantiate()
+	h.position = Vector2(1250, 200)
+	scene.get_node("Enemies").add_child(h)
+	h.set_physics_process(false)   # It stays put (it's what it says that's tested).
+	await _step(2)
+	h.bark("Flank him!")
+	var order_said: String = said.back() if not said.is_empty() else ""
+	await _step(60)   # (Barks are spaced out.)
+	h._bark_cd = 0.0
+	h.bark("Run! RUN!")
+	var fear_said: String = said.back() if not said.is_empty() else ""
+	_check("a hound told to shout an order barks it instead", h.BARKS.has(order_said), order_said)
+	_check("...and when the pack breaks, it yelps", h.YELPS.has(fear_said), fear_said)
+	# With a man near, the morale cries are his; the hound doesn't say them.
+	var g := _guard(Vector2(1300, 200))
+	await _step(2)
+	var who: Node = scene.squad._anyone_near(Vector2(1250, 200), 400.0)
+	_check("a man near gives the pack's cries, not the hound", who == g, who)
+	node_added.disconnect(hook)
+	await _free_enemies()
+
+## Tab, the real key: it always closes the upgrade trees, opened by hand or by the end of a
+## wave, with a tile focused (the UI would take Tab to move focus), even mid-wave.
+func _tab_key(down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = KEY_TAB
+	e.physical_keycode = KEY_TAB
+	e.pressed = down
+	Input.parse_input_event(e)
+	await _step(3)
+
+func _trees_tab_key() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	scene.wave_break = 30.0
+	scene._open_draft()   # As the end of a wave brings them up.
+	await _step(10)
+	for t in scene.get_children():
+		if t.get_script() == scene.UpgradeTree:
+			var bs: Array = t.find_children("*", "Button", true, false)
+			bs[3].focus_mode = Control.FOCUS_ALL
+			bs[3].grab_focus()
+	await _step(2)
+	await _tab_key(true)
+	await _tab_key(false)
+	var closed: bool = not scene.drafting
+	await _tab_key(true)
+	await _tab_key(false)
+	var reopened: bool = scene.drafting
+	scene.wave_alive = 3   # However it happened, the trees are up with a wave on.
+	await _tab_key(true)
+	await _tab_key(false)
+	_check("Tab closes the upgrades, though they opened by themselves and a tile has focus", closed, closed)
+	_check("...opens them again between waves, and closes them even with a wave on", reopened and not scene.drafting, [reopened, scene.drafting])
+	scene.wave_alive = 0
 
 func _guard_arms() -> void:
 	MainScript.use_test_room = false
@@ -4701,13 +4787,30 @@ func _shots_over_braziers() -> void:
 			shot.hostile = kind == "hostile"
 		scene.add_child(shot)
 		await _step(10)   # Past the flame.
-		if kind == "weapon" and is_instance_valid(shot):
+		if kind != "rock" and is_instance_valid(shot):
 			lit_by.append(shot.flaming)
 		await _step(14)
 		if not torch.lit:
 			break
-	_check("bolts, arrows and stones fly over a brazier and leave it lit; yours catch fire in it",
-		torch.lit and lit_by == [true], [torch.lit, lit_by])
+	_check("bolts, arrows and stones fly over a brazier and leave it lit; bolts catch fire in it, theirs too",
+		torch.lit and lit_by == [true, true, true], [torch.lit, lit_by])
+	# Their bolt, lit by the brazier, sets you alight where it hits.
+	p.god = false
+	p.health = p.max_health
+	p.global_position = torch.global_position + Vector2(160, 0)
+	p.velocity = Vector2.ZERO
+	var hb := Bolt.new()
+	hb.direction = Vector2.RIGHT
+	hb.position = from
+	hb.hostile = true
+	scene.add_child(hb)
+	for i in 60:
+		await physics_frame
+		if p.burn_time > 0.0:
+			break
+	_check("...and a burning bolt of theirs sets you on fire", p.burn_time > 0.0, p.burn_time)
+	p.extinguish_fire()
+	p.god = true
 
 # --- Ambience: each floor's beds and one-shots (Ambience.gd) ---------------------------------
 

@@ -1105,12 +1105,26 @@ func _find_grab() -> Node:
 				best = n
 	return best
 
+## Reaching for a man who's been thrown too often: he won't be picked up yet. Say so.
+var _no_grip_said := 0.0
+func _grip_refused() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _no_grip_said < 0.8:
+		return
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if e.has_method("grip_refused") and e.grip_refused() and _in_arc(e, GRAB_REACH, 200.0):
+			_no_grip_said = now
+			Fx.popup(e, e.global_position + Vector2(0, -40), "NO GRIP", Color(0.85, 0.8, 0.7))
+			Sfx.play(self, "hit_blunt", Vector2.INF, -10.0, 1.3)
+			return
+
 ## Grab what's in front of you. True if you took hold of something.
 func try_grab() -> bool:
 	if is_holding() or is_dead:
 		return false
 	var t := _find_grab()
 	if t == null:
+		_grip_refused()
 		return false
 	_swing("grab", 0.2, "grab")
 	if t.is_in_group("enemy"):
