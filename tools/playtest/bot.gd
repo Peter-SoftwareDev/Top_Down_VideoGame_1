@@ -6,7 +6,18 @@ extends "res://tests/run_tests.gd"
 ## dumb bot should struggle on late waves: if it doesn't, the fights are too shallow.
 ## SKILL=1 plays properly instead (rhythm taps, heavy blows into braced guards, kicks men off
 ## balance), to measure the gap between mashing and playing well.
+## GEAR= dresses it first (refilled at the start of each wave), to weigh armour:
+##   none, light (cloth and leather in every slot), mid (mail, a Gaolwarden helm, foot-wraps),
+##   heavy (bronze and iron everywhere). PICKUP=1 grabs back pieces knocked off it when nobody's
+##   close. Each wave then also reports the damage that got through and what the armour did.
 ##   FROM=3 TO=8 RUNS=2 godot --headless --path . -s tools/playtest/bot.gd
+
+const KITS := {
+	"none": {},
+	"light": {"head": 1, "torso": 2, "hands": 2, "feet": 2, "back": 2},
+	"mid": {"head": 2, "torso": 2, "feet": 1},
+	"heavy": {"head": 3, "torso": 3, "hands": 3, "feet": 3, "back": 3},
+}
 
 const HEALTH := 80
 
@@ -55,7 +66,11 @@ func _run() -> void:
 		p.max_health = HEALTH
 		p.health = HEALTH
 		p.mouse_aim = false
-		p.light_override = -1.0
+		var kit: Dictionary = KITS.get(OS.get_environment("GEAR"), {})
+		for slot in kit:
+			p.equip(slot, int(kit[slot]))
+		p.armor = p.armor_max
+		var arm := [0, 0, 0, 0]   # damage through, armour soaked, pieces knocked off, picked back up
 		var hits := [0]
 		var tally := {}
 		var t_game := [0.0]
@@ -63,6 +78,7 @@ func _run() -> void:
 		p.health_changed.connect(func(c, _m):
 			if c < hits[1]:
 				hits[0] += 1
+				arm[0] += hits[1] - c
 				# Pinned: hit again within 1.5 s of the last hit (trapped, chain-hit).
 				if p.get_meta("bot_t", -1e9) > 0.0 and t_game[0] - float(p.get_meta("bot_t", -1e9)) < 1.5:
 					hits[3] += 1
@@ -91,6 +107,10 @@ func _run() -> void:
 			var b0: int = hits[2]
 			var pin0: int = hits[3]
 			tally.clear()
+			p.armor = p.armor_max   # (A cleared wave refills it in the game.)
+			var a0: Array = arm.duplicate()
+			var last_armor: int = p.armor
+			var last_shed := 0
 			var t := 0.0
 			var dodge_cd := 0.0
 			while scene.wave_alive > 0 and t < 150.0 and not p.is_dead:
@@ -104,6 +124,13 @@ func _run() -> void:
 					p.health = HEALTH
 					hits[1] = HEALTH
 				dodge_cd -= 1.0 / 60.0
+				if p.armor < last_armor:
+					arm[1] += last_armor - p.armor
+				last_armor = p.armor
+				var shed_now: int = (p.get("shed") as Dictionary).size() if p.get("shed") != null else 0
+				if shed_now > last_shed:
+					arm[2] += shed_now - last_shed
+				last_shed = shed_now
 				var e: Node2D = null
 				var bd := 1e9
 				for o in get_nodes_in_group("enemy"):
@@ -113,6 +140,21 @@ func _run() -> void:
 				if e == null:
 					_release()
 					continue
+				if OS.get_environment("PICKUP") == "1" and shed_now > 0 and bd > 110.0:
+					# A piece knocked off nearby and nobody close: go and grab it back.
+					var near: Node2D = null
+					for g in (p.get("shed") as Dictionary).values():
+						if is_instance_valid(g) and g._air <= 0.0 and g.global_position.distance_to(p.global_position) < 160.0:
+							near = g
+					if near != null:
+						Input.action_release("primary")
+						if near.global_position.distance_to(p.global_position) < 18.0:
+							_press_dir(Vector2.ZERO)
+							if p.pick_up():
+								arm[3] += 1
+						else:
+							_move_to(p, near.global_position)
+						continue
 				p.aim = (e.global_position - p.global_position).normalized()
 				if skill and p.invuln > 0.0 and p.dodge_time <= 0.0:
 					# Just hit: get out. Dodge (if ready), then walk away from the crowd while
@@ -185,10 +227,16 @@ func _run() -> void:
 			if hits[0] - h0 >= 40 or OS.get_environment("WHY") == "1":
 				print("BOT   where the hits came from: ", tally)
 			print("BOT run %d wave %d: %.0f s, %d hits (%d pinned, %d while burning)%s" % [r, w, t, hits[0] - h0, hits[3] - pin0, hits[2] - b0, "  (TIMED OUT)" if t >= 150.0 else ""])
+			if not kit.is_empty():
+				print("BOT   armour: %d damage through, %d soaked, %d pieces knocked off, %d grabbed back" % [arm[0] - a0[0], arm[1] - a0[1], arm[2] - a0[2], arm[3] - a0[3]])
+			row.resize(9)
+			for k in 4:
+				row[5 + k] = int(row[5 + k] if row[5 + k] != null else 0) + arm[k] - int(a0[k])
 			if scene.wave_alive > 0:
 				scene.debug_panel.clear_wave()
 			await _step(5)
 	for w in totals:
 		var row: Array = totals[w]
-		print("BOT SUMMARY wave %d: avg %.0f s, avg %.1f hits, avg %.1f pinned, timeouts %d" % [w, row[0] / row[2], float(row[1]) / row[2], float(row[4]) / row[2], row[3]])
+		print("BOT SUMMARY wave %d: avg %.0f s, avg %.1f hits, avg %.1f pinned, timeouts %d, avg damage through %.1f, soaked %.1f, knocked off %.1f, grabbed back %.1f" % [w, row[0] / row[2], float(row[1]) / row[2], float(row[4]) / row[2], row[3],
+			float(row[5]) / row[2], float(row[6]) / row[2], float(row[7]) / row[2], float(row[8]) / row[2]])
 	quit(0)
