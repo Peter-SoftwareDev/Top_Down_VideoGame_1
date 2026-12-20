@@ -28,7 +28,7 @@ signal closed
 const TIER_WAVE := {1: 0, 2: 2, 3: 6, 4: 11}
 const TREES := [
 	{"title": "KICK", "sub": "your kick", "nodes": [
-		{"id": "kick1", "name": "Stronger kick", "desc": "+15% kick force per rank.", "price": [120, 190, 280], "ranks": 3, "tier": 1},
+		{"id": "kick1", "name": "Stronger kick", "desc": "+17% kick force per rank.", "price": [120, 190, 280], "ranks": 3, "tier": 1},
 		{"fork": [
 			{"id": "hobnails", "name": "Hobnails", "desc": "Kicks hit for 1 and stun twice as long.", "price": 340, "tier": 2},
 			{"id": "mule", "name": "Mule kick", "desc": "Kick 60% harder: launch them across the room.", "price": 340, "tier": 2}]},

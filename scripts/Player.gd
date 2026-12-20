@@ -93,7 +93,7 @@ const FALL_INVULN := 1.2
 # Kick
 const SHOVE_RANGE := 70.0
 const SHOVE_ARC := 100.0
-const SHOVE_FORCE := 560.0          # About 105px of slide.
+const SHOVE_FORCE := 500.0          # About 84px of slide: the kick upgrades build it up.
 const SHOVE_STUN := 0.35
 const SHOVE_COOLDOWN := 1.1         # Time to refill one charge.
 # Blade
@@ -1674,7 +1674,7 @@ func apply_upgrade(id: String) -> void:
 		combo_step = 0
 	match id:
 		"kick1":
-			kick_force *= 1.15
+			kick_force *= 1.17
 		"charge":
 			secondary_max_charges += 1
 			charges = secondary_max_charges

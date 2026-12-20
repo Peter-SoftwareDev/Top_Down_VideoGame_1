@@ -1920,6 +1920,9 @@ func _floors() -> void:
 	_check("the floors sit where their gates meet (the Prison above the Arena)", prison_lv.position == arena_lv.position + Vector2(0, -2040), prison_lv.position)
 	var path: PackedVector2Array = scene.nav.find_path(arena_lv.world(Vector2(1100, 1000)), prison_lv.world(Vector2(1100, 600)))
 	_check("you can walk from the Arena up into the Prison", path.size() > 10 and path[path.size() - 1].distance_to(prison_lv.world(Vector2(1100, 600))) < 40.0, path.size())
+	var cam: Camera2D = scene.player.camera
+	_check("...and the camera can follow you onto every joined floor", cam.limit_top <= int(prison_lv.position.y) and cam.limit_bottom >= int(arena_lv.position.y + 2000.0)
+		and cam.limit_right >= int(arena_lv.position.x + 4400.0), [cam.limit_left, cam.limit_top, cam.limit_right, cam.limit_bottom])
 	_check("each floor's material is read by position", Fx.floor_at(scene, prison_lv.world(Vector2(1300, 1250))).material_at(prison_lv.world(Vector2(1300, 1250))) == "wood"
 		and Fx.floor_at(scene, arena_lv.world(Vector2(1100, 1000))).material_at(arena_lv.world(Vector2(1100, 1000))) == "sand")
 	scene.wave_break = 0.0

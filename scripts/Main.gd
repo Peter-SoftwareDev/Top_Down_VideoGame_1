@@ -1012,6 +1012,19 @@ func _arrived() -> void:
 	hud.announce_boss(level.title, level.subtitle)
 	Sfx.ui(self, "crowd_cheer", -6.0)
 
+## The camera stays inside the world: one floor, or all four once they're joined up (Player.tscn
+## starts it at one floor's size).
+func fit_camera(bounds: Rect2) -> void:
+	var cam: Camera2D = player.camera if player != null else null
+	if cam == null:
+		return
+	var r := bounds.grow(40.0)
+	cam.limit_left = int(floor(r.position.x))
+	cam.limit_top = int(floor(r.position.y))
+	cam.limit_right = int(ceil(r.end.x))
+	cam.limit_bottom = int(ceil(r.end.y))
+	cam.reset_smoothing()
+
 ## The run is won: every floor is brought in around the arena and the gates between them open.
 ## The fights carry on wherever you go.
 func _connect_world() -> void:
@@ -1032,6 +1045,7 @@ func _connect_world() -> void:
 		first = false
 		l.open_gates()
 	nav.bounds = bounds.grow(40.0)
+	fit_camera(bounds)
 	_rebuild_nav_soon()
 	get_tree().call_group("kickable", "rearm")
 	won = false
