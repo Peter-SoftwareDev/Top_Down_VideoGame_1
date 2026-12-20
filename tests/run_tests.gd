@@ -563,6 +563,8 @@ func _run() -> void:
 	await _display_settings()
 	await _shots_over_braziers()
 
+	await _ambience()
+
 	print("FAILURES: %d" % fails)
 	quit(fails)
 
@@ -2335,6 +2337,21 @@ func _music() -> void:
 	_check("the pause menu switches to The High Road: its four Celtic layers load, loop and play (saved)",
 		m.soundtrack == "celtic" and MusicScript.soundtrack_setting() == "celtic" and celtic == 4 and m.player.playing
 		and Assets.exists("res://assets/audio/music/celtic_lead.ogg"), [m.soundtrack, celtic])
+	# Every soundtrack in the menu: its four layers are there, load, and are the same length (so
+	# they stay locked together when they loop). Loaded directly, not swapped into the live player.
+	var broken: Array = []
+	for name: String in MusicScript.SOUNDTRACKS.keys():
+		var prefix: String = MusicScript.SOUNDTRACKS[name][0]
+		var lengths: Array = []
+		for layer: String in m.LAYERS:
+			var st: AudioStream = Assets.sound(MusicScript.DIR + prefix + layer + ".ogg")
+			if st != null:
+				lengths.append(st.get_length())
+		var same: bool = lengths.size() == 4 and float(lengths.max()) - float(lengths.min()) < 0.01 and float(lengths.min()) > 10.0
+		if not same:
+			broken.append([name, lengths])
+	_check("every soundtrack (Dungeon, High Road, Last Banner, Wolf Road, Lament, Wild Hunt, Reivers, Creeping Dark) has four layers of one length",
+		broken.is_empty() and MusicScript.SOUNDTRACKS.size() == 8, broken)
 	MusicScript.set_soundtrack_setting(was, self)
 
 ## Enemy temperaments: coward, bloodthirsty, sly, sergeant.
@@ -4630,3 +4647,125 @@ func _shots_over_braziers() -> void:
 			break
 	_check("bolts, arrows and stones fly over a brazier and leave it lit; yours catch fire in it",
 		torch.lit and lit_by == [true], [torch.lit, lit_by])
+
+# --- Ambience: each floor's beds and one-shots (Ambience.gd) ---------------------------------
+
+func _ambience() -> void:
+	const AmbienceScript = preload("res://scripts/Ambience.gd")
+	const SfxScript = preload("res://scripts/Sfx.gd")
+	# Every sound the settings name is there and loads (all its variations).
+	var missing: Array = []
+	for id: String in AmbienceScript.FLOORS:
+		var cfg: Dictionary = AmbienceScript.FLOORS[id]
+		var names: Array = []
+		for b: Array in cfg["beds"]:
+			names.append(b[0])
+		for sh: Dictionary in cfg["shots"]:
+			names.append(sh["sound"])
+		for n: String in names:
+			var st := SfxScript.stream(n)
+			if st == null or (st is AudioStreamRandomizer and (st as AudioStreamRandomizer).streams_count < 1):
+				missing.append(n)
+	_check("every floor's ambience sounds exist and load", missing.is_empty()
+		and AmbienceScript.FLOORS.keys() == ["prison", "cistern", "foundry", "arena"], missing)
+
+	# The run starts in the Penance Cells, and its ambience starts with it.
+	await _floor_scene()
+	scene.wave_break = 1e9
+	scene.player.god = true
+	var lv = scene.level
+	var amb = lv.ambience()
+	var n_beds: int = AmbienceScript.FLOORS["prison"]["beds"].size() * AmbienceScript.BED_SPOTS.size()
+	_check("the Penance Cells' ambience beds play, spread over the floor, on the Ambience bus",
+		amb != null and amb.floor_id == "prison" and amb.beds.size() == n_beds
+		and amb.beds.all(func(b): return b.playing and b.stream != null and b.bus == "Ambience" and lv.rect().has_point(b.global_position)),
+		[amb.beds.size() if amb != null else -1, n_beds])
+	var bus := AudioServer.get_bus_index("Ambience")
+	_check("the Ambience bus feeds the SFX bus (its echo, and the Sound volume)", bus != -1 and AudioServer.get_bus_send(bus) == &"SFX")
+	# Its one-shots come now and then, somewhere on this floor.
+	for k in amb._wait.size():
+		amb._wait[k] = 0.0
+	amb._gap = 0.0
+	for i in 3:
+		await process_frame   # The ambience runs in _process (physics frames can bunch up).
+	var shots: Array = amb.get_children().filter(func(c): return c is AudioStreamPlayer2D and not amb.beds.has(c))
+	_check("its one-shots (drips, chains, a far-off moan...) play on this floor", amb.shots_played >= 1 and shots.size() >= 1
+		and shots.all(func(c): return lv.rect().grow(1.0).has_point(c.global_position) and c.bus == "Ambience"),
+		[amb.shots_played, shots.size()])
+	# Every kind of one-shot on every floor plays.
+	var silent: Array = []
+	for id: String in AmbienceScript.FLOORS:
+		for sh: Dictionary in AmbienceScript.FLOORS[id]["shots"]:
+			if amb.play_shot(sh, scene.player.global_position) == null:
+				silent.append(sh["sound"])
+	_check("every floor's one-shots play", silent.is_empty(), silent)
+
+	# Down to the Weeping Cistern: the Cells' ambience goes with the floor, the Cistern's starts.
+	scene._load_floor(1)
+	await _step(3)
+	var cis = scene.level.ambience()
+	_check("a new floor brings its own ambience and the old floor's stops", not is_instance_valid(amb) and cis != null and cis.floor_id == "cistern"
+		and cis.beds.size() > 0 and cis.beds.all(func(b): return b.playing) and get_nodes_in_group("ambience").size() == 1)
+
+	# After the Pit Master: every floor is joined up, each keeps its ambience in its own rooms.
+	scene.wave = 20
+	scene.won = true
+	scene._connect_world()
+	await _step(3)
+	var ambs := get_nodes_in_group("ambience")
+	var ids := []
+	var placed := true
+	for a in ambs:
+		ids.append(a.floor_id)
+		var r: Rect2 = a.get_parent().rect()
+		for b in a.beds:
+			placed = placed and r.has_point(b.global_position) and b.playing
+	ids.sort()
+	_check("with the floors joined up, each floor's ambience plays from its own rooms", ids == ["arena", "cistern", "foundry", "prison"] and placed, ids)
+	var here := 0
+	for a in ambs:
+		if a._here(scene.player.global_position):
+			here += 1
+	_check("one-shots only come from the floor you're on (or the one through the gate)", here >= 1 and here <= 2, here)
+
+	# The pause menu's Sound and Ambience volumes.
+	var menu: Node = null
+	for c in scene.get_children():
+		if c.has_method("cycle_ambience"):
+			menu = c
+	var was_amb := AmbienceScript.volume_setting()
+	var was_sfx := SfxScript.volume_setting()
+	var seen := []
+	for i in 4:
+		menu.cycle_ambience()
+		seen.append(AmbienceScript.volume_setting())
+	AmbienceScript.set_volume_setting(0.0)
+	var amb_muted := AudioServer.is_bus_mute(AudioServer.get_bus_index("Ambience"))
+	AmbienceScript.set_volume_setting(0.4)
+	var amb_db := AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Ambience"))
+	menu.cycle_sound()
+	var sfx_changed := SfxScript.volume_setting() != was_sfx
+	SfxScript.set_volume_setting(0.0)
+	var sfx_muted := AudioServer.is_bus_mute(AudioServer.get_bus_index("SFX"))
+	AmbienceScript.set_volume_setting(was_amb)
+	SfxScript.set_volume_setting(was_sfx)
+	_check("the pause menu steps the Ambience and Sound volumes (saved) and they set their buses",
+		seen.size() == 4 and seen.has(0.0) and seen.has(1.0) and amb_muted and absf(amb_db - linear_to_db(0.4)) < 0.1
+		and sfx_changed and sfx_muted and not AudioServer.is_bus_mute(AudioServer.get_bus_index("SFX")), seen)
+	# Options (from the pause menu or the main menu) has Music, Sound and Ambience sliders.
+	var opts: Control = load("res://scripts/Options.gd").new()
+	root.add_child(opts)
+	await process_frame
+	var sliders := opts.find_children("*", "HSlider", true, false)
+	if sliders.size() == 3:
+		(sliders[1] as HSlider).value = 0.35
+		(sliders[2] as HSlider).value = 0.55
+	var slid := [SfxScript.volume_setting(), AmbienceScript.volume_setting()]
+	opts.queue_free()
+	AmbienceScript.set_volume_setting(was_amb)
+	SfxScript.set_volume_setting(was_sfx)
+	_check("Options has Music, Sound and Ambience sliders, and they set the volumes",
+		sliders.size() == 3 and absf(float(slid[0]) - 0.35) < 0.01 and absf(float(slid[1]) - 0.55) < 0.01, [sliders.size(), slid])
+	scene.queue_free()
+	scene = null
+	await process_frame

@@ -10,9 +10,12 @@ var _panel: Control
 var _resume_button: Button
 var _music_button: Button
 var _soundtrack_button: Button
+var _sound_button: Button
+var _ambience_button: Button
 const MusicScript = preload("res://scripts/Music.gd")
 const Options = preload("res://scripts/Options.gd")
 const MENU_SCENE := "res://scenes/Menu.tscn"
+const AmbienceScript = preload("res://scripts/Ambience.gd")
 const MUSIC_STEPS := [1.0, 0.7, 0.4, 0.0]
 
 func _ready() -> void:
@@ -69,10 +72,33 @@ func cycle_music() -> void:
 	if _music_button != null:
 		_music_button.text = _music_text()
 
+func _volume_text(what: String, v: float) -> String:
+	return what + (": off" if v <= 0.0 else ": %d%%" % roundi(v * 100.0))
+
+## The next step down 100 / 70 / 40 / off from `v` (and round again).
+func _next_step(v: float) -> float:
+	var i := 0
+	for k in MUSIC_STEPS.size():
+		if absf(MUSIC_STEPS[k] - v) < 0.05:
+			i = k
+	return MUSIC_STEPS[(i + 1) % MUSIC_STEPS.size()]
+
+## Sound effects, ambience included (saved).
+func cycle_sound() -> void:
+	Sfx.set_volume_setting(_next_step(Sfx.volume_setting()))
+	if _sound_button != null:
+		_sound_button.text = _volume_text("Sound", Sfx.volume_setting())
+
+## Just the floors' ambience and the crowd (saved).
+func cycle_ambience() -> void:
+	AmbienceScript.set_volume_setting(_next_step(AmbienceScript.volume_setting()))
+	if _ambience_button != null:
+		_ambience_button.text = _volume_text("Ambience", AmbienceScript.volume_setting())
+
 func _soundtrack_text() -> String:
 	return "Soundtrack: " + MusicScript.SOUNDTRACKS[MusicScript.soundtrack_setting()][1]
 
-## Switch the wave soundtrack (Dungeon / The High Road), saved; the music swaps over at once.
+## Switch to the next wave soundtrack (Music.SOUNDTRACKS), saved; the music swaps over at once.
 func cycle_soundtrack() -> void:
 	var names: Array = MusicScript.SOUNDTRACKS.keys()
 	var i := names.find(MusicScript.soundtrack_setting())
