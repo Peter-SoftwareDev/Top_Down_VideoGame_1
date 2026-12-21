@@ -121,6 +121,8 @@ just waiting to die" moment: always a goal.
   - masteries;
   - Oswin Garrow at wave 35.
 - The after-measurement on main 6fe06ae (the rebalance plus the armour tuning) is running: `tools/playtest/after_6fe06ae.md`.
+- Long runs no longer eat memory (main 4be9752): unused sprite sheets are dropped and old bodies
+  fade out. A 25-wave run had reached 2.9 GB; it now levels off at 600–830 MB.
 
 **Questions:** What are the goals past wave 20 (bosses, places, build-defining finds)? Does it end,
 or go on forever? What makes the player feel strong *and* tested?
@@ -186,3 +188,4 @@ Which choices should be hard to undo? How do runs differ in maps (item 4) and in
 ## Log
 
 - 2026-12-21: list created from the user's notes. Item 6: after-measurement running on main 6fe06ae (`tools/playtest/after_6fe06ae.md` when done).
+- 2026-12-21: item 6: memory leak in long runs fixed (main 4be9752; found by the bot's after-runs).
