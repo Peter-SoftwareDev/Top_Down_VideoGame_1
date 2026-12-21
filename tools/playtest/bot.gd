@@ -13,6 +13,8 @@ extends "res://tests/run_tests.gd"
 ## ECON=1 plays one run straight through (FROM=1 TO=25 by default: every floor, the bosses, then
 ## free play) and shops at every break as a fair player would (see _econ_shop), printing an
 ## "ECON" line per wave: time, hits, damage, coin earned, spent, what's still worth buying.
+## Weapon levels include V and VI where the game has them (fork2), and a boss wave that times
+## out has the boss finished off for the bot ("forced"), so the run goes on as after a win.
 ## It keeps the bot's big health pool (so it never dies) but counts "would have died": a
 ## player's real hearts, healed by the bandages it buys. SEED=n offsets the runs' seeds, so
 ## several processes can run different runs side by side.
@@ -267,6 +269,16 @@ func _run() -> void:
 			row.resize(9)
 			for k in 4:
 				row[5 + k] = int(row[5 + k] if row[5 + k] != null else 0) + arm[k] - int(a0[k])
+			var forced := 0
+			if econ and t >= 150.0:
+				# ECON: a boss the bot can't finish in time is finished for it (counted as "forced"),
+				# so his bounty is paid and the run goes on as it would after a win.
+				for b in get_nodes_in_group("boss"):
+					if not b.is_dying():
+						b._die("blade")
+						forced += 1
+				await _step(30)
+			ec.forced = forced
 			if scene.wave_alive > 0:
 				scene.debug_panel.clear_wave()
 			await _step(5)
@@ -335,8 +347,8 @@ func _econ_break(p: Node, ec: Dictionary, w: int, base_max: int, t: float, nhits
 		if Arsenal.max_level(wid) > 1 and int(p.levels.get(wid, 1)) >= Arsenal.max_level(wid) and not (ec.maxed as Dictionary).has(wid):
 			ec.maxed[wid] = w
 	var left := _econ_left(p)
-	print("ECON|%d|%d|%.0f|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s" % [r, w, t, nhits, dmg, int(ec.earned), int(ec.total), spent,
-		scene.purse, left[0], left[1], left[2], left[3], left[4], int(ec.died_w), wpn, ",".join(bought), JSON.stringify(ec.maxed)])
+	print("ECON|%d|%d|%.0f|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s|%d" % [r, w, t, nhits, dmg, int(ec.earned), int(ec.total), spent,
+		scene.purse, left[0], left[1], left[2], left[3], left[4], int(ec.died_w), wpn, ",".join(bought), JSON.stringify(ec.maxed), int(ec.get("forced", 0))])
 
 ## Spend the purse, in a fair player's order: bandages when down two hearts; a weapon level
 ## the moment it's earned; a better sidearm (the Gaolwarden's sword), then a two-hander (the
@@ -358,7 +370,7 @@ func _econ_shop(p: Node, ec: Dictionary, base_max: int) -> Array:
 					break
 		if did == "" and tree != null:
 			for wid: String in _melee(p):
-				for id: String in ["lvl:" + wid, "fork:%s:a" % wid]:
+				for id: String in ["lvl:" + wid, "fork:%s:a" % wid, "fork2:%s:keen" % wid]:
 					var pr: int = tree.price_of(id)
 					if did == "" and pr >= 0 and pr <= scene.purse and tree.buy(id):
 						did = id

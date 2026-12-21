@@ -13,7 +13,7 @@ from collections import defaultdict
 
 COLS = ["run", "wave", "time", "hits", "dmg", "earned", "total", "spent", "purse",
         "tree_open", "masteries", "lv_open", "lv_left", "armour_open", "would_die",
-        "weapon", "bought", "maxed"]
+        "weapon", "bought", "maxed", "forced"]
 
 
 def read(path):
@@ -30,6 +30,7 @@ def read(path):
         for k in COLS[:15]:
             row[k] = int(float(row[k]))
         row["maxed"] = json.loads(row["maxed"]) if row["maxed"] else {}
+        row["forced"] = int(row.get("forced", 0) or 0)
         row["timeout"] = row["wave"] in timeouts
         rows.append(row)
     return rows
@@ -50,6 +51,8 @@ def main():
         "  nodes open now (+ repeatable masteries open), weapon levels earned but not bought, weapon",
         "  levels still to earn, armour upgrades on the racks. **open = 0 with coin in the purse** is",
         "  the \"ran out of things to buy\" signal.",
+        "- **boss forced**: the bot couldn't finish the boss in 150 s, so he was killed for it (his",
+        "  bounty paid) and the run went on as after a win.",
         "- **died**: times a player with real hearts (healed only by the bandages the bot buys) would",
         "  have died that wave. The bot itself has a big health pool and plays on.",
         "",
@@ -70,7 +73,7 @@ def main():
         lines.append("| wave | time | hits | dmg | died | earned | total | spent | purse | tree open (+mast.) | lv earned | lv to earn | armour | bought |")
         lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         for r in rows:
-            t = f"{r['time']}{' (timeout)' if r['timeout'] else ''}"
+            t = f"{r['time']}{' (timeout)' if r['timeout'] else ''}{', boss forced' if r['forced'] else ''}"
             lines.append(f"| {r['wave']} | {t} | {r['hits']} | {r['dmg']} | {r['would_die']} | {r['earned']} | {r['total']} | {r['spent']} | {r['purse']} | "
                          f"{r['tree_open']} (+{r['masteries']}) | {r['lv_open']} | {r['lv_left']} | {r['armour_open']} | {r['bought'].replace(',', ', ')} |")
         maxed = rows[-1]["maxed"]
