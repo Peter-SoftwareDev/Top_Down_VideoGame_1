@@ -1,0 +1,188 @@
+# Roadmap: what we're refining
+
+The big open items for the game, tracked over time. The early game is starting to feel good;
+these are what's left to get right. We take them a little at a time: each item has where it
+stands now, the questions to answer, and the next step. Update the item (and the log at the
+bottom) whenever something moves.
+
+**Status:** Not started → Exploring (options on the table) → Decided → Building → Done.
+**Who:** which chat leads it. Gameplay is this one; story, art and music have their own.
+
+| # | Item | Status | Who leads |
+|---|---|---|---|
+| 1 | [Story and world building](#1-story-and-world-building) | Exploring | Story chat |
+| 2 | [Armour: scalable, satisfying, useful](#2-armour) | Exploring | Gameplay |
+| 3 | [Permanent gains between runs](#3-permanent-gains-between-runs) | Not started | Gameplay + story |
+| 4 | [Levels: larger maps, generated from prebaked sections](#4-levels) | Not started | Gameplay + art |
+| 5 | [Art: beauty, scale, a real lived-in world](#5-art) | Exploring | Art chat |
+| 6 | [The late game: powerful, challenged, always a goal](#6-the-late-game) | Exploring | Gameplay |
+| 7 | [Foley](#7-foley) | Building | Audio |
+| 8 | [Guards who feel alive: shouts, chatter, humour](#8-guards-who-feel-alive) | Not started | Gameplay + story |
+| 9 | [Music: more beauty and variety](#9-music) | Not started | Music + story |
+| 10 | [Every run different: choices that shape a run](#10-every-run-different) | Not started | Gameplay |
+
+---
+
+## 1. Story and world building
+
+**Goal:** a decided story and world. It may change the game's names and themes, its endings,
+and how you arrive at the start of a run.
+
+**Now:** a story bible exists (`docs/WORLD.md`: Oswin Garrow, the Iron Tally, the Rift,
+Gloamhold) and is being rewritten in the story chat. Names in the game (bosses, floors, the
+"Pit Master", the trees) are placeholders until it's decided.
+
+**Questions:** Who are you, and why do you come back? How do you arrive (the cage, a cell,
+something else)? What endings are there? Which names change?
+
+**Next:** settle the frame for a run (who you are, how you arrive, how a run ends), since items 3,
+6, 8 and 9 hang on it.
+
+## 2. Armour
+
+**Goal:** a scalable armour system that's satisfying and useful. The current one isn't there yet.
+
+**Now:**
+- Every piece you wear soaks a point of a blow, then it's knocked off. You can grab it back.
+- The bronze cuirass and helm take two and are heavy: a shorter roll, and rotten catwalks give
+  under you.
+- Pieces only go up to tier 3, so armour stops growing early.
+- Bot data: a full kit (7 points) lets a careful player through almost unhurt (8 damage over
+  waves 3-8, against 20 for the old system). Against heavy damage it matches the old system.
+
+**Questions:** What does armour look like at wave 30, so it scales with the late game? What makes
+it feel satisfying (sound, the knock-off moment, upgrading a piece)? Should pieces be found, bought,
+forged or upgraded? How does it tie into run choices (item 10)?
+
+**Next:** gather what isn't landing when you play it, then propose two or three directions.
+
+## 3. Permanent gains between runs
+
+**Goal:** a reason to play again: things that carry over between runs, and world building around
+them.
+
+**Now:** nothing carries over except the best score, best wave and a count of victories
+(`SaveData.gd`).
+
+**Questions:** What carries over (unlocked weapons and items, starting choices, a place that
+grows, people you free, lore)? How do we keep each run fair, so it's choices that open up rather
+than raw power? How does it fit the story (item 1)?
+
+**Next:** wait on item 1's frame, then propose a meta loop.
+
+## 4. Levels
+
+**Goal:**
+- larger maps;
+- better art for them;
+- debugging the maps we create;
+- possibly a generated map each run, put together from prebaked sections in many varieties.
+
+**Now:** four handmade floors written by `tools/levels/floors.py`. That script already checks some
+mistakes (tables, doorways, racks). The hazards are player-made only.
+
+**Questions:**
+- How big is a floor?
+- How are sections joined, and what do they promise each other (doorways, hazards, racks)?
+- What checks must every generated map pass, such as everything reachable and no soft-locks? (The
+  Cistern island soft-lock shows the kind of thing.)
+
+**Next:** prototype a section format and a joiner on one floor, plus an automatic map checker.
+
+## 5. Art
+
+**Goal:**
+- more beauty;
+- realistic set pieces;
+- stories told by the world itself;
+- a feeling of scale, of a real outdoors and a lived-in place.
+
+**Now:** led by the art chat (`docs/ART_DIRECTION.md`, `docs/ASSET_ROADMAP.md`). The levels were
+just brightened, since this is no longer a stealth game.
+
+**Next:** the art chat proposes a direction for scale and the outdoors. It ties into item 4's
+sections.
+
+## 6. The late game
+
+**Goal:** reaching the late game should be awesome, not a drop-off or a slog. The player is
+powerful, properly challenged, and rewarded for going on. There's never a "can't get any better,
+just waiting to die" moment: always a goal.
+
+**Now:**
+- Baseline before the rebalance (`tools/playtest/baseline_4a58de0.md`):
+  - weapons maxed by waves 8-10;
+  - the upgrade trees run dry around wave 27;
+  - the bot never beat the Pit Master.
+- The rebalance (main a29c95b) added:
+  - veterans and elites;
+  - heat after wave 20;
+  - weapon levels V and VI;
+  - masteries;
+  - Oswin Garrow at wave 35.
+- The after-measurement on main 6fe06ae (the rebalance plus the armour tuning) is running: `tools/playtest/after_6fe06ae.md`.
+
+**Questions:** What are the goals past wave 20 (bosses, places, build-defining finds)? Does it end,
+or go on forever? What makes the player feel strong *and* tested?
+
+**Next:** read the after-measurement, then propose late-game goals with item 10.
+
+## 7. Foley
+
+**Goal:** keep improving the sound of the fighting and the world.
+
+**Now:** the fights, breakables and footsteps use recorded CC0 foley (`tools/audio/foley.py`,
+`assets/audio/CREDITS.md`). Voices and much else are still synthesized.
+
+**Next:** list the sounds that still feel thin when you play, and replace the worst first.
+
+## 8. Guards who feel alive
+
+**Goal:** guards who feel real: more shouts, chatter and reactions, with some humour.
+
+**Now:** guards bark short lines in fights (`Enemy.bark`), and hounds bark. Voices are
+synthesized.
+
+**Questions:**
+- What do they react to: a friend falling, a kick into the pit, fire, your armour flying off, being
+  outnumbered?
+- Who are they, so the lines fit the story?
+- Text, voice, or both?
+
+**Next:** a list of moments and sample lines to review. The lines wait on item 1 for names and tone.
+
+## 9. Music
+
+**Goal:** more beautiful music, and more variety.
+
+**Now:** themes per floor and per boss (`assets/audio/music`). The Sluice Mother's music works,
+but her name and background feel weird.
+
+**Next:** a new name and background for her (with item 1), keeping the music. Then a list of
+where the music needs variety.
+
+## 10. Every run different
+
+**Goal:** no two runs alike. Choices that limit you, or make you pick one thing over another,
+so every run is your own.
+
+**Now:**
+- forks in the upgrade trees (take one, lose the other);
+- weapon forks at levels IV and VI;
+- one weapon per class;
+- wave dares;
+- floor events;
+- capstones earned per boss.
+
+The bot buys almost everything by the late game, so the choices don't bite yet.
+
+**Questions:** What should a run be defined by (a starting pick, a patron, a curse, a rare find)?
+Which choices should be hard to undo? How do runs differ in maps (item 4) and in what you meet?
+
+**Next:** with item 6, propose a set of run-defining choices.
+
+---
+
+## Log
+
+- 2026-12-21: list created from the user's notes. Item 6: after-measurement running on main 6fe06ae (`tools/playtest/after_6fe06ae.md` when done).
