@@ -49,7 +49,7 @@ var _think := 0.0
 
 const BOSS_LAYERS := ["base", "mid", "high"]
 ## Boss script file -> its music.
-const BOSS_MUSIC := {"Gaolwarden": "warden", "SluiceMother": "sluice", "Forgemaster": "forge", "PitMaster": "pitmaster"}
+const BOSS_MUSIC := {"Gaolwarden": "warden", "SluiceMother": "sluice", "Forgemaster": "forge", "PitMaster": "pitmaster", "Oswin": "warden"}
 var boss_player: AudioStreamPlayer
 var boss_stream: AudioStreamSynchronized
 ## Whose music is loaded ("" for none), and the boss layers' loudness.

@@ -573,6 +573,8 @@ func _run() -> void:
 	await _armour_hud()
 	await _tier_five()
 	await _late_fighters()
+	await _rebalance()
+	await _oswin()
 	await _ambience()
 	await _armour_pieces()
 	await _heavy_armour_boards()
@@ -2323,8 +2325,8 @@ func _music() -> void:
 	pm.act = 3
 	var pm_stage: int = MusicScript.boss_stage(pm)
 	pm.free()
-	_check("all four bosses have their own music (three layers each); the Pit Master's acts drive his",
-		files == 12 and m.BOSS_MUSIC.size() == 4 and pm_stage == 3, [files, pm_stage])
+	_check("every boss has music (three layers each; Oswin borrows the Warden's march for now); the Pit Master's acts drive his",
+		files == 3 * m.BOSS_MUSIC.size() and m.BOSS_MUSIC.size() == 5 and pm_stage == 3, [files, pm_stage])
 	# The pause menu's music setting.
 	var before := MusicScript.volume_setting()
 	var menu: Node = null
@@ -4113,6 +4115,89 @@ func _late_fighters() -> void:
 	_check("...and he takes a lot of cutting", w.max_health >= 10, w.max_health)
 	w.queue_free()
 	await _step(2)
+
+## The rebalance: veterans each floor, the heat and its elites after the victory, weapon
+## levels V and VI, better (and dearer) racks further down.
+func _rebalance() -> void:
+	await _fresh()
+	Engine.time_scale = 1.0
+	var p = scene.get_node("Player")
+	p.god = true
+	# Veterans.
+	scene.wave = 3
+	var r1: int = scene.veteran_rank()
+	scene.wave = 17
+	var r4: int = scene.veteran_rank()
+	var g := _guard(Vector2(1250, 260))
+	await _step(2)
+	var hp0: int = g.max_health
+	var wu0: float = g.windup_time
+	g.make_veteran(r4)
+	_check("each floor's men are veterans of a higher rank (0 on the first, 3 on the last)", r1 == 0 and r4 == 3, [r1, r4])
+	_check("...tougher and quicker, and he wears it (bronze gauntlets, helm, cuirass)", g.max_health > hp0 and g.windup_time < wu0
+		and int(g.sprite.gear.get("hands", 0)) == 3 and int(g.sprite.gear.get("head", 0)) == 3 and int(g.sprite.gear.get("torso", 0)) == 3,
+		[g.max_health, g.windup_time, g.sprite.gear])
+	# Heat and elites.
+	scene.wave = 20
+	var h20: int = scene.heat()
+	scene.wave = 26
+	var h26: int = scene.heat()
+	_check("after the victory the heat rises every 5 waves, letting in elite traits", h20 == 0 and h26 == 2 and scene.elite_traits() == ["swift", "ironshod"], [h20, h26, scene.elite_traits()])
+	var pw: float = g.pay_weight
+	var ks: float = g.knock_scale
+	g.make_elite("ironshod")
+	_check("an elite shows his trait and pays more (Iron-shod: kicks barely shift him)", g.elite == "ironshod" and g.pay_weight > pw and g.knock_scale < ks, [g.elite, g.pay_weight, g.knock_scale])
+	g.queue_free()
+	scene.wave = 1
+	# Weapon levels V and VI.
+	p.give_weapon("sword", true)
+	p.levels["sword"] = 4
+	p.forks["sword"] = "a"
+	p.mastery["sword"] = 99
+	p.bosses_beaten = 1
+	_check("level V waits on a second boss beaten", not p.level_unlocked("sword", 5), p.bosses_beaten)
+	p.bosses_beaten = 2
+	var d4: Array = p.wstats("sword").dmg
+	p.apply_upgrade("lvl:sword")
+	var d5: Array = p.wstats("sword").dmg
+	_check("level V, Masterwork: +1 damage a hit", p.levels["sword"] == 5 and d5[0] == d4[0] + 1, [d4, d5])
+	_check("level VI waits on a third boss", not p.level_unlocked("sword", 6))
+	p.bosses_beaten = 3
+	var cd5: Array = p.wstats("sword").cd
+	p.apply_upgrade("fork2:sword:keen")
+	_check("level VI forks: Keen is 15% faster", p.levels["sword"] == 6 and p.wstats("sword").cd[0] < cd5[0] * 0.9, [cd5, p.wstats("sword").cd])
+	# Racks.
+	var q0: int = scene.item_quality()
+	var ps0: float = scene.price_scale()
+	scene.floor_index = 3
+	_check("further down the racks are dearer, and their throwables better", scene.price_scale() > ps0 and scene.item_quality() == 2 and q0 == 0, [ps0, scene.price_scale(), scene.item_quality()])
+	var fp: Dictionary = Arsenal.item_stats("firepot", 2)
+	_check("...a masterwork fire pot splashes half again as wide", is_equal_approx(fp.radius, Arsenal.stats("firepot").radius * 1.5), fp)
+	scene.floor_index = 0
+
+## Oswin Garrow (wave 35): blades half bite, the Rift feeds him, he steps out of the dark, his
+## court comes out as he's worn down.
+func _oswin() -> void:
+	await _fresh()
+	Engine.time_scale = 1.0
+	var p = scene.get_node("Player")
+	p.god = true
+	var r: Array = scene._wave_roster(scene.OSWIN_WAVE)
+	_check("wave 35 is Oswin Garrow, with his court", r[0] == scene.OSWIN and r.size() >= 5, r.size())
+	var o: Node = _boss("res://scripts/Oswin.gd", Vector2(1250, 260))
+	await _step(4)
+	_check("he towers over everyone", o.sprite.scale.x > 1.5 and o.boss_name == "OSWIN GARROW", o.sprite.scale)
+	var hp: int = o.health
+	o.take_damage(4, "blade")
+	_check("blades only half bite", o.health == hp - 2, [hp, o.health])
+	var hp2: int = o.health
+	o.shock(1.0, 3)
+	_check("the Rift feeds him", o.health > hp2, [hp2, o.health])
+	var before := get_nodes_in_group("enemy").size()
+	o.take_damage(int(o.max_health * 0.5), "fire")
+	await _step(6)
+	_check("worn down, his court steps out of the dark", get_nodes_in_group("enemy").size() > before + 1, [before, get_nodes_in_group("enemy").size()])
+	await _free_enemies()
 
 func _guard_arms() -> void:
 	MainScript.use_test_room = false

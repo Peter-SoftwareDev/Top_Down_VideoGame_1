@@ -24,9 +24,16 @@ extends RefCounted
 ##             times as hard
 
 ## Kills with a weapon needed before each level can be bought, and its price.
-const MASTERY_NEED := {2: 4, 3: 9, 4: 15}
-const LEVEL_PRICE := {2: 150, 3: 250, 4: 400}
-const ROMAN := ["", "I", "II", "III", "IV"]
+const MASTERY_NEED := {2: 4, 3: 9, 4: 15, 5: 25, 6: 40}
+const LEVEL_PRICE := {2: 150, 3: 250, 4: 400, 5: 650, 6: 950}
+const ROMAN := ["", "I", "II", "III", "IV", "V", "VI"]
+## Past the fork, every weapon with one grows on: V "Masterwork" (+1 damage a hit, a harder knock),
+## then VI, a second fork (FORGE). Each opens only once you've beaten this many bosses.
+const BOSSES_NEED := {5: 2, 6: 3}
+const FORGE := {
+	"keen": {"name": "Keen", "desc": "15% faster: every swing, draw and reload."},
+	"brutal": {"name": "Brutal", "desc": "Knocks 40% harder: drive them into the room."},
+}
 ## Carry limit for throwables.
 const MAX_ITEMS := 3
 
@@ -208,10 +215,10 @@ static func trade_in(id: String) -> int:
 
 static func max_level(id: String) -> int:
 	var w: Dictionary = WEAPONS[id]
-	return w.levels.size() + (1 if w.has("forks") else 0)
+	return w.levels.size() + (3 if w.has("forks") else 0)
 
 ## Stats for a weapon at a level (1-based). Level IV is level III with the fork applied.
-static func stats(id: String, level: int = 1, fork: String = "") -> Dictionary:
+static func stats(id: String, level: int = 1, fork: String = "", fork2: String = "") -> Dictionary:
 	var w: Dictionary = WEAPONS.get(id, WEAPONS["rusty"])
 	var levels: Array = w.levels
 	var s: Dictionary = (levels[clampi(level, 1, levels.size()) - 1] as Dictionary).duplicate(true)
@@ -222,12 +229,53 @@ static func stats(id: String, level: int = 1, fork: String = "") -> Dictionary:
 		var over: Dictionary = w.forks[fork].set
 		for k in over:
 			s[k] = over[k]
+	if level >= 5 and w.has("forks"):
+		if s.has("dmg"):
+			s["dmg"] = _scaled(s.dmg, 1.0, 1)
+		if s.has("knock"):
+			s["knock"] = _scaled(s.knock, 1.1)
+		if s.has("dmg_full"):
+			s["dmg_full"] = int(s.dmg_full) + 1
+	if level >= 6 and fork2 == "keen":
+		for k in ["cd", "reload", "draw"]:
+			if s.has(k):
+				s[k] = _scaled(s[k], 0.85)
+	elif level >= 6 and fork2 == "brutal" and s.has("knock"):
+		s["knock"] = _scaled(s.knock, 1.4)
 	return s
 
-static func level_name(id: String, level: int, fork: String = "") -> String:
+## A stat (a number, or a list of them, one per hit) times `mult`, plus `add`.
+static func _scaled(v: Variant, mult: float, add: int = 0) -> Variant:
+	if v is Array:
+		var out := []
+		for x in v:
+			out.append(int(x) + add if (x is int) else float(x) * mult + add)
+		return out
+	if v is int:
+		return int(v) + add
+	if v is float:
+		return float(v) * mult + add
+	return v
+
+## Throwables get better further down (Main.item_quality: 0 plain, 1 fine, 2 masterwork):
+## a quarter more radius and time a step.
+const QUALITY_NAME := ["", "Fine", "Masterwork"]
+static func item_stats(id: String, quality: int) -> Dictionary:
+	var s := stats(id)
+	var k := 1.0 + 0.25 * clampi(quality, 0, 2)
+	for key in ["radius", "splash", "life", "confuse", "freeze"]:
+		if s.has(key):
+			s[key] = float(s[key]) * k
+	return s
+
+static func level_name(id: String, level: int, fork: String = "", fork2: String = "") -> String:
+	if level >= 6 and FORGE.has(fork2):
+		return "VI " + FORGE[fork2].name
+	if level == 5:
+		return "V Masterwork"
 	if level >= 4 and WEAPONS[id].has("forks") and WEAPONS[id].forks.has(fork):
 		return "IV " + WEAPONS[id].forks[fork].name
-	return ROMAN[clampi(level, 0, 4)]
+	return ROMAN[clampi(level, 0, 6)]
 
 static func is_throwable(id: String) -> bool:
 	return WEAPONS.get(id, {}).get("kind", "") == "throw"

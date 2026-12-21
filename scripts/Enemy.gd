@@ -10,6 +10,7 @@ const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
 const Sfx = preload("res://scripts/Sfx.gd")
 const CharacterSprite = preload("res://scripts/CharacterSprite.gd")
+const Icons = preload("res://scripts/Icons.gd")
 const Body = preload("res://scripts/Body.gd")
 const GUARD_GEAR := {"back": 2, "head": 2, "torso": 2, "hands": 2, "feet": 3}
 ## How his weapon (`weapon`, GuardArms.gd) is drawn on a layered human: the "weapon" gear tier
@@ -166,6 +167,58 @@ var hold_time := 2.0
 var held_by: Node = null
 var _held_t := 0.0
 var thrown_t := 0.0
+## --- Veterans and elites ---------------------------------------------------------------
+## Veteran rank (0-3 down the floors, more with the heat after the victory, see Main): more
+## health, quicker wind-ups and recovery, a little faster; a man in a guard's kit shows it in
+## his gear (bronze gauntlets, then a bronze helm, then a bronze cuirass).
+var veteran := 0
+func make_veteran(r: int) -> void:
+	if r <= 0 or is_in_group("boss"):
+		return
+	veteran = r
+	max_health += (r + 1) / 2   # Tougher, but it's the speed that makes him dangerous.
+	health = max_health
+	windup_time *= maxf(1.0 - 0.06 * r, 0.7)
+	recover_time *= maxf(1.0 - 0.05 * r, 0.75)
+	chase_speed *= 1.0 + 0.04 * minf(r, 5)
+	var s := sprite as CharacterSprite
+	if s != null and s.sheet_path == "" and s.gear.has("torso"):
+		var g: Dictionary = s.gear.duplicate()
+		g["hands"] = maxi(int(g.get("hands", 0)), 3)
+		if r >= 2:
+			g["head"] = 3
+		if r >= 3 and int(g.get("torso", 0)) < 3:
+			g["torso"] = 3
+		s.set_all_gear(g)
+
+## Elites (the heat, after the victory): a trait each, shown as a ring round his feet and its
+## picture over his head. He pays half again.
+const ELITES := {
+	"swift": {"icon": "wing", "color": Color(0.55, 0.9, 1.0), "name": "Swift"},
+	"ironshod": {"icon": "boot", "color": Color(0.7, 0.72, 0.78), "name": "Iron-shod"},
+	"burning": {"icon": "flame", "color": Color(1.0, 0.5, 0.2), "name": "Burning blade"},
+	"vengeful": {"icon": "skull", "color": Color(0.95, 0.3, 0.3), "name": "Vengeful"},
+	"brute": {"icon": "heart", "color": Color(0.8, 0.45, 0.9), "name": "Brute"},
+}
+var elite := ""
+func make_elite(kind: String) -> void:
+	if not ELITES.has(kind) or is_in_group("boss"):
+		return
+	elite = kind
+	pay_weight *= 1.5
+	match kind:
+		"swift":
+			chase_speed *= 1.3
+			walk_speed *= 1.3
+			windup_time *= 0.8
+		"ironshod":
+			knock_scale *= 0.5   # Kicks barely shift him.
+			footing_max *= 1.5
+			footing = footing_max
+		"brute":
+			max_health *= 2
+			health = max_health
+
 ## Being carried by a sluice's current (seconds left): he slides with the water, so walls and
 ## friends he bumps into don't slam or chain him.
 var current_t := 0.0
@@ -989,6 +1042,8 @@ func _try_land_lunge() -> void:
 		var before: int = player.health + int(player.get("armor") if player.get("armor") != null else 0)
 		player.take_damage(lunge_damage + backstab_bonus() + arm_dmg, global_position, lunge_knock)
 		var after: int = player.health + int(player.get("armor") if player.get("armor") != null else 0)
+		if elite == "burning" and after < before and player.has_method("ignite"):
+			player.ignite()   # A burning blade.
 		if arm_stagger > 0.0 and after < before and player.has_method("stagger"):
 			player.stagger(arm_stagger)
 		back_off_t = BACK_OFF_TIME
@@ -1124,6 +1179,12 @@ func _check_hazards() -> void:
 
 func _die(cause: String) -> void:
 	_death_cause = cause
+	if elite == "vengeful":
+		# His friends see him fall and go mad for it.
+		for o in get_tree().get_nodes_in_group("enemy"):
+			if o != self and not o.is_dying() and o.global_position.distance_to(global_position) < 320.0:
+				o.frenzy_t = maxf(o.frenzy_t, 6.0)
+				Fx.popup(o, o.global_position + Vector2(0, -o._sprite_height() - 14), "VENGEANCE!", Color(0.95, 0.3, 0.3))
 	burn_time = 0.0
 	state = State.DYING
 	set_deferred("collision_layer", 0)
@@ -1297,6 +1358,10 @@ func _draw_overlay() -> void:
 			var p1 := p0 + Vector2.from_angle(a + randf_range(-0.8, 0.8)) * 10.0
 			var p2 := p1 + Vector2.from_angle(a + randf_range(-0.8, 0.8)) * 8.0
 			o.draw_polyline(PackedVector2Array([p0, p1, p2]), Color(0.56, 0.88, 0.78, 0.9), 1.5)
+	if elite != "" and state != State.DYING:
+		var ec: Color = ELITES[elite].color
+		o.draw_arc(Vector2(0, 2), radius + 5.0, 0.0, TAU, 20, Color(ec, 0.75), 2.0)
+		Icons.draw(o, ELITES[elite].icon, Vector2(-16 if temperament != "" else 0, top - 12.0), 0.55, ec)
 	_draw_overlay_extra(o)
 
 # --- Telegraphs and hit feel ------------------------------------------------------------------------

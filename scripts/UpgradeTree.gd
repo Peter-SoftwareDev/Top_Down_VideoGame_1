@@ -203,9 +203,14 @@ func price_of(id: String) -> int:
 	if id.begins_with("lvl:"):
 		var w := id.substr(4)
 		var nxt: int = player.levels.get(w, 1) + 1
-		if nxt >= 4 or not player.level_unlocked(w, nxt):
-			return -1
+		if nxt == 4 or nxt >= 6 or not player.level_unlocked(w, nxt):
+			return -1   # (IV and VI are forks.)
 		return Arsenal.LEVEL_PRICE[nxt]
+	if id.begins_with("fork2:"):
+		var w3: String = id.split(":")[1]
+		if not player.level_unlocked(w3, 6):
+			return -1
+		return Arsenal.LEVEL_PRICE[6]
 	if id.begins_with("fork:"):
 		var w2: String = id.split(":")[1]
 		if not player.level_unlocked(w2, 4):
@@ -703,15 +708,21 @@ func _weapon_column() -> Control:
 		var m: int = player.mastery.get(w, 0)
 		if lv >= Arsenal.max_level(w):
 			var done := _tile([w, "", Arsenal.ROMAN[lv]], "owned", -1, false, false)
-			_hook_card(done, [w, "", Arsenal.ROMAN[lv]], "%s   %s" % [info.name, Arsenal.level_name(w, lv, player.forks.get(w, ""))], "Mastered.", "")
+			_hook_card(done, [w, "", Arsenal.ROMAN[lv]], "%s   %s" % [info.name, Arsenal.level_name(w, lv, player.forks.get(w, ""), player.forks2.get(w, ""))], "Mastered.", "")
 			v.add_child(_step_row([done]))
 			continue
 		var nxt := lv + 1
 		var need: int = Arsenal.MASTERY_NEED[nxt]
 		var price: int = Arsenal.LEVEL_PRICE[nxt]
-		var ready: bool = m >= need
+		var bosses_need: int = int(Arsenal.BOSSES_NEED.get(nxt, 0))
+		var ready: bool = m >= need and player.bosses_beaten >= bosses_need
 		var opts := []
-		if nxt == 4:
+		if nxt == 6:
+			for f2 in ["keen", "brutal"]:
+				opts.append({"id": "fork2:%s:%s" % [w, f2], "name": "VI  " + Arsenal.FORGE[f2].name, "desc": Arsenal.FORGE[f2].desc, "badge": "VI"})
+		elif nxt == 5:
+			opts.append({"id": "lvl:" + w, "name": "V  Masterwork", "desc": "+1 damage every hit, and a harder knock.", "badge": "V"})
+		elif nxt == 4:
 			for f in ["a", "b"]:
 				var fk: Dictionary = info.forks[f]
 				opts.append({"id": "fork:%s:%s" % [w, f], "name": "IV  " + fk.name, "desc": fk.desc, "badge": "IV" + f})
@@ -729,6 +740,8 @@ func _weapon_column() -> Control:
 				else:
 					Sfx.ui(self, "ui"))
 			var tail := "%d" % price if ready else "%d   (%d / %d kills with it)" % [price, mini(m, need), need]
+			if m >= need and player.bosses_beaten < bosses_need:
+				tail = "%d   (opens after you've beaten %d bosses)" % [price, bosses_need]
 			if ready and price > main.purse:
 				tail = "%d   (%d short)" % [price, price - main.purse]
 			_hook_card(b, sym, "%s   %s" % [info.name, o.name], o.desc, tail)
