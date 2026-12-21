@@ -44,6 +44,25 @@ func _ready() -> void:
 	s.set_lying(true)
 	s.set_tint(Color(0.7, 0.62, 0.62))
 	z_index = 0   # Above the floor (which draws at 0, first), below characters.
+	_clear_old_bodies()
+
+## The dead pile up over a long fight: past MAX_BODIES the oldest are dragged off (they fade).
+const MAX_BODIES := 40
+func _clear_old_bodies() -> void:
+	var all := get_tree().get_nodes_in_group("body")
+	var extra := all.size() - MAX_BODIES
+	for b in all:
+		if extra <= 0:
+			break
+		if b == self or b.sinking:
+			continue
+		b.sinking = true   # Out of play: no longer pushed about or counted.
+		b.remove_from_group("body")
+		b.remove_from_group("pushable")
+		var tw: Tween = b.create_tween()
+		tw.tween_property(b, "modulate:a", 0.0, 1.5)
+		tw.tween_callback(b.queue_free)
+		extra -= 1
 
 func is_dying() -> bool:
 	return sinking

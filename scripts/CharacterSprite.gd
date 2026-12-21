@@ -52,8 +52,26 @@ var gear := {}
 ## Only coloured cloth changes: grey metal, leather browns and the outline are left alone.
 ## A guard's temperament shows in his colours this way (see Temperament.gd).
 var dyes := {}
-## Built sheets, shared between characters that look the same.
+## Built sheets, shared between characters that look the same. Every face, kit and dye makes
+## its own (about 8 MB with its normal map), so once there are more than CACHE_MAX, the ones
+## nobody on the floor is wearing any more are let go (see _trim_cache).
 static var _cache := {}
+const CACHE_MAX := 48
+
+## Let go of sheets nobody is using (only the cache holds them), oldest first, until the cache
+## is back under CACHE_MAX.
+static func _trim_cache() -> void:
+	if _cache.size() <= CACHE_MAX:
+		return
+	for k in _cache.keys():
+		if _cache.size() <= CACHE_MAX * 3 / 4:
+			break
+		var t: Object = _cache[k]
+		# (Reading it here adds one: 2 means the cache is the only holder.)
+		if t != _stand_in and t.get_reference_count() <= 3 and not _pending.has(k):
+			t = null
+			if _cache[k].get_reference_count() <= 2:
+				_cache.erase(k)
 var dir := "down"
 var anim := "idle"
 var _phase := 0.0
@@ -124,6 +142,7 @@ func _build_now() -> void:
 		_sprite.texture = _cache[key]
 		_apply_frame()
 		return
+	_trim_cache()
 	if sheet_path != "":
 		var img := _load_image(sheet_path)
 		if img == null:
@@ -173,6 +192,7 @@ static func _finish_build(key: String, img: Image, nrm: Image) -> void:
 	if _tasks.has(key):
 		WorkerThreadPool.wait_for_task_completion(_tasks[key])
 		_tasks.erase(key)
+	_trim_cache()
 	var ct := _make_texture(img, nrm)
 	_cache[key] = ct
 	_stand_in = ct

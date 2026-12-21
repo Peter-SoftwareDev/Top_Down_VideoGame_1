@@ -575,6 +575,7 @@ func _run() -> void:
 	await _late_fighters()
 	await _rebalance()
 	await _oswin()
+	await _memory_caps()
 	await _ambience()
 	await _armour_pieces()
 	await _heavy_armour_boards()
@@ -4198,6 +4199,38 @@ func _oswin() -> void:
 	await _step(6)
 	_check("worn down, his court steps out of the dark", get_nodes_in_group("enemy").size() > before + 1, [before, get_nodes_in_group("enemy").size()])
 	await _free_enemies()
+
+## A long run doesn't eat memory: sprite sheets nobody wears any more are let go, and the dead
+## don't pile up without end.
+func _memory_caps() -> void:
+	await _fresh()
+	var CS: Script = load("res://scripts/CharacterSprite.gd")
+	var made := []
+	for i in 80:
+		var s: Node2D = CS.new()
+		s.body = "guard"
+		s.gear = {"torso": 2}
+		s.dyes = {"torso": [float(i) / 80.0, 1.0, 1.0, -1.0]}
+		scene.add_child(s)
+		made.append(s)
+	await _step(2)
+	for s in made:
+		s.queue_free()
+	await _step(2)
+	var s2: Node2D = CS.new()
+	s2.body = "guard"
+	s2.gear = {"torso": 1}
+	scene.add_child(s2)
+	await _step(2)
+	_check("sprite sheets nobody is wearing are let go (the cache stays small)", CS._cache.size() <= CS.CACHE_MAX, CS._cache.size())
+	s2.queue_free()
+	var Bd: Script = load("res://scripts/Body.gd")
+	for i in 60:
+		var b: Node2D = Bd.new()
+		b.position = Vector2(300 + (i % 10) * 20, 300 + (i / 10) * 20)
+		scene.add_child(b)
+	await _step(2)
+	_check("the dead don't pile up without end", get_nodes_in_group("body").size() <= 40, get_nodes_in_group("body").size())
 
 func _guard_arms() -> void:
 	MainScript.use_test_room = false
