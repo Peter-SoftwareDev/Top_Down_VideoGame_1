@@ -5080,9 +5080,9 @@ func _ambience() -> void:
 	scene = null
 	await process_frame
 
-## Armour is the pieces you wear: each soaks a blow (bronze and iron dent first, then go) and is
+## Armour is the pieces you wear: each soaks a blow (the bronze cuirass and helm dent first) and is
 ## knocked off onto the floor, to be grabbed back; lost in a pit; back when the wave's cleared.
-## Heavy pieces shorten your roll.
+## The cuirass and helm are heavy: they shorten your roll.
 func _armour_pieces() -> void:
 	await _fresh()
 	var p = scene.get_node("Player")
@@ -5150,8 +5150,14 @@ func _armour_pieces() -> void:
 	var one: float = p.roll_scale()
 	var one_heavy: bool = p.is_heavy()
 	p.equip("feet", 3)
-	_check("each bronze or iron piece shortens your roll; two make you heavy", light == 1.0 and one < light and p.roll_scale() < one
-		and not one_heavy and p.is_heavy(), [light, one, p.roll_scale()])
+	p.equip("hands", 3)
+	var greaves: float = p.roll_scale()
+	var greaves_heavy: bool = p.is_heavy()
+	p.equip("torso", 3)
+	_check("the bronze helm and cuirass each shorten your roll, and in both you're heavy; greaves and gauntlets don't",
+		light == 1.0 and one < light and greaves == one and not greaves_heavy and p.roll_scale() < one
+		and not one_heavy and p.is_heavy(), [light, one, greaves, p.roll_scale()])
+	p.sprite.set_all_gear({"hands": 0})
 	_check("the card says so: armour, and heavy", p.gear_change_text("torso", 3).begins_with("armour +2") and p.gear_change_text("torso", 3).contains("heavy"), p.gear_change_text("torso", 3))
 	p.sprite.set_all_gear({"hands": 0})
 	p.armor = p.armor_max
@@ -5177,7 +5183,7 @@ func _heavy_armour_boards() -> void:
 	await _step(20)
 	var light_ok: bool = not plank.warning() and not plank.broken
 	p.equip("torso", 3)
-	p.equip("feet", 3)
+	p.equip("head", 3)
 	await _step(12)
 	var warned: bool = plank.warning() and not plank.broken
 	await _step(90)
