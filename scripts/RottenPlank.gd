@@ -4,7 +4,7 @@ extends Node2D
 ##
 ## You can cross it (it creaks: wood is noisy underfoot). It gives way:
 ##   - under anything heavy that stands on it a moment (Gaolers, shield guards, bosses, and you
-##     in heavy armour: Player.HEAVY_BOARDS bronze or iron pieces),
+##     in heavy armour: the bronze cuirass and helm, Player.HEAVY_BOARDS),
 ##   - when a body is slammed onto it hard (kick a guard onto it),
 ##   - when it burns (wood burns like straw).
 ## Then it's deep water: everyone on it goes in. The Pit Master's crew lay new boards between waves.

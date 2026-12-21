@@ -241,13 +241,13 @@ var floor_material := "stone"
 ## Your armour is the pieces you wear. Each soaks this much of a blow ("armor") and is then
 ## knocked off: it flies off you and lands on the floor, where you can grab it back (mid-fight
 ## if you dare; it's lost in a pit or water). Whatever's still lying there comes back when the
-## wave is cleared. A bronze or iron piece takes two (it dents first), but it's heavy: each heavy
-## piece makes your roll shorter, and wearing HEAVY_BOARDS of them, rotten boards give under you.
+## wave is cleared. The big bronze pieces (cuirass and helm) take two (they dent first), but
+## they're heavy: each makes your roll shorter, and in both, rotten boards give under you.
 const GEAR_STATS := {
 	"head": {1: {"armor": 1}, 2: {"armor": 1}, 3: {"armor": 2, "heavy": true}},
 	"torso": {1: {"armor": 1}, 2: {"armor": 1}, 3: {"armor": 2, "heavy": true}},
-	"hands": {0: {"armor": 0}, 1: {"armor": 1}, 2: {"armor": 1}, 3: {"armor": 2, "heavy": true}},
-	"feet": {1: {"armor": 1}, 2: {"armor": 1}, 3: {"armor": 2, "heavy": true}},
+	"hands": {0: {"armor": 0}, 1: {"armor": 1}, 2: {"armor": 1}, 3: {"armor": 1}},
+	"feet": {1: {"armor": 1}, 2: {"armor": 1}, 3: {"armor": 1}},
 	"back": {1: {"armor": 1}, 2: {"armor": 1}, 3: {"armor": 1}},
 }
 const GEAR_SLOTS := ["torso", "head", "feet", "hands", "back"]
