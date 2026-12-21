@@ -10,6 +10,12 @@ extends "res://tests/run_tests.gd"
 ##   none, light (cloth and leather in every slot), mid (mail, a Gaolwarden helm, foot-wraps),
 ##   heavy (bronze and iron everywhere). PICKUP=1 grabs back pieces knocked off it when nobody's
 ##   close. Each wave then also reports the damage that got through and what the armour did.
+## ECON=1 plays one run straight through (FROM=1 TO=25 by default: every floor, the bosses, then
+## free play) and shops at every break as a fair player would (see _econ_shop), printing an
+## "ECON" line per wave: time, hits, damage, coin earned, spent, what's still worth buying.
+## It keeps the bot's big health pool (so it never dies) but counts "would have died": a
+## player's real hearts, healed by the bandages it buys. SEED=n offsets the runs' seeds, so
+## several processes can run different runs side by side.
 ##   FROM=3 TO=8 RUNS=2 godot --headless --path . -s tools/playtest/bot.gd
 
 const KITS := {
@@ -56,13 +62,22 @@ func _run() -> void:
 	var skill := OS.get_environment("SKILL") == "1"
 	var holding := false
 	var totals := {}
-	for r in runs:
+	var econ := OS.get_environment("ECON") == "1"
+	if econ and OS.get_environment("FROM") == "":
+		from = 1
+	if econ and OS.get_environment("TO") == "":
+		to = 25
+	var seed_off := int(OS.get_environment("SEED")) if OS.get_environment("SEED") != "" else 0
+	for r0 in runs:
+		var r := r0 + seed_off
 		seed(1000 + r)
 		MainScript.use_test_room = false
 		await _combat_scene()
 		MainScript.use_test_room = true
 		await _step(6)
 		var p = scene.player
+		var base_max: int = p.max_health   # A player's real hearts (ECON counts them).
+		var ec := {"vh": base_max, "total": 0, "died": 0, "maxed": {}, "earned": 0, "last": 0}
 		p.max_health = HEALTH
 		p.health = HEALTH
 		p.mouse_aim = false
@@ -76,9 +91,12 @@ func _run() -> void:
 		var t_game := [0.0]
 		var falls_seen := [0]
 		p.health_changed.connect(func(c, _m):
+			if c > hits[1]:
+				ec.vh = mini(int(ec.vh) + c - int(hits[1]), _vmax(p, base_max))   # Bandages, upgrades.
 			if c < hits[1]:
 				hits[0] += 1
 				arm[0] += hits[1] - c
+				ec.vh = int(ec.vh) - (int(hits[1]) - c)
 				# Pinned: hit again within 1.5 s of the last hit (trapped, chain-hit).
 				if p.get_meta("bot_t", -1e9) > 0.0 and t_game[0] - float(p.get_meta("bot_t", -1e9)) < 1.5:
 					hits[3] += 1
@@ -101,7 +119,16 @@ func _run() -> void:
 		hits.append(0)   # [2]: hits taken while on fire
 		hits.append(0)   # [3]: hits taken within 1.5 s of the one before (pinned)
 		for w in range(from, to + 1):
+			var w_choice := ""
+			if econ:
+				w_choice = _econ_pick_weapon(p)
+				ec.earned = 0
+				ec.died_w = 0
+			var pb: int = scene.purse
 			scene.debug_start_wave(w)
+			if econ:
+				ec.earned = maxi(int(scene.purse) - pb, 0)   # Interest.
+				ec.last = scene.purse
 			await _step(3)
 			var h0: int = hits[0]
 			var b0: int = hits[2]
@@ -123,6 +150,14 @@ func _run() -> void:
 				if p.health < 20:
 					p.health = HEALTH
 					hits[1] = HEALTH
+				if econ:
+					if int(ec.vh) <= 0:
+						ec.died = int(ec.died) + 1   # A player would have died here.
+						ec.died_w = int(ec.died_w) + 1
+						ec.vh = _vmax(p, base_max)
+					if scene.purse > int(ec.last):
+						ec.earned = int(ec.earned) + scene.purse - int(ec.last)
+					ec.last = scene.purse
 				dodge_cd -= 1.0 / 60.0
 				if p.armor < last_armor:
 					arm[1] += last_armor - p.armor
@@ -235,8 +270,160 @@ func _run() -> void:
 			if scene.wave_alive > 0:
 				scene.debug_panel.clear_wave()
 			await _step(5)
+			if econ:
+				await _econ_break(p, ec, w, base_max, t, hits[0] - h0, arm[0] - int(a0[0]), w_choice, r)
 	for w in totals:
 		var row: Array = totals[w]
 		print("BOT SUMMARY wave %d: avg %.0f s, avg %.1f hits, avg %.1f pinned, timeouts %d, avg damage through %.1f, soaked %.1f, knocked off %.1f, grabbed back %.1f" % [w, row[0] / row[2], float(row[1]) / row[2], float(row[4]) / row[2], row[3],
 			float(row[5]) / row[2], float(row[6]) / row[2], float(row[7]) / row[2], float(row[8]) / row[2]])
 	quit(0)
+
+# --- ECON: a fair player's shopping -----------------------------------------------------------
+
+const UT := preload("res://scripts/UpgradeTree.gd")
+
+func _vmax(p: Node, base_max: int) -> int:
+	return base_max + int(p.max_health) - HEALTH   # Hearty and the like raise it.
+
+func _melee(p: Node) -> Array:
+	return p.owned.filter(func(w: String) -> bool: return Arsenal.weapon_class(w) in ["sidearm", "heavy"])
+
+## Fight with the melee weapon furthest from its next level (so both level up), or the
+## sidearm once everything's mastered.
+func _econ_pick_weapon(p: Node) -> String:
+	var best := ""
+	var best_k := INF
+	for w: String in _melee(p):
+		var lv: int = p.levels.get(w, 1)
+		if lv >= Arsenal.max_level(w):
+			continue
+		var k := float(lv) * 1000.0 + float(p.mastery.get(w, 0))
+		if k < best_k:
+			best_k = k
+			best = w
+	if best == "":
+		var m := _melee(p)
+		best = String(m[0]) if not m.is_empty() else String(p.owned[0])
+	p.switch_slot(p.owned.find(best))
+	return best
+
+## After a wave: let the clear settle (coin, the crowd's reward, the victory), then shop.
+func _econ_break(p: Node, ec: Dictionary, w: int, base_max: int, t: float, nhits: int, dmg: int, wpn: String, r: int) -> void:
+	for i in 150:
+		await physics_frame
+		if scene.purse > int(ec.last):
+			ec.earned = int(ec.earned) + scene.purse - int(ec.last)
+		ec.last = scene.purse
+	# Heals at the end of a wave (Field dressing, Unbreakable) went through health_changed.
+	if scene.won or get_first_node_in_group("run_summary") != null:
+		# The Pit Master's down: past the tally, into free play.
+		for i in 600:
+			var rs := get_first_node_in_group("run_summary")
+			if rs != null:
+				rs.fight_on()
+			if scene.free_play and get_first_node_in_group("run_summary") == null:
+				break
+			await physics_frame
+		await _step(10)
+	ec.total = int(ec.total) + int(ec.earned)
+	var before: int = scene.purse
+	var bought := _econ_shop(p, ec, base_max)
+	var spent := before - int(scene.purse)
+	ec.last = scene.purse
+	await _step(2)
+	for wid: String in _melee(p):
+		if Arsenal.max_level(wid) > 1 and int(p.levels.get(wid, 1)) >= Arsenal.max_level(wid) and not (ec.maxed as Dictionary).has(wid):
+			ec.maxed[wid] = w
+	var left := _econ_left(p)
+	print("ECON|%d|%d|%.0f|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s" % [r, w, t, nhits, dmg, int(ec.earned), int(ec.total), spent,
+		scene.purse, left[0], left[1], left[2], left[3], left[4], int(ec.died_w), wpn, ",".join(bought), JSON.stringify(ec.maxed)])
+
+## Spend the purse, in a fair player's order: bandages when down two hearts; a weapon level
+## the moment it's earned; a better sidearm (the Gaolwarden's sword), then a two-hander (the
+## pike); the cheapest open upgrade; then any armour that's an upgrade, cheapest first.
+func _econ_shop(p: Node, ec: Dictionary, base_max: int) -> Array:
+	if not scene.drafting:
+		scene._open_draft()
+	var tree: Node = null
+	for c in scene.get_children():
+		if c.get_script() == UT:
+			tree = c
+	var bought := []
+	for guard in 80:
+		var did := ""
+		if int(ec.vh) <= _vmax(p, base_max) - 2:
+			for rk in get_nodes_in_group("rack"):
+				if rk.kind == "heal" and rk.blocked_reason(p) == "" and rk.buy(p):
+					did = "bandages"
+					break
+		if did == "" and tree != null:
+			for wid: String in _melee(p):
+				for id: String in ["lvl:" + wid, "fork:%s:a" % wid]:
+					var pr: int = tree.price_of(id)
+					if did == "" and pr >= 0 and pr <= scene.purse and tree.buy(id):
+						did = id
+		if did == "":
+			for item: String in ["sword", "pike"]:
+				if did != "" or p.owns(item) or (item == "pike" and not p.owns("sword")):
+					continue
+				for rk in get_nodes_in_group("rack"):
+					if rk.kind == "weapon" and rk.item == item and rk.blocked_reason(p) == "" and rk.buy(p):
+						did = item
+						break
+		if did == "" and tree != null:
+			var cheapest := ""
+			var cp := 1 << 30
+			for tr: Dictionary in UT.TREES:
+				for i in tr.nodes.size():
+					var step: Dictionary = tr.nodes[i]
+					for o: Dictionary in (step.fork if step.has("fork") else [step]):
+						var pr: int = tree.price_of(String(o.id))
+						if pr >= 0 and pr < cp:
+							cp = pr
+							cheapest = o.id
+			if cheapest != "" and cp <= scene.purse and tree.buy(cheapest):
+				did = cheapest
+		if did == "":
+			var best: Node = null
+			for rk in get_nodes_in_group("rack"):
+				if rk.kind == "armour" and rk.blocked_reason(p) == "" and String(rk.detail(p)).begins_with("armour +") \
+						and (best == null or rk.cost() < best.cost()):
+					best = rk
+			if best != null and best.buy(p):
+				did = "%s%d" % [best.slot, best.tier]
+		if did == "":
+			break
+		bought.append(did)
+	if tree != null:
+		tree.finish()
+	return bought
+
+## What's still worth buying: [open upgrades' value, open masteries (repeatable), weapon levels
+## earned but not bought, weapon levels still to earn (their prices), armour upgrades on racks].
+func _econ_left(p: Node) -> Array:
+	var tree_v := 0
+	var masteries := 0
+	for tr: Dictionary in UT.TREES:
+		for i in tr.nodes.size():
+			var step: Dictionary = tr.nodes[i]
+			for o: Dictionary in (step.fork if step.has("fork") else [step]):
+				if UT.node_state(p, tr, i, o, scene.wave) == "open":
+					if o.price is Dictionary:
+						masteries += 1
+					else:
+						tree_v += UT.next_price(p, o)
+	var lv_open := 0
+	var lv_left := 0
+	for wid: String in _melee(p):
+		var lv: int = p.levels.get(wid, 1)
+		for nxt in range(lv + 1, Arsenal.max_level(wid) + 1):
+			var pr: int = int(Arsenal.LEVEL_PRICE.get(nxt, 0))
+			if nxt == lv + 1 and p.level_unlocked(wid, nxt):
+				lv_open += pr
+			else:
+				lv_left += pr
+	var armour := 0
+	for rk in get_nodes_in_group("rack"):
+		if rk.kind == "armour" and not rk.sold_out and String(rk.detail(p)).begins_with("armour +"):
+			armour += rk.cost()
+	return [tree_v, masteries, lv_open, lv_left, armour]
