@@ -65,7 +65,9 @@ func _ready() -> void:
 func cost() -> int:
 	var p := get_tree().get_first_node_in_group("player") if is_inside_tree() else null
 	var off: int = p.upgrades.get("patron", 0) if p != null and "upgrades" in p else 0
-	return int(round(price * (1.0 - 0.1 * off)))
+	var m := _main() if is_inside_tree() else null
+	var ps: float = m.price_scale() if m != null and m.has_method("price_scale") else 1.0
+	return int(round(price * ps * (1.0 - 0.1 * off)))
 
 func default_price() -> int:
 	match kind:
@@ -81,8 +83,12 @@ func default_price() -> int:
 
 func title() -> String:
 	match kind:
-		"weapon", "item":
+		"weapon":
 			return Arsenal.WEAPONS[item].name
+		"item":
+			var m := _main() if is_inside_tree() else null
+			var q: int = m.item_quality() if m != null and m.has_method("item_quality") else 0
+			return (Arsenal.QUALITY_NAME[q] + " " if q > 0 else "") + Arsenal.WEAPONS[item].name
 		"armour":
 			var names: Dictionary = (load("res://scripts/Player.gd") as GDScript).GEAR_NAMES
 			return names[slot][tier]

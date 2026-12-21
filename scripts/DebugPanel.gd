@@ -200,7 +200,7 @@ func max_levels() -> void:
 	for id in p.owned:
 		if Arsenal.is_throwable(id):
 			continue
-		while p.levels.get(id, 1) < Arsenal.max_level(id) - 1:
+		while p.levels.get(id, 1) < mini(Arsenal.max_level(id) - 1, 3):
 			p.apply_upgrade("lvl:" + id)
 
 func add_points(n: int) -> void:

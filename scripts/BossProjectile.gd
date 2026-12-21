@@ -94,6 +94,12 @@ func _draw() -> void:
 			draw_line(back, Vector2.ZERO, Color(0.5, 0.36, 0.2), 2.5)
 			var o := dir.orthogonal() * 5.0
 			draw_colored_polygon(PackedVector2Array([dir * 8.0, -dir * 3.0 + o, -dir * 3.0 - o]), Color(0.65, 0.68, 0.72))
+		"shard":
+			# A splinter of the Rift, glowing teal.
+			var f2 := dir
+			var o3 := f2.orthogonal() * 3.0
+			draw_colored_polygon(PackedVector2Array([f2 * 9.0, o3, -f2 * 5.0, -o3]), Color(0.35, 0.95, 0.85))
+			draw_line(-f2 * 5.0, -f2 * 14.0, Color(0.35, 0.95, 0.85, 0.35), 3.0)
 		"cleaver":
 			var a := _t * 22.0
 			var f := Vector2.from_angle(a)

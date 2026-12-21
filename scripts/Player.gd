@@ -153,6 +153,10 @@ var favourite_ready := true
 ## Per weapon: level (1-4), the level IV fork ("a"/"b"), and mastery (kills with it).
 var levels := {}
 var forks := {}
+## Level VI's forge (Arsenal.FORGE): weapon -> "keen" or "brutal".
+var forks2 := {}
+## Bosses beaten this run: weapon levels V and VI wait on them (Arsenal.BOSSES_NEED).
+var bosses_beaten := 0
 var mastery := {}
 ## Throwables carried (jar of wasps, bucket of grease).
 var items := {"wasps": 0, "grease": 0, "firepot": 0, "riftshard": 0, "frostglass": 0}
@@ -319,7 +323,7 @@ func loadout_name() -> String:
 	var lv: int = levels.get(weapon, 1)
 	var nm: String = Arsenal.WEAPONS[weapon].name
 	if Arsenal.max_level(weapon) > 1:
-		nm += "  " + Arsenal.level_name(weapon, lv, forks.get(weapon, ""))
+		nm += "  " + Arsenal.level_name(weapon, lv, forks.get(weapon, ""), forks2.get(weapon, ""))
 	return nm
 
 func primary_name() -> String:
@@ -841,7 +845,7 @@ func use_primary() -> void:
 func wstats(id: String = "") -> Dictionary:
 	if id == "":
 		id = weapon
-	return Arsenal.stats(id, levels.get(id, 1), forks.get(id, ""))
+	return Arsenal.stats(id, levels.get(id, 1), forks.get(id, ""), forks2.get(id, ""))
 
 func owns(id: String) -> bool:
 	return owned.has(id)
@@ -962,7 +966,8 @@ func add_mastery(id: String) -> bool:
 ## Can level `level` of weapon `id` be bought (mastery-wise)?
 func level_unlocked(id: String, level: int) -> bool:
 	return owned.has(id) and levels.get(id, 1) == level - 1 and level <= Arsenal.max_level(id) \
-		and mastery.get(id, 0) >= Arsenal.MASTERY_NEED.get(level, 999)
+		and mastery.get(id, 0) >= Arsenal.MASTERY_NEED.get(level, 999) \
+		and bosses_beaten >= int(Arsenal.BOSSES_NEED.get(level, 0))
 
 func _mark(e: Node) -> void:
 	if "last_weapon" in e:
@@ -1053,7 +1058,8 @@ func _throw_item() -> void:
 	Sfx.play(self, "throw")
 	var t := Throwable.new()
 	t.kind = weapon
-	t.stats = wstats()
+	var game := get_tree().get_first_node_in_group("game")
+	t.stats = Arsenal.item_stats(weapon, game.item_quality() if game != null and game.has_method("item_quality") else 0)
 	t.setup(global_position + aim * (RADIUS + 4.0), _rock_target())
 	get_parent().add_child(t)
 	if items[weapon] <= 0:
@@ -1670,6 +1676,11 @@ func apply_upgrade(id: String) -> void:
 	if id.begins_with("lvl:"):
 		var w := id.substr(4)
 		levels[w] = levels.get(w, 1) + 1
+		combo_step = 0
+	elif id.begins_with("fork2:"):
+		var parts2 := id.split(":")
+		levels[parts2[1]] = 6
+		forks2[parts2[1]] = parts2[2]
 		combo_step = 0
 	elif id.begins_with("fork:"):
 		var parts := id.split(":")

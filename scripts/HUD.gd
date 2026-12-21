@@ -337,6 +337,8 @@ func _draw_wave_box(vp: Vector2, light: Color) -> void:
 		extra.append(["crowd", ""])
 	if not main.mods_active.is_empty():
 		extra.append(["mods", ""])
+	if main.has_method("heat") and main.heat() > 0:
+		extra.append(["heat", ""])
 	var h := 14.0 + (2 + extra.size()) * 26.0
 	var w := 270.0
 	var x0 := vp.x - w - 12.0
@@ -364,6 +366,14 @@ func _draw_wave_box(vp: Vector2, light: Color) -> void:
 				Icons.draw(canvas, m.icon, Vector2(mx, y - 5), 0.9, m.tint)
 				mx += 26.0
 			_text(Vector2(mx + 4, y), "x%.2f" % WaveMods.purse_mult(main.mods_active), 13, Color(1.0, 0.85, 0.4))
+		elif e[0] == "heat":
+			# After the victory: the heat, and the elite traits it has let in.
+			Icons.draw(canvas, "flame", Vector2(x0 + 20, y - 5), 0.9, Color(1.0, 0.45, 0.2))
+			_text(Vector2(x0 + 36, y), "HEAT %d" % main.heat(), 14, Color(1.0, 0.6, 0.35))
+			var hx := x0 + 110.0
+			for t: String in main.elite_traits():
+				Icons.draw(canvas, main.ELITE_ICON[t][0], Vector2(hx, y - 5), 0.7, main.ELITE_ICON[t][1])
+				hx += 22.0
 		elif e[0] == "crowd":
 			var ch: Dictionary = main.challenge
 			Icons.draw(canvas, "crowd", Vector2(x0 + 20, y - 5), 0.9)
@@ -493,7 +503,7 @@ func _draw_hotbar(vp: Vector2) -> void:
 			var lv: int = player.levels.get(id, 1)
 			sub = A.ROMAN[lv] if A.max_level(id) > 1 else ""
 			if lv >= 4:
-				sub = "IV " + A.WEAPONS[id].forks[player.forks.get(id, "a")].name
+				sub = A.level_name(id, lv, player.forks.get(id, "a"), player.forks2.get(id, ""))
 			if A.uses_bolts(id):
 				sub += "  %d bolts" % player.bolts
 		_text(r.position + Vector2(w - 5 - _text_width(sub, 11), h - 13), sub, 11, Color(1.0, 0.85, 0.45))

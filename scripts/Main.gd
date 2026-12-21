@@ -30,7 +30,10 @@ const GAOLWARDEN = preload("res://scripts/Gaolwarden.gd")
 const SLUICE_MOTHER = preload("res://scripts/SluiceMother.gd")
 const FORGEMASTER = preload("res://scripts/Forgemaster.gd")
 const PIT_MASTER = preload("res://scripts/PitMaster.gd")
-const BOSS_WAVES := {5: GAOLWARDEN, 10: SLUICE_MOTHER, 15: FORGEMASTER, 20: PIT_MASTER}
+## Fifteen rounds into the fights after the victory, the man behind it all comes for you.
+const OSWIN = preload("res://scripts/Oswin.gd")
+const OSWIN_WAVE := 35
+const BOSS_WAVES := {5: GAOLWARDEN, 10: SLUICE_MOTHER, 15: FORGEMASTER, 20: PIT_MASTER, OSWIN_WAVE: OSWIN}
 const LAST_WAVE := 20
 ## The Pit Master has fallen: the run is won (true during the victory moment).
 var won := false
@@ -450,6 +453,9 @@ func _wave_roster(n: int) -> Array:
 		10: return [SLUICE_MOTHER, XBOW_SCENE, XBOW_SCENE, SHIELD_SCENE]
 		15: return [FORGEMASTER, FURNACE_SCENE, FURNACE_SCENE, SHIELD_SCENE]
 		20: return [PIT_MASTER]
+		OSWIN_WAVE:   # He comes with his court.
+			return [OSWIN, preload("res://scenes/Oathbound.tscn"), preload("res://scenes/Oathbound.tscn"),
+				preload("res://scenes/RiftBeast.tscn"), preload("res://scenes/RiftBeast.tscn"), HOLLOWED_SCENE]
 	# Thinner than it was on the later floors (playtest: too easy to get trapped): about a fifth
 	# fewer guards, hounds and Rift-touched by waves 12-19, and a floor cap on top (floor_cap).
 	var r := []
@@ -547,6 +553,8 @@ func _spawn_wave() -> void:
 		_dress_for_wave(e, roster[i])
 		var boss := "boss_name" in e
 		parent.add_child(e)
+		if not boss:
+			e.make_veteran(veteran_rank())
 		if boss and level != null and level.boss_spot != Vector2.INF:
 			e.arena_spot = level.world(level.boss_spot)   # This floor's ground for its boss.
 		if boss and e.arena_spot != Vector2.INF and e.arena_spot.distance_to(player.global_position) > 260.0:
@@ -561,6 +569,7 @@ func _spawn_wave() -> void:
 		if boss:
 			_announce_boss(e)
 	wave_alive = roster.size()
+	_make_elites(parent)
 	_introduce_late_fighters(roster)
 	_share_pool()
 	# Some of them have a character of their own (none on wave 1; more as the waves go on).
@@ -573,6 +582,51 @@ func _spawn_wave() -> void:
 		squad.wave_started(fighters.size() + reserve.size())
 	if level != null and events != null:
 		events.wave_started(wave, BOSS_WAVES.has(wave))
+
+## --- Veterans and heat --------------------------------------------------------------------
+## Veteran rank: each floor's men are better than the last's (0-3), and after the victory the
+## heat adds to it (Enemy.make_veteran).
+func veteran_rank() -> int:
+	return clampi((wave - 1) / WAVES_PER_FLOOR, 0, 3) + heat()
+
+## The heat, after the victory: 1 from wave 21, one more every 5 waves. Each step lets in
+## another elite trait, makes more of them elites, and the crowd pays more.
+const HEAT_PAY := 0.15
+const ELITE_ORDER := ["swift", "ironshod", "burning", "vengeful", "brute"]
+const ELITE_ICON := {"swift": ["wing", Color(0.55, 0.9, 1.0)], "ironshod": ["boot", Color(0.7, 0.72, 0.78)],
+	"burning": ["flame", Color(1.0, 0.5, 0.2)], "vengeful": ["skull", Color(0.95, 0.3, 0.3)], "brute": ["heart", Color(0.8, 0.45, 0.9)]}
+func heat() -> int:
+	return 0 if wave <= 20 else 1 + (wave - 21) / 5
+
+## The elite traits the heat has let in so far.
+func elite_traits() -> Array:
+	return ELITE_ORDER.slice(0, mini(heat(), ELITE_ORDER.size()))
+
+var elite_rng := RandomNumberGenerator.new()
+func _make_elites(parent: Node) -> void:
+	var traits := elite_traits()
+	if traits.is_empty():
+		return
+	var fighters := []
+	for e in parent.get_children():
+		if e.is_in_group("enemy") and not e.is_in_group("boss") and not e.is_dying() and e.elite == "":
+			fighters.append(e)
+	var n := mini(heat() + 1, 7)
+	for i in mini(n, fighters.size()):
+		var k := elite_rng.randi() % fighters.size()
+		var e: Node = fighters[k]
+		fighters.remove_at(k)
+		e.make_elite(traits[elite_rng.randi() % traits.size()])
+
+## The racks: throwables are better further down (Arsenal.item_stats), and everything costs a
+## little more each floor, and more again with the heat.
+func item_quality() -> int:
+	if free_play:
+		return 2
+	return clampi(floor_index - 1, 0, 2)
+
+func price_scale() -> float:
+	return 1.0 + 0.12 * maxi(floor_index, 0) + 0.1 * heat()
 
 ## The first time each late fighter turns up in a run, a tip on how to beat him.
 const LATE_TIPS := {
@@ -638,6 +692,7 @@ func _call_reserve() -> void:
 	e.position = spots[randi() % mini(2, spots.size())] + Vector2(randf_range(-30, 30), randf_range(-30, 30))
 	_dress_for_wave(e, sc)
 	get_node("Enemies").add_child(e)
+	e.make_veteran(veteran_rank())
 	e.died.connect(_on_enemy_died)
 	e.start_hunting()
 	if wave >= 6:
@@ -658,7 +713,7 @@ func _share_pool() -> void:
 			total += e.pay_weight
 	if total <= 0.0:
 		return
-	pay_rate = float(POOL_BASE + POOL_PER_WAVE * wave) * WaveMods.purse_mult(mods_active) / total
+	pay_rate = float(POOL_BASE + POOL_PER_WAVE * wave) * WaveMods.purse_mult(mods_active) * (1.0 + HEAT_PAY * heat()) / total
 	for e in fighters:
 		e.pay = maxi(MIN_PAY, roundi(pay_rate * e.pay_weight))
 
@@ -838,14 +893,23 @@ func _wave_cleared() -> void:
 func _boss_down(b: Node) -> void:
 	bosses_down += 1
 	player.capstone_slots = mini(player.capstone_slots + 1, UpgradeTree.MAX_CAPSTONES)
+	player.bosses_beaten += 1
 	Fx.popup(player, player.global_position + Vector2(0, -122), "A NEW CAPSTONE", Color(1.0, 0.9, 0.5))
 	for m in get_tree().get_nodes_in_group("minion"):
 		if not m.is_dying():
 			m.flee.call_deferred()   # After the boss itself has left the wave.
 	# Your wounds come down with you: no free heal (bandages are on the racks).
 	Fx.popup(player, player.global_position + Vector2(0, -100), "THE CROWD GOES WILD", Color(1.0, 0.85, 0.4))
-	if level != null and b.get_script() != PIT_MASTER and floor_index < FLOOR_SCENES.size() - 1:
+	if level != null and not free_play and b.get_script() != PIT_MASTER and floor_index < FLOOR_SCENES.size() - 1:
 		cage_due = true   # After the shop, the cage comes down for you.
+	if b.get_script() == OSWIN:
+		score += VICTORY_BONUS
+		purse += VICTORY_BONUS / 2
+		hud.announce_boss("OSWIN GARROW IS DOWN", "The Drop is yours. The crowd wants more.")
+		Sfx.ui(self, "gong")
+		Sfx.ui(self, "crowd_roar")
+		SaveData.record_run(score, wave, true)
+		best_score = SaveData.best_score()
 	if b.get_script() == PIT_MASTER:
 		won = true
 		_victory.call_deferred()
