@@ -10,6 +10,7 @@ const Options = preload("res://scripts/Options.gd")
 const MainScript = preload("res://scripts/Main.gd")
 const MusicScript = preload("res://scripts/Music.gd")
 const Display = preload("res://scripts/Display.gd")
+const Pad = preload("res://scripts/Pad.gd")
 
 const GAME_SCENE := "res://scenes/Main.tscn"
 const GOLD := Color(0.75, 0.62, 0.35)
@@ -35,6 +36,7 @@ func _start_music() -> void:
 func _ready() -> void:
 	Controls.apply_saved()
 	Display.apply_saved()
+	Pad.ensure(get_tree())
 	MusicScript.apply_bus_volume()
 	_start_music()
 	get_tree().paused = false

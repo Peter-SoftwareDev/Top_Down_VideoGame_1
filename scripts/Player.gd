@@ -6,6 +6,7 @@ extends CharacterBody2D
 const L = preload("res://scripts/Layers.gd")
 const Fx = preload("res://scripts/Fx.gd")
 const Sfx = preload("res://scripts/Sfx.gd")
+const Pad = preload("res://scripts/Pad.gd")
 const Bolt = preload("res://scripts/Bolt.gd")
 const Rock = preload("res://scripts/Rock.gd")
 const Arsenal = preload("res://scripts/Arsenal.gd")
@@ -449,13 +450,16 @@ func _physics_process(delta: float) -> void:
 			_walk_vel = want
 		velocity = _walk_vel + hurt_velocity
 		hurt_velocity = hurt_velocity.move_toward(Vector2.ZERO, HURT_FRICTION * (ICE_HURT_FRICTION if on_ice else 1.0) * delta)
-		if Input.is_action_just_pressed("dodge") and dodge_cd <= 0.0 and manacled <= 0.0:
+		# On a pad, A, X and the d-pad work the upgrade trees while they're open: no rolling,
+		# picking up or swapping weapons by accident as you buy.
+		var pad_menu := menu_open and using_pad
+		if Input.is_action_just_pressed("dodge") and dodge_cd <= 0.0 and manacled <= 0.0 and not pad_menu:
 			start_dodge(input if input != Vector2.ZERO else aim)
-		if Input.is_action_just_pressed("interact"):
+		if Input.is_action_just_pressed("interact") and not pad_menu:
 			pick_up()
-		if Input.is_action_just_pressed("weapon_next"):
+		if Input.is_action_just_pressed("weapon_next") and not pad_menu:
 			cycle_weapon(1)
-		if Input.is_action_just_pressed("weapon_prev"):
+		if Input.is_action_just_pressed("weapon_prev") and not pad_menu:
 			cycle_weapon(-1)
 		if not menu_open:
 			_update_grab()
@@ -821,6 +825,8 @@ func _process(delta: float) -> void:
 
 func add_shake(amount: float) -> void:
 	shake = maxf(shake, amount)
+	if amount >= 3.0:   # The big knocks come through the pad too.
+		Pad.rumble(clampf(amount / 14.0, 0.1, 0.8), clampf((amount - 4.0) / 12.0, 0.0, 0.9), 0.12 + amount * 0.01)
 
 ## Push the view `px` pixels along `dir`; it springs back over about a fifth of a second.
 func kick_camera(dir: Vector2, px: float) -> void:
@@ -913,12 +919,7 @@ func cycle_weapon(step: int) -> void:
 	if owned.size() > 1:
 		switch_slot(posmod(owned.find(weapon) + step, owned.size()))
 
-## Notice whether you're on the mouse and keyboard or a gamepad.
-func _input(event: InputEvent) -> void:
-	if event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.5):
-		using_pad = true
-	elif (event is InputEventMouseMotion and event.relative.length() > 3.0) or event is InputEventMouseButton or event is InputEventKey:
-		using_pad = false
+## (Whether you're on a pad or the mouse and keyboard is noticed by Pad.gd, menus included.)
 
 ## A little help on a stick: bend the aim onto a guard who's nearly in line.
 func _assist(dir: Vector2) -> Vector2:
@@ -1934,6 +1935,7 @@ func _fall(cause: String) -> void:
 
 func _die() -> void:
 	is_dead = true
+	Pad.rumble(1.0, 1.0, 0.5)
 	Sfx.play(self, "player_die")
 	if sprite != null:
 		sprite.set_lying(true)

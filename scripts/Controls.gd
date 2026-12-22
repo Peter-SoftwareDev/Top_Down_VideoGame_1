@@ -110,6 +110,7 @@ static func _set_only(action: String, ev: InputEvent) -> void:
 ## Back to the bindings the game ships with.
 static func reset() -> void:
 	InputMap.load_from_project_settings()
+	load("res://scripts/Pad.gd").pad_menus()   # (Menus still move on the d-pad, not the sticks.)
 	SaveData.store("binds", {})
 
 static func save() -> void:

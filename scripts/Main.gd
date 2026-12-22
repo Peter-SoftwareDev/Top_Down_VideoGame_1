@@ -135,6 +135,7 @@ var mods_next: Array = []
 var mods_active: Array = []
 const AmbienceScript = preload("res://scripts/Ambience.gd")
 const MusicScript = preload("res://scripts/Music.gd")
+const Pad = preload("res://scripts/Pad.gd")
 ## The layered fight music (the wave game only; the stealth room keeps its silence).
 var music: Node
 ## Now and then a wave comes with something happening on the floor (see FloorEvents.gd).
@@ -247,6 +248,7 @@ func _ready() -> void:
 
 	Controls.apply_saved()
 	preload("res://scripts/Display.gd").apply_saved()
+	Pad.ensure(get_tree())
 	# Esc pauses; R restarts the room any time (the pause menu handles both).
 	var pause_menu := preload("res://scripts/PauseMenu.gd").new()
 	pause_menu.main = self

@@ -9,6 +9,7 @@ const Controls = preload("res://scripts/Controls.gd")
 const MusicScript = preload("res://scripts/Music.gd")
 const AmbienceScript = preload("res://scripts/Ambience.gd")
 const Display = preload("res://scripts/Display.gd")
+const Pad = preload("res://scripts/Pad.gd")
 
 signal closed
 
@@ -43,7 +44,16 @@ func _ready() -> void:
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 4)
-	col.add_child(grid)
+	# Two columns: the controls on the left, the window and the sound on the right (so it all
+	# fits a small window).
+	var sides := HBoxContainer.new()
+	sides.add_theme_constant_override("separation", 40)
+	col.add_child(sides)
+	sides.add_child(grid)
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 12)
+	right.alignment = BoxContainer.ALIGNMENT_CENTER
+	sides.add_child(right)
 	for h in ["", "", "Keyboard / mouse", "Gamepad"]:
 		grid.add_child(_label(h, 13, Color(0.6, 0.58, 0.54)))
 	for row in Controls.REBINDABLE:
@@ -60,18 +70,21 @@ func _ready() -> void:
 			_first = b
 		grid.add_child(b)
 		grid.add_child(_label(_pad_label(action), 14, Color(0.7, 0.68, 0.62)))
-	grid.add_child(_icon(""))
-	grid.add_child(_label("Pause", 15, Color(0.88, 0.86, 0.8), HORIZONTAL_ALIGNMENT_LEFT))
-	grid.add_child(_label("Esc", 15, Color(0.6, 0.58, 0.54)))
-	grid.add_child(_label("Start", 14, Color(0.7, 0.68, 0.62)))
+	# The fixed ones: aiming, weapons, pause.
+	for fixed in [["bow", "Aim", "Mouse", "Right stick"], ["sword", "Switch weapon", "1-9, wheel", "LB / RB, D-pad left / right"],
+			["", "Pause", "Esc", "Start  (B: back)"]]:
+		grid.add_child(_icon(fixed[0]))
+		grid.add_child(_label(fixed[1], 15, Color(0.88, 0.86, 0.8), HORIZONTAL_ALIGNMENT_LEFT))
+		grid.add_child(_label(fixed[2], 15, Color(0.6, 0.58, 0.54)))
+		grid.add_child(_label(fixed[3], 14, Color(0.7, 0.68, 0.62)))
 	_refresh()
 
 	# The window: fullscreen (F11), and the mouse kept inside it.
-	var screen := HBoxContainer.new()
-	screen.add_theme_constant_override("separation", 14)
-	screen.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_child(screen)
-	for spec in [["Fullscreen  (F11)", Display.fullscreen(), Display.set_fullscreen], ["Keep the mouse in the window", Display.confine_mouse(), Display.set_confine_mouse]]:
+	var screen := VBoxContainer.new()
+	screen.add_theme_constant_override("separation", 6)
+	right.add_child(screen)
+	for spec in [["Fullscreen  (F11)", Display.fullscreen(), Display.set_fullscreen], ["Keep the mouse in the window", Display.confine_mouse(), Display.set_confine_mouse],
+			["Pad vibration", Pad.vibration(), Pad.set_vibration]]:
 		var cb := CheckButton.new()
 		cb.text = spec[0]
 		cb.button_pressed = spec[1]
@@ -85,7 +98,7 @@ func _ready() -> void:
 	var music := HBoxContainer.new()
 	music.add_theme_constant_override("separation", 10)
 	music.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_child(music)
+	right.add_child(music)
 	music.add_child(_label("Music", 15, Color(0.88, 0.86, 0.8)))
 	var vol := HSlider.new()
 	vol.min_value = 0.0
@@ -102,13 +115,13 @@ func _ready() -> void:
 	music.add_child(_soundtrack)
 	_soundtrack.text = MusicScript.SOUNDTRACKS[MusicScript.soundtrack_setting()][1]
 	# Sound effects (the ambience included), and the floors' ambience and the crowd on their own.
-	_volume_row(col, "Sound", Sfx.volume_setting(), func(v: float) -> void: Sfx.set_volume_setting(v))
-	_volume_row(col, "Ambience", AmbienceScript.volume_setting(), func(v: float) -> void: AmbienceScript.set_volume_setting(v))
+	_volume_row(right, "Sound", Sfx.volume_setting(), func(v: float) -> void: Sfx.set_volume_setting(v))
+	_volume_row(right, "Ambience", AmbienceScript.volume_setting(), func(v: float) -> void: AmbienceScript.set_volume_setting(v))
 
 	var foot := HBoxContainer.new()
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
 	foot.add_theme_constant_override("separation", 16)
-	col.add_child(foot)
+	right.add_child(foot)
 	var reset := Button.new()
 	reset.text = "Reset controls"
 	reset.custom_minimum_size = Vector2(180, 38)
@@ -140,7 +153,8 @@ func _start_rebind(action: String) -> void:
 ## cancels; otherwise Esc closes Options.
 func _input(event: InputEvent) -> void:
 	if _waiting == "":
-		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
+		var pad_back: bool = event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B
+		if pad_back or (event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE):
 			get_viewport().set_input_as_handled()
 			close()
 		return

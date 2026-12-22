@@ -225,6 +225,12 @@ func finish() -> void:
 	closed.emit()
 	queue_free()
 
+## B on a pad puts the trees away (as Back does).
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B:
+		get_viewport().set_input_as_handled()
+		finish()
+
 ## Start the next wave now (the Ready button; R or Y also works, through Main).
 func ready_now() -> void:
 	if main != null and main.has_method("ready_up"):

@@ -15,6 +15,7 @@ const GuardArms = preload("res://scripts/GuardArms.gd")
 const Lightning = preload("res://scripts/Lightning.gd")
 const Throwable = preload("res://scripts/Throwable.gd")
 const Arsenal = preload("res://scripts/Arsenal.gd")
+const Pad = preload("res://scripts/Pad.gd")
 const MusicScript = preload("res://scripts/Music.gd")
 const Temperament = preload("res://scripts/Temperament.gd")
 const Assets = preload("res://scripts/Assets.gd")
@@ -576,6 +577,7 @@ func _run() -> void:
 	await _rebalance()
 	await _oswin()
 	await _memory_caps()
+	await _gamepad()
 	await _ambience()
 	await _armour_pieces()
 	await _heavy_armour_boards()
@@ -1227,7 +1229,7 @@ func _quickwins() -> void:
 	# Q2. Every main action has a gamepad button or stick.
 	var unbound: Array = []
 	for act in ["move_up", "move_down", "move_left", "move_right", "aim_up", "aim_down", "aim_left", "aim_right",
-			"primary", "secondary", "dodge", "interact", "menu", "ready", "trees", "weapon_next", "weapon_prev"]:
+			"primary", "secondary", "dodge", "interact", "menu", "ready", "trees", "weapon_next", "weapon_prev", "grab"]:
 		var pad := false
 		for ev in InputMap.action_get_events(act):
 			if ev is InputEventJoypadButton or ev is InputEventJoypadMotion:
@@ -4232,6 +4234,69 @@ func _memory_caps() -> void:
 	await _step(2)
 	_check("the dead don't pile up without end", get_nodes_in_group("body").size() <= 40, get_nodes_in_group("body").size())
 
+## The gamepad: noticed everywhere (menus too), the d-pad picks buttons and swaps weapons (it
+## doesn't walk), B backs out of menus, and in the trees A buys without rolling you away.
+func _pad_button(idx: int, down: bool) -> void:
+	var e := InputEventJoypadButton.new()
+	e.button_index = idx
+	e.pressed = down
+	Input.parse_input_event(e)
+
+func _pad_press(idx: int) -> void:
+	_pad_button(idx, true)
+	await _step(2)
+	_pad_button(idx, false)
+	await _step(2)
+
+func _gamepad() -> void:
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	var mv_pad := false
+	for a in ["move_up", "move_down", "move_left", "move_right"]:
+		for ev in InputMap.action_get_events(a):
+			if ev is InputEventJoypadButton:
+				mv_pad = true
+	var wn := false
+	for ev in InputMap.action_get_events("weapon_next"):
+		if ev is InputEventJoypadButton and ev.button_index == JOY_BUTTON_DPAD_RIGHT:
+			wn = true
+	var stick_ui := false
+	for ev in InputMap.action_get_events("ui_down"):
+		if ev is InputEventJoypadMotion:
+			stick_ui = true
+	_check("the d-pad no longer walks you; it swaps weapons, and menus move on it, not the stick", not mv_pad and wn and not stick_ui, [mv_pad, wn, stick_ui])
+	PlayerScript.using_pad = false
+	await _pad_press(JOY_BUTTON_X)
+	_check("touching the pad is noticed anywhere", PlayerScript.using_pad)
+	# The trees on a pad: A doesn't roll you, B puts them away.
+	scene._open_draft()
+	await _step(3)
+	PlayerScript.using_pad = true
+	p.dodge_cd = 0.0
+	Input.action_press("dodge")
+	await _step(2)
+	Input.action_release("dodge")
+	_check("with the trees open on a pad, A presses buttons and doesn't roll you", p.dodge_time <= 0.0, p.dodge_time)
+	await _pad_press(JOY_BUTTON_B)
+	await _step(2)
+	_check("B puts the trees away", not scene.drafting)
+	# The pause menu: B resumes.
+	var pm: Node = null
+	for n in scene.get_children():
+		if n.has_method("resume") and n.has_method("pause"):
+			pm = n
+	pm.pause()
+	await _step(2)
+	await _pad_press(JOY_BUTTON_B)
+	_check("B closes the pause menu", not pm.open and not paused, [pm.open, paused])
+	PlayerScript.using_pad = false
+	_check("pad vibration can be turned off in Options (and is on by default)", Pad.vibration())
+
 func _guard_arms() -> void:
 	MainScript.use_test_room = false
 	await _combat_scene()
@@ -5012,7 +5077,7 @@ func _display_settings() -> void:
 	root.add_child(o)
 	await process_frame
 	var switches := o.find_children("*", "CheckButton", true, false)
-	_check("Options has a switch for each", switches.size() == 2, switches.size())
+	_check("Options has a switch for each (and one for pad vibration)", switches.size() == 3, switches.size())
 	o.queue_free()
 	D.set_confine_mouse(true)
 	await process_frame
