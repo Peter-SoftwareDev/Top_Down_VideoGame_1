@@ -51,6 +51,18 @@ const FLOOR_PITCH := Vector2(2240, 2040)
 static var use_test_room := false
 ## Set by the main menu's Tutorial button: a guided practice instead of a run (Tutorial.gd).
 static var tutorial := false
+## Every run its own (RunDraw.gd, Relics.gd): scarce racks, a warband on each floor, and a relic
+## to choose after each boss. The tests turn it off, except for the ones about it.
+static var varied_runs := true
+const RunDraw = preload("res://scripts/RunDraw.gd")
+const Relics = preload("res://scripts/Relics.gd")
+const RelicChoice = preload("res://scripts/RelicChoice.gd")
+var run_draw := RunDraw.new()
+## Relics you've earned and not chosen yet, and the moment's wait before the choice comes up.
+var relics_due := 0
+var _relic_wait := 0.0
+const RELIC_WAIT := 1.2
+const RELIC_EVERY := 5   # Free play: one every fifth wave.
 ## The floor you're on (the one you arrived on, once they're joined up).
 var level: Node2D = null
 var floor_index := -1
@@ -318,7 +330,7 @@ func _ready() -> void:
 		return
 	if level != null:
 		wave_break = FIRST_BREAK
-		hud.announce_boss(level.title, level.subtitle)
+		_announce_floor()
 		hud.show_message("PIT FIGHTS\nFour floors, five waves each, a boss at the bottom of each.\nEnvironment kills and chains score more.", true)
 	else:
 		hud.show_message("PIT FIGHTS\nSurvive the waves. Environment kills and chains score more.")
@@ -381,6 +393,7 @@ func _physics_process(delta: float) -> void:
 		_update_attack_slots()   # (The squad brain plans the attacks when there is one.)
 	if Input.is_action_just_pressed("trees") and Engine.get_physics_frames() - _trees_key_frame > 2:
 		_trees_key()   # (A press with no key event behind it; the key itself is caught in _input.)
+	_offer_relic(delta)
 	if cage_due:
 		var cage: Node = level.cage() if level != null else null
 		if cage != null and cage.waiting() and cage.has_player(player) and Input.is_action_just_pressed("interact"):
@@ -482,8 +495,8 @@ func _wave_roster(n: int) -> Array:
 ## Between waves: the upgrade trees. They don't stop the game: walk about and buy at the racks.
 ## The break waits while they're open; attacks wait until they're closed.
 func _open_draft() -> void:
-	if drafting:
-		return
+	if drafting or get_tree().get_first_node_in_group("relic_choice") != null:
+		return   # (A relic to choose first: the trees open after it.)
 	drafting = true
 	player.menu_open = true
 	var tree := UpgradeTree.new()
@@ -533,6 +546,8 @@ func _spawn_wave() -> void:
 	player.extra_hurt = 1 if mods_active.has("glass") else 0
 	player.falls_kill = mods_active.has("sheer")
 	var roster := _wave_roster(wave)
+	if band() != "":
+		roster = RunDraw.shape(roster, band(), wave, RESERVE_WEIGHT)
 	if mods_active.has("crowd"):
 		for k in 4: roster.append(GUARD_SCENE)
 	if mods_active.has("bolts"):
@@ -602,6 +617,49 @@ const ELITE_ICON := {"swift": ["wing", Color(0.55, 0.9, 1.0)], "ironshod": ["boo
 	"burning": ["flame", Color(1.0, 0.5, 0.2)], "vengeful": ["skull", Color(0.95, 0.3, 0.3)], "brute": ["heart", Color(0.8, 0.45, 0.9)]}
 func heat() -> int:
 	return 0 if wave <= 20 else 1 + (wave - 21) / 5
+
+## The warband holding this floor (or this step of the heat), "" if none.
+func band() -> String:
+	if not varied_runs or tutorial or level == null:
+		return ""
+	return run_draw.band(floor_index if heat() == 0 else FLOOR_SCENES.size() - 1 + heat())
+
+## A floor's title card: what it's called, and who holds it this time.
+func _announce_floor() -> void:
+	var b := band()
+	hud.announce_boss(level.title, level.subtitle if b == "" else "%s.  %s." % [String(level.subtitle).trim_suffix("."), RunDraw.BANDS[b].say])
+
+## Only some of a floor's racks are stocked, a different few each run.
+func _stock_racks(l: Node) -> void:
+	if varied_runs and not tutorial:
+		run_draw.stock(get_tree().get_nodes_in_group("rack").filter(func(r: Node) -> bool: return l.is_ancestor_of(r)), player)
+
+## A relic's owed, the wave's done and nothing else is up: choose one. Then the trees open.
+func _offer_relic(delta: float) -> void:
+	if relics_due <= 0 or wave_alive > 0 or get_tree().get_first_node_in_group("run_summary") != null:
+		return
+	_relic_wait -= delta
+	if _relic_wait > 0.0:
+		return
+	relics_due -= 1
+	var offered := Relics.offer(run_draw.rng, player.relics)
+	if offered.is_empty():
+		purse += Relics.COIN   # You have them all.
+		return
+	if drafting:
+		toggle_trees()
+	var c := RelicChoice.new()
+	c.offered = offered
+	c.chosen.connect(_on_relic_chosen)
+	add_child(c)
+
+func _on_relic_chosen(id: String) -> void:
+	if id == "":
+		purse += Relics.COIN
+	else:
+		player.take_relic(id)
+	if relics_due <= 0:
+		_open_draft.call_deferred()
 
 ## The elite traits the heat has let in so far.
 func elite_traits() -> Array:
@@ -875,6 +933,9 @@ func _wave_cleared() -> void:
 	get_tree().call_group("rack", "ping")   # The break: here's what's on offer.
 	if challenge.get("kind", "") == "untouched" and not challenge.failed:
 		_challenge_progress(1)
+	if varied_runs and free_play and wave % RELIC_EVERY == 0 and not BOSS_WAVES.has(wave):
+		relics_due += 1
+		_relic_wait = RELIC_WAIT
 	wave_break = WAVE_BREAK
 	if player.upgrades.has("dressing") and player.health < player.max_health:
 		player.health += 1   # Field dressing.
@@ -892,11 +953,14 @@ func _wave_cleared() -> void:
 	player.armor = player.armor_max
 	Fx.popup(player, player.global_position + Vector2(0, -60), "WAVE %d CLEARED" % wave, Color(0.7, 1.0, 0.6))
 	Sfx.ui(self, "crowd_cheer", -2.0)
-	get_tree().create_timer(1.2).timeout.connect(func(): if not player.is_dead and not won and not drafting and not descending: _open_draft())
+	get_tree().create_timer(1.2).timeout.connect(func(): if not player.is_dead and not won and not drafting and not descending and relics_due <= 0: _open_draft())
 
 ## A boss is down: its helpers scatter, you're patched up, and after the Pit Master, it's over.
 func _boss_down(b: Node) -> void:
 	bosses_down += 1
+	if varied_runs:
+		relics_due += 1
+		_relic_wait = RELIC_WAIT
 	player.capstone_slots = mini(player.capstone_slots + 1, UpgradeTree.MAX_CAPSTONES)
 	player.bosses_beaten += 1
 	Fx.popup(player, player.global_position + Vector2(0, -122), "A NEW CAPSTONE", Color(1.0, 0.9, 0.5))
@@ -1067,6 +1131,7 @@ func _load_floor(i: int) -> void:
 		level = tpl
 	add_child(level)
 	move_child(level, 0)
+	_stock_racks(level)
 	floor_index = i
 	nav.bounds = level.rect()
 	_rebuild_nav_soon()
@@ -1132,7 +1197,7 @@ func _arrived() -> void:
 	cage_due = false
 	wave_break = FIRST_BREAK
 	_rebuild_nav_soon()
-	hud.announce_boss(level.title, level.subtitle)
+	_announce_floor()
 	Sfx.ui(self, "crowd_cheer", -6.0)
 
 ## The camera stays inside the world: one floor, or all four once they're joined up (Player.tscn
@@ -1161,6 +1226,7 @@ func _connect_world() -> void:
 		l.position = Vector2(l.grid - here) * FLOOR_PITCH
 		add_child(l)
 		move_child(l, 0)
+		_stock_racks(l)
 	var bounds := Rect2()
 	var first := true
 	for l in get_tree().get_nodes_in_group("level"):

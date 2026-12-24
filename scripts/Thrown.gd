@@ -23,6 +23,8 @@ const STATS := {
 var kind := "crate"
 var look := ""   # Which sprite (a sergeant's sword, glass): see draw_thing.
 var dir := Vector2.RIGHT
+## Run through (Relics.gd): it goes on through every man it hits, until a wall or its range.
+var through := false
 var travelled := 0.0
 var done := false
 var spin := 0.0
@@ -70,7 +72,8 @@ func _on_body_entered(body: Node) -> void:
 		Sfx.play(body, "hit_blunt" if kind != "blade" else "hit_flesh")
 		Fx.sparks(body, body.global_position + Vector2(0, -12), dir, "blunt" if kind == "crate" else "steel")
 		Fx.hitstop(self, 0.07, 0.05)
-		_land(global_position)
+		if not through:
+			_land(global_position)
 	elif body.has_method("apply_knockback"):
 		body.apply_knockback(dir * 300.0, 0.0)   # Another crate: knocked aside.
 		_land(global_position - dir * 8.0)

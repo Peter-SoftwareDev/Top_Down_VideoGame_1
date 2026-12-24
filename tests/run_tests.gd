@@ -29,6 +29,7 @@ func _initialize() -> void:
 	SaveData.wipe()
 	# Most checks use the old single test room (positions in Main.tscn); the floors have their own.
 	MainScript.use_test_room = true
+	MainScript.varied_runs = false   # The same racks, waves and breaks every time (see _varied_runs).
 	_run.call_deferred()
 
 ## The old test room in the wave game, with the waves held off, and two guards where the room
@@ -582,6 +583,8 @@ func _run() -> void:
 	await _ambience()
 	await _armour_pieces()
 	await _heavy_armour_boards()
+	await _relics()
+	await _varied_runs()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -811,7 +814,7 @@ func _elements() -> void:
 	p.charges = 1
 	p.use_secondary()
 	_check("kicking a coil overloads it: a moment's warning before it goes", coil.charged and coil.fuse > 0.0, coil.fuse)
-	await _step(int(coil.FUSE * 60.0) + 4)
+	await _step(int(coil.FUSE * 60.0) + 10)   # (The kick's hit-stop holds the fuse up 4 or 5 frames.)
 	_check("...then it discharges", not coil.charged)
 	_check("lightning runs across the plating to a guard 300px away", g.health < ghp and g.state == g.State.STUNNED, [far, ghp, g.health, g.state])
 	_check("a guard off the iron, out of reach, is untouched", g_stone.health == shp, [shp, g_stone.health])
@@ -5420,3 +5423,365 @@ func _heavy_armour_boards() -> void:
 	p.sprite.set_all_gear({"hands": 0})
 	p.armor = p.armor_max
 	await _step(4)
+
+## Relics (Relics.gd): each one changes a rule, tried here by doing the thing it's about.
+func _relics() -> void:
+	await _fresh()
+	var p = scene.get_node("Player")
+	var Relics = load("res://scripts/Relics.gd")
+	var Icons = load("res://scripts/Icons.gd")
+	_check("a dozen relics, each with a picture, a name and a line", Relics.ALL.size() == 12 and Relics.ALL.values().all(func(d):
+		return Icons.has(d.sym[0]) and (d.sym[1] == "" or Icons.has(d.sym[1])) and d.name != "" and d.desc.length() < 90), Relics.ALL.size())
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	var o: Array = Relics.offer(rng, {"echo": true})
+	_check("three are offered, all different, none you have", o.size() == 3 and not o.has("echo") and o[0] != o[1] and o[1] != o[2] and o[0] != o[2], o)
+	await _free_enemies()
+	await _step(2)
+	var home := Vector2(300, 420)
+	var foe := func(at: Vector2) -> Node:
+		var g: Node = _guard(at)
+		g.max_health = 30
+		g.health = 30
+		g.set_physics_process(false)
+		return g
+	var ready := func() -> void:
+		p.global_position = home
+		p.velocity = Vector2.ZERO
+		p.hurt_velocity = Vector2.ZERO
+		p.knocked = false
+		p.aim = Vector2.RIGHT
+		p.invuln = 0.0
+		p.dodge_time = 0.0
+		p.dodge_cd = 0.0
+		p.primary_cd = 0.0
+		p.crit_ready = false
+		p.burn_time = 0.0
+		p.health = p.max_health
+		p.is_dead = false
+		p.relics.clear()
+	p.god = false
+
+	# Glass edge: twice the cut, no armour.
+	ready.call()
+	p.equip("torso", 2)
+	var g = foe.call(home + Vector2(34, 0))
+	await _step(1)
+	var cut := func() -> int:
+		var h: int = g.health
+		p.swing_dir = Vector2.RIGHT
+		p._swing_reach = 60.0
+		p._swing_arc = 120.0
+		g._set_state(g.State.ALERT)
+		g.brace_t = 0.0
+		p._resolve_blow(2, 0.0, false, {})
+		return h - int(g.health)
+	var plain: int = cut.call()
+	p.take_relic("glassedge")
+	var glass: int = cut.call()
+	p.invuln = 0.0
+	var hp: int = p.health
+	p.take_damage(1, home + Vector2(-20, 0), 0.0)
+	_check("Glass edge: your blade cuts twice as deep, and your mail soaks nothing", plain == 2 and glass == 4 and p.armor == 0 and p.health == hp - 1, [plain, glass, p.armor, p.health, hp])
+
+	# Shared pain: the man beside him is cut too, but not one across the room.
+	ready.call()
+	var g2 = foe.call(home + Vector2(34, 60))
+	var g3 = foe.call(home + Vector2(400, 200))
+	p.take_relic("sharedpain")
+	p._swing_arc = 40.0
+	await _step(1)
+	var h2: int = g2.health
+	p.swing_dir = Vector2.RIGHT
+	p._swing_reach = 50.0
+	p._resolve_blow(2, 0.0, false, {})
+	_check("Shared pain: the nearest man is cut too, a far one isn't", g2.health == h2 - 1 and g3.health == 30, [h2, g2.health, g3.health])
+	g2.queue_free()
+	g3.queue_free()
+
+	# Second boot: one kick, one charge, two boots.
+	ready.call()
+	await _step(30)
+	ready.call()
+	p.take_relic("echo")
+	g.global_position = home + Vector2(34, 0)
+	var kicks := [0]
+	var kick_hp: int = g.health
+	p.kick_damage = 1
+	p.charges = 1
+	p.use_secondary()
+	for i in 60:
+		await physics_frame
+		g.global_position = home + Vector2(34, 0)
+	kicks[0] = kick_hp - int(g.health)
+	_check("Second boot: a kick is followed by one more, free", kicks[0] == 2, kicks)
+	p.kick_damage = 0
+
+	# Boulder: blows don't move you; you roll shorter and you're heavy.
+	ready.call()
+	p.take_relic("boulder")
+	p.take_damage(1, home + Vector2(-20, 0))
+	var stood: bool = p.hurt_velocity == Vector2.ZERO
+	_check("Boulder: a blow doesn't move you, and you're heavy on your feet", stood and p.is_heavy() and p.roll_scale() < 0.8, [p.hurt_velocity, p.roll_scale()])
+
+	# Burst plate: the piece goes, and so does the man who knocked it off.
+	ready.call()
+	await _step(60)
+	ready.call()
+	p.sprite.set_all_gear({"hands": 0})
+	p.equip("torso", 1)
+	p.armor = p.armor_max
+	p.take_relic("burstplate")
+	g.set_physics_process(true)
+	g.global_position = home + Vector2(50, 0)
+	g._set_state(g.State.ALERT)
+	await _step(1)
+	p.take_damage(1, g.global_position, 0.0)
+	_check("Burst plate: your jerkin's knocked off and he's thrown back", not p.gear().has("torso") and g.knock_velocity.x > 60.0, [p.gear(), g.knock_velocity])
+	await _step(40)
+
+	# Cold blood: dodge his swing at the last moment and he freezes.
+	ready.call()
+	p.take_relic("coldblood")
+	g.frozen_t = 0.0
+	g.global_position = home + Vector2(40, 0)
+	g._set_state(g.State.LUNGE)
+	var due: bool = g.attack_imminent()
+	p.start_dodge(Vector2.LEFT)
+	_check("Cold blood: a perfect dodge freezes him solid", due and g.frozen_t > 1.0, [due, g.frozen_t])
+	await _step(40)
+
+	# Come back swinging: a fall costs nothing.
+	ready.call()
+	p.take_relic("backdrop")
+	hp = p.health
+	p._fall("pit")
+	var free: bool = p.health == hp
+	p.falls_kill = true
+	p._fall("pit")
+	_check("Come back swinging: falls are free (but not over a Sheer drop)", free and p.is_dead, [free, p.is_dead])
+	p.falls_kill = false
+	await _step(20)
+	g.queue_free()
+	await _free_enemies()
+	await _step(4)
+
+	# Run through: a thrown crate goes through one man into the next.
+	ready.call()
+	p.aim = Vector2.DOWN
+	var a = foe.call(home + Vector2(0, 80))
+	var b = foe.call(home + Vector2(0, 160))
+	p.take_relic("runthrough")
+	p.held_thing = "crate"
+	await _step(2)
+	p.throw_held()
+	await _step(60)
+	_check("Run through: a thrown crate goes through one man and into the next", a.health < 30 and b.health < 30, [a.health, b.health])
+	a.queue_free()
+	b.queue_free()
+
+	# Cinder step: fire behind your roll, not under you.
+	ready.call()
+	p.take_relic("cinderstep")
+	var field = get_first_node_in_group("fire_field")
+	p.start_dodge(Vector2.RIGHT)
+	await _step(16)
+	_check("Cinder step: your roll leaves fire where it began, and none under you", field.is_burning(home + Vector2(4, 0)) and not field.is_burning(p.global_position) and p.burn_time <= 0.0,
+		[field.is_burning(home + Vector2(4, 0)), p.global_position - home, p.burn_time])
+	field.clear()
+
+	# Storm wall: slammed into a wall, he brings the lightning down.
+	ready.call()
+	p.take_relic("stormwall")
+	var w = load("res://scripts/Wall.gd").new()
+	w.size = Vector2(40, 200)
+	w.position = home + Vector2(260, 0)
+	scene.add_child(w)
+	var s1 = _guard(home + Vector2(190, 0))
+	s1.max_health = 30
+	s1.health = 30
+	await _step(2)
+	s1._set_state(s1.State.ALERT)
+	s1.apply_knockback(Vector2(900, 0), 0.4)
+	await _step(50)
+	_check("Storm wall: slam a man into a wall and lightning strikes him", s1.health < 30, s1.health)
+	w.queue_free()
+	p.relics.clear()
+	p.god = true
+	await _free_enemies()
+
+## Every run its own: a few of the racks stocked, a band on each floor, and a relic to choose
+## when a boss falls.
+func _varied_runs() -> void:
+	MainScript.use_test_room = false
+	MainScript.varied_runs = true
+	await _combat_scene()
+	await _step(4)
+	var RunDraw = load("res://scripts/RunDraw.gd")
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	var on_sale := func(kind: String) -> Array:
+		return get_nodes_in_group("rack").filter(func(r): return r.kind == kind).map(func(r): return r.item)
+	var w1: Array = on_sale.call("weapon")
+	var classes := {}
+	for w in w1:
+		classes[Arsenal.weapon_class(w)] = true
+	_check("a floor stocks three weapons, one of each class, and two throwables", w1.size() == 3 and classes.size() == 3 and on_sale.call("item").size() == 2
+		and get_nodes_in_group("rack").any(func(r): return r.kind == "heal"), [w1, on_sale.call("item")])
+	p.give_weapon("sword")
+	scene._load_floor(1)
+	await _step(10)
+	scene.wave_break = 1e9
+	var w2: Array = on_sale.call("weapon")
+	_check("the next floor stocks others, and not what you carry", w2.size() == 3 and not w2.has("sword") and w2.filter(func(w): return w1.has(w)).size() <= 1, [w1, w2])
+
+	# A map built from sections (FloorBuilder.gd) is stocked the same way.
+	var had = SaveData.value("procedural_floors", false)
+	SaveData.store("procedural_floors", true)
+	scene._load_floor(0)
+	await _step(6)
+	_check("a generated map stocks three weapons and two throwables too", on_sale.call("weapon").size() == 3 and on_sale.call("item").size() == 2, [on_sale.call("weapon"), on_sale.call("item")])
+	SaveData.store("procedural_floors", had)
+	scene._load_floor(1)
+	await _step(6)
+	scene.wave_break = 1e9
+
+	# Two runs, two draws; four floors, four bands.
+	var draws := {}
+	var bands_ok := true
+	for i in 12:
+		var d = RunDraw.new()
+		var got := []
+		for f in 4:
+			var bd: String = d.band(f)
+			bands_ok = bands_ok and not got.has(bd) and int(RunDraw.BANDS[bd].from) <= f
+			got.append(bd)
+		d.band(9)   # Deep into the heat.
+		draws[str(got)] = true
+	_check("each floor has a band of its own, and runs draw differently", bands_ok and draws.size() >= 5, [bands_ok, draws.size()])
+
+	# A band changes who comes, not how much.
+	var weigh := func(r: Array) -> float:
+		var t := 0.0
+		for sc in r:
+			t += float(scene.RESERVE_WEIGHT.get(RunDraw.type_of(sc), 1.0))
+		return t
+	var fair := true
+	var felt := true
+	var why := []
+	for n in [6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 24, 33]:
+		var base: Array = scene._wave_roster(n)
+		for bid in RunDraw.BANDS:
+			var r: Array = RunDraw.shape(base, bid, n, scene.RESERVE_WEIGHT)
+			var who: Array = RunDraw.BANDS[bid].who
+			var count := func(x: Array) -> int: return x.filter(func(sc): return who.has(RunDraw.type_of(sc))).size()
+			if absf(weigh.call(r) - weigh.call(base)) > 1.0:
+				fair = false
+				why.append([n, bid, weigh.call(base), weigh.call(r)])
+			if count.call(r) <= count.call(base) or float(count.call(r)) > r.size() * 0.55:
+				felt = false
+				why.append([n, bid, count.call(base), count.call(r), r.size()])
+	_check("a band's waves weigh the same as before", fair, why)
+	_check("...but there are more of its own, and never only them", felt, why)
+	_check("the first two waves and the boss waves are left alone", RunDraw.shape(scene._wave_roster(2), "pack", 2, scene.RESERVE_WEIGHT) == scene._wave_roster(2)
+		and RunDraw.shape(scene._wave_roster(10), "pack", 10, scene.RESERVE_WEIGHT) == scene._wave_roster(10))
+
+	# A boss falls: three relics, the fight waits, you take one, then the trees open.
+	scene.debug_start_wave(10)
+	await _step(10)
+	for e in get_nodes_in_group("enemy"):
+		if not e.is_in_group("boss"):
+			e._die("blade")
+	for e in get_nodes_in_group("boss"):
+		e._die("blade")
+	var choice: Node = null
+	for i in 400:
+		await physics_frame
+		choice = get_first_node_in_group("relic_choice")
+		if choice != null:
+			break
+	_check("a boss falls: three relics to choose from, and the fight waits", choice != null and choice.offered.size() == 3 and paused and not scene.drafting, choice)
+	if choice != null:
+		var want: String = choice.offered[1]
+		choice.pick(want)
+		var early: bool = p.relics.is_empty()
+		choice._opened -= 1000
+		choice.pick(want)
+		await _step(5)
+		_check("...a last swing can't choose for you; then you take one, and the trees open", early and p.relics.has(want) and p.relics.size() == 1 and not paused and scene.drafting,
+			[early, p.relics.keys(), paused, scene.drafting])
+	if scene.drafting:
+		scene.toggle_trees()
+
+	# Coin instead.
+	scene.relics_due = 1
+	for i in 200:
+		await physics_frame
+		choice = get_first_node_in_group("relic_choice")
+		if choice != null:
+			break
+	var purse: int = scene.purse
+	choice._opened -= 1000
+	choice.pick("")
+	await _step(3)
+	_check("...or take coin instead", scene.purse == purse + load("res://scripts/Relics.gd").COIN and p.relics.size() == 1, [purse, scene.purse])
+	if scene.drafting:
+		scene.toggle_trees()
+
+	# Frost foot, by the reservoir: roll at the water and cross it.
+	p.relics = {"frostfoot": true}
+	var hz: Node2D = null
+	for h in get_nodes_in_group("hazard"):
+		if h.kill_cause() == "water" and h.size.x > 150.0 and h.size.y > 150.0:
+			hz = h
+			break
+	var edge: Vector2 = hz.global_position
+	while Fx.hazard_at(p, edge) != "" or Fx.inside_hazard_rim(p, edge) != "":
+		edge.y -= 4.0
+	p.global_position = edge + Vector2(0, -20)
+	p.velocity = Vector2.ZERO
+	var falls: int = p.falls
+	await _step(2)
+	p.dodge_cd = 0.0
+	p.start_dodge(Vector2.DOWN)
+	await _step(16)
+	_check("Frost foot: roll at the water and it freezes; you're standing on it", hz.inside_rim(p.global_position) and p.falls == falls and Fx.frozen_at(p, p.global_position),
+		[p.global_position - edge, p.falls - falls])
+
+	# The Pit Master's relic waits for the tally and the joined-up floors.
+	p.relics.clear()
+	scene.relics_due = 0
+	scene.debug_start_wave(20)
+	await _step(10)
+	for e in get_nodes_in_group("boss"):
+		e._die("blade")
+	var tally: Node = null
+	var too_soon := false
+	for i in 900:
+		await physics_frame
+		too_soon = too_soon or (tally != null and is_instance_valid(tally) and get_first_node_in_group("relic_choice") != null)
+		if tally == null:
+			tally = get_first_node_in_group("run_summary")
+		if scene.free_play:
+			break
+	await _step(100)
+	too_soon = too_soon or get_first_node_in_group("relic_choice") != null
+	var told: bool = tally != null
+	if told:
+		tally.fight_on()
+	for i in 200:
+		await physics_frame
+		choice = get_first_node_in_group("relic_choice")
+		if choice != null:
+			break
+	_check("the Pit Master's relic waits for the tally, then you choose it in free play", told and not too_soon and choice != null and scene.free_play, [told, too_soon, choice, scene.free_play])
+	_check("...and all four floors are stocked for free play, a few weapons each", on_sale.call("weapon").size() == 12, on_sale.call("weapon"))
+	if choice != null:
+		choice._opened -= 1000
+		choice.pick(choice.offered[0])
+	await _step(3)
+	MainScript.varied_runs = false
+	MainScript.use_test_room = true
+	p.relics.clear()
+	paused = false

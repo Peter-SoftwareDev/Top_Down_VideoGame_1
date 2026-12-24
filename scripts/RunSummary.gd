@@ -100,6 +100,19 @@ func _ready() -> void:
 		causes.add_child(cell)
 	col.add_child(causes)
 
+	# The relics that made it this run.
+	if not main.player.relics.is_empty():
+		var kept := HBoxContainer.new()
+		kept.alignment = BoxContainer.ALIGNMENT_CENTER
+		kept.add_theme_constant_override("separation", 10)
+		for id: String in main.player.relics:
+			var d: Dictionary = preload("res://scripts/Relics.gd").ALL[id]
+			var pic := Control.new()
+			pic.custom_minimum_size = Vector2(36, 36)
+			pic.draw.connect(func() -> void: preload("res://scripts/UpgradeTree.gd")._draw_symbol(pic, d.sym, pic.size * 0.5, 1.3, d.tint))
+			kept.add_child(pic)
+		col.add_child(kept)
+
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 14)
