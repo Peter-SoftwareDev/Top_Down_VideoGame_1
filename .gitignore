@@ -17,3 +17,6 @@ Thumbs.db
 *.dll
 *.so
 __pycache__/
+
+# Map previews from tools/levels/sections.py
+/build/

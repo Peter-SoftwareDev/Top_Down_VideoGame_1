@@ -13,7 +13,7 @@ bottom) whenever something moves.
 | 1 | [Story and world building](#1-story-and-world-building) | Exploring | Story chat |
 | 2 | [Armour: scalable, satisfying, useful](#2-armour) | Exploring | Gameplay |
 | 3 | [Permanent gains between runs](#3-permanent-gains-between-runs) | Not started | Gameplay + story |
-| 4 | [Levels: larger maps, generated from prebaked sections](#4-levels) | Not started | Gameplay + art |
+| 4 | [Levels: larger maps, generated from prebaked sections](#4-levels) | Exploring (prototype) | Gameplay + art |
 | 5 | [Art: beauty, scale, a real lived-in world](#5-art) | Exploring | Art chat |
 | 6 | [The late game: powerful, challenged, always a goal](#6-the-late-game) | Exploring | Gameplay |
 | 7 | [Foley](#7-foley) | Building | Audio |
@@ -87,7 +87,16 @@ mistakes (tables, doorways, racks). The hazards are player-made only.
 - What checks must every generated map pass, such as everything reachable and no soft-locks? (The
   Cistern island soft-lock shows the kind of thing.)
 
-**Next:** prototype a section format and a joiner on one floor, plus an automatic map checker.
+**Prototype (2026-12-24):** `docs/PROCEDURAL_MAPS.md` and `tools/levels/sections.py`. A floor
+is a 4 x 4 grid of 550 x 500 sections with a door socket mid-side; the generator places the
+boss's 2 x 2 ground, then the cage far from it, a spanning tree plus 3 loops of doorways, and
+sections matched to the doorways (racks, hazards and rim entrances guaranteed; no room twice
+side by side). Twelve Holding Cells rooms; preview maps per seed. 500 seeds: no failures, all
+reachable. The art chat has the brief for the section art kit (seams, doorways, caps, dressing
+sets, landmarks).
+
+**Next:** the Holding Cells built from sections in the game, behind an Options switch; the
+variety rules (open seams, 2–3 socket positions, 2 x 1 halls, a landmark per floor).
 
 ## 5. Art
 
@@ -189,3 +198,4 @@ Which choices should be hard to undo? How do runs differ in maps (item 4) and in
 
 - 2026-12-21: list created from the user's notes. Item 6: after-measurement running on main 6fe06ae (`tools/playtest/after_6fe06ae.md` when done).
 - 2026-12-21: item 6: memory leak in long runs fixed (main 4be9752; found by the bot's after-runs).
+- 2026-12-24: item 4: procedural-floor prototype (docs/PROCEDURAL_MAPS.md, tools/levels/sections.py); art brief sent.
