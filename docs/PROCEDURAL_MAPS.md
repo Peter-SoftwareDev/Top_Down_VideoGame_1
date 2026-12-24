@@ -100,13 +100,47 @@ and the material map that drives footsteps, fire and lightning). For sections:
 - **Landmarks** per floor: a big, unmistakable piece (the Judgement Hall's dais, the cistern's
   great reservoir, the foundry's furnace, the arena's ring).
 
+### Art kit: what exists now (the Holding Cells)
+
+- **Section floors:** `python3 tools/pixelart/bake_section.py` bakes every Cells section into
+  `assets/art/sections/cells_<id>_{albedo,normal,materials}.png`. Each room type has its own floor
+  (rock and straw in the cell row, boards in the barracks and round the treadwheel, earth in the
+  kennels, a channel and grate in the drain, rough rock round the oubliette and the drop, a bronze
+  inlay in the Judgement Hall) over the neutral dressed slabs.
+  - **Seam band:** a 32 px border course of kerb slabs runs along every edge, so any two sections
+    butt together, meeting across a double kerb.
+  - **Materials** are baked at full resolution (id x 40 per pixel). The floor's 16 px grid doesn't
+    divide 550 x 500, so the game samples cell centres from these when it builds a floor.
+  - **Mirroring:** flip left to right and invert the normal map's red channel. Never flip decor
+    sprites: mirror their positions only, because they're lit from the upper left.
+- **Doorways and caps** (decor.py, placed per socket by the game):
+  - an open doorway: `threshold_cells_ns`/`_ew` (a worn sill across the seam, 120 x 64) and
+    `quoin_cells` (dressed stone on the wall ends, 40 x 52; `quoin_cells_top` on north-south walls);
+  - a sealed socket: `cap_cells_ns` (a bricked-up arch with a lintel on the wall's face) and
+    `cap_cells_ew` (rubble infill seen from above).
+- **Dressing:** `DRESSING` in `sections.py` replaces each room's decor features, so a room reads
+  at a glance. New pieces: crate, crate_stack, bunk, chains, stocks, cauldron, ledger_desk.
+  `--check` now also keeps solid dressing out of doorways.
+- **The landmark:** `treadwheel`, the great treadwheel crane that winds the cage chain up from
+  the Drop. It has its own section ("landmark" tag, once). The generator should always place it.
+- **Mock-ups:** `python3 tools/pixelart/mock_floor.py 1 2 3` renders generated floors in the real
+  art (`build/map_previews/mock_cells_<seed>.png`): baked floors, walls with the doorways cut,
+  thresholds, caps, dressing, torchlight. Two are kept here: [seed 2](procedural/mock_cells_2.png),
+  [seed 3](procedural/mock_cells_3.png).
+
+Landmarks for the other floors (proposed): the Cistern's water-lifting wheel (a noria), the
+Foundry's water-driven trip-hammer, and the Arena's great portcullis gate.
+
 ## A catalogue to grow (ideas for each floor)
 
 **The Holding Cells** (prototype): cage landing, cell row, guard post, oubliette, chain bridge,
 storeroom, drain, barracks, kennels, crossroads, long hall, the Judgement Hall (boss).
-To add: the records room (paper and ink: fire spreads fast), the stocks yard (open-air courtyard
-with low walls), the drop shaft (a pit you can kick men down, its rim crumbling), the warden's
-quarters (a locked rack), the bell tower base (ring it to bring the next wave early, for a bonus).
+To add: the records room (ledger desks and shelves of paper: fire spreads fast if you light it),
+the stocks yard (an open courtyard with low walls and the stocks), the drop shaft (a pit you can
+kick men down, its rim crumbling), the warden's quarters (a locked rack), the scullery (a cauldron
+on its stones, straw underfoot), the wash-house (a trough channel of standing water: lightning)
+and the gatehouse (a portcullis track across the floor). The treadwheel is the floor's landmark.
+(The art chat suggests dropping the bell tower.)
 
 **The Weeping Cistern:** sluice channel (a gate and its channel), pump room (steam valves), catwalk
 span (rotten boards over deep water), flooded vault (ankle water everywhere: lightning heaven),

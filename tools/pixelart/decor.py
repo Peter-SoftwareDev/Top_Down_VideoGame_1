@@ -635,6 +635,259 @@ def rake():
     return img
 
 
+# --- Procedural sections: room dressing, doorways and caps (docs/PROCEDURAL_MAPS.md) --------------
+@kind("crate", 18, 20, "stand", solid=[16, 8])
+def crate():
+    F = Frame(18, 20)
+    box(F, 1, 19, 16, 6, 11, "wood", 0.0, "crate")
+    img = F.resolve().image()
+    for y in (9, 14):
+        hline(img, 2, 15, y, "old_wood", 1)                        # plank joints on the front
+    for (x, y) in ((2, 9), (15, 9), (2, 18), (15, 18)):
+        p(img, x, y, "dark_iron", 3)                               # nail heads
+    for t in range(12):                                            # a brace across the front
+        p(img, 2 + t, 18 - int(t * 0.7), "old_wood", 2)
+    return img
+
+
+@kind("crate_stack", 32, 30, "stand", solid=[30, 12])
+def crate_stack():
+    F = Frame(32, 30)
+    box(F, 1, 29, 15, 6, 10, "wood", 0.0, "a")
+    box(F, 16, 29, 15, 6, 10, "old_wood", 0.0, "b")
+    box(F, 8, 19, 15, 5, 9, "wood", 0.1, "c")
+    img = F.resolve().image()
+    for (x0, x1, y) in ((2, 14, 24), (17, 29, 24), (9, 21, 14)):
+        hline(img, x0, x1, y, "old_wood", 1)
+    return img
+
+
+@kind("bunk", 40, 26, "stand", solid=[36, 14])
+def bunk():
+    """A guard's bunk: a plank bed frame on short legs, a rough wool blanket, a straw bolster."""
+    F = Frame(40, 26)
+    box(F, 1, 25, 38, 14, 6, "old_wood", 0.0, "frame")
+    F.polygon([(3, 8), (37, 8), (37, 17), (3, 17)], "grey_cloth", 0.1, "blanket", round_px=1.5, curve=0.5)
+    F.ellipse((9, 9.5), 5, 2.4, "straw", 0.15, "bolster")
+    img = F.resolve().image()
+    for x in range(14, 36, 5):
+        p(img, x, 12, "grey_cloth", 1)                             # folds
+    return img
+
+
+@kind("chains", 28, 14, "floor")
+def chains():
+    """A heap of chain on the floor, a pair of open manacles."""
+    img = np.zeros((14, 28, 4), np.uint8)
+    pts = [(3 + t * 0.85, 7 + 3.5 * math.sin(t * 0.55)) for t in range(26)]
+    for k, (x, y) in enumerate(pts):
+        p(img, int(x), int(y), "iron", 4 if k % 2 else 2)
+        p(img, int(x), int(y) + 1, "dark_iron", 1)
+    for cx in (4, 24):
+        for dx, dy in ((-2, -1), (-2, 0), (-2, 1), (2, -1), (2, 0), (2, 1), (-1, -2), (0, -2), (1, -2)):
+            p(img, cx + dx, 7 + dy, "dark_iron", 4)
+    return img
+
+
+def _stone(i):
+    """The floors' own stone tones (style_test.PALETTE stone0..7), so doorway pieces match the
+    baked floor rather than the sprite ramps."""
+    return st.rgb("stone%d" % max(0, min(7, i)))
+
+
+def _sill(w, h, horizontal, seed):
+    """A worn threshold spanning a doorway's seam: one long sill slab (worn hollow in the
+    middle, iron pivot sockets at the ends), small pavers either side."""
+    rng = np.random.default_rng(seed)
+    img = np.zeros((h, w, 4), np.uint8)
+    L, D = (w, h) if horizontal else (h, w)
+    for a in range(L):
+        for b in range(D):
+            x, y = (a, b) if horizontal else (b, a)
+            mid = abs(b - (D - 1) / 2)
+            if mid <= 13:                                          # the sill
+                edge = min(a, L - 1 - a, 13 - mid)
+                wear = math.exp(-((a - L / 2) / (L * 0.22)) ** 2)  # trodden hollow in the middle
+                i = 4 if edge > 1 else 2
+                if wear > 0.5 and mid < 9:
+                    i = 5 if rng.random() < 0.85 else 4           # polished by feet
+                if edge < 1:
+                    i = 1
+                put(img, x, y, _stone(i + 1))
+            else:                                                  # pavers either side
+                cell = (a // 20, int(b > D / 2))
+                ea = a % 20
+                if ea < 1:
+                    put(img, x, y, _stone(1))
+                else:
+                    put(img, x, y, _stone(3 + int(rng.random() < 0.12)))
+    for a in (4, L - 5):                                           # pivot sockets for a door
+        for d in (-1, 0, 1):
+            x, y = (a, int(D / 2) + d) if horizontal else (int(D / 2) + d, a)
+            put(img, x, y, col("dark_iron", 1))
+    return img
+
+
+@kind("threshold_cells_ns", 120, 64, "floor")
+def threshold_cells_ns():
+    return _sill(120, 64, True, 3)
+
+
+@kind("threshold_cells_ew", 64, 120, "floor")
+def threshold_cells_ew():
+    return _sill(64, 120, False, 4)
+
+
+@kind("quoin_cells", 40, 52, "stand")
+def quoin_cells():
+    """Dressed stone on the end of a wall beside an open doorway (a horizontal wall: its top and
+    the front face show). Paler, squarer and chamfered next to the rough walling."""
+    img = np.zeros((52, 40, 4), np.uint8)
+    for y in range(52):
+        for x in range(40):
+            face = y >= 40
+            e = min(x, 39 - x, y if not face else 99, (39 - y) if not face else 99)
+            i = 5 if not face else 3
+            if e < 2 and not face:
+                i = 6 if (x < 2 or y < 2) else 4                   # the chamfer, lit top-left
+            put(img, x, y, _stone(i))
+    for x in range(40):
+        put(img, x, 19, _stone(2)); put(img, x, 40, _stone(1)); put(img, x, 46, _stone(2))   # course joints
+    for y in list(range(0, 19)) + list(range(41, 46)):
+        put(img, 20, y, _stone(2))
+    return img
+
+
+@kind("quoin_cells_top", 40, 40, "floor")
+def quoin_cells_top():
+    """The same on a wall that runs north-south: only its top shows."""
+    img = np.zeros((40, 40, 4), np.uint8)
+    for y in range(40):
+        for x in range(40):
+            e = min(x, 39 - x, y, 39 - y)
+            put(img, x, y, _stone(5 if e >= 2 else (6 if (x < 2 or y < 2) else 4)))
+    for x in range(40):
+        put(img, x, 19, _stone(2))
+    for y in range(0, 19):
+        put(img, 20, y, _stone(2))
+    return img
+
+
+def _rubble_top(w, h, seed):
+    """Rough rubble infill seen from above: small, uneven stones and pale fresh mortar."""
+    rng = np.random.default_rng(seed)
+    img = np.zeros((h, w, 4), np.uint8)
+    for y in range(h):
+        for x in range(w):
+            put(img, x, y, _stone(2))                              # mortar
+    y = 0
+    while y < h:
+        ch = int(rng.integers(6, 10))
+        x = -int(rng.integers(0, 6))
+        while x < w:
+            cw = int(rng.integers(6, 13))
+            tone = int(rng.integers(2, 5))
+            for yy in range(y + 1, min(y + ch, h)):
+                for xx in range(max(x + 1, 0), min(x + cw, w)):
+                    put(img, xx, yy, _stone(tone + 1 if yy > y + 1 else tone + 2))
+            x += cw
+        y += ch
+    return img
+
+
+@kind("cap_cells_ns", 120, 52, "stand")
+def cap_cells_ns():
+    """A sealed doorway in a horizontal wall: rubble infill on top, and on the front face the
+    old arch (a timber lintel) bricked up with rough, newer stone."""
+    img = np.zeros((52, 120, 4), np.uint8)
+    img[:40] = _rubble_top(120, 40, 7)
+    face = _rubble_top(120, 12, 8)
+    face[..., :3] = (face[..., :3] * 0.62).astype(np.uint8)        # the front face is in shadow
+    img[40:] = face
+    hline(img, 4, 115, 40, "old_wood", 2); hline(img, 4, 115, 41, "old_wood", 1)   # the lintel
+    return img
+
+
+@kind("cap_cells_ew", 40, 120, "floor")
+def cap_cells_ew():
+    """A sealed doorway in a north-south wall: rubble infill seen from above."""
+    return _rubble_top(40, 120, 9)
+
+
+@kind("stocks", 40, 26, "stand", solid=[36, 10])
+def stocks():
+    """The stocks: a heavy two-part plank with three holes on squat posts."""
+    F = Frame(40, 26)
+    for x in (4, 32):
+        box(F, x, 25, 5, 4, 14, "old_wood", 0.0, "post%d" % x)
+    box(F, 1, 16, 38, 5, 7, "wood", 0.1, "board")
+    img = F.resolve().image()
+    hline(img, 2, 37, 13, "old_wood", 1)                           # the split between the halves
+    for cx in (10, 20, 30):
+        for dx in (-2, -1, 0, 1, 2):
+            p(img, cx + dx, 13, "black", 1)
+        p(img, cx, 12, "black", 1); p(img, cx, 14, "black", 1)
+    for x in (2, 37):
+        p(img, x, 13, "dark_iron", 3)                              # hasps
+    return img
+
+
+@kind("cauldron", 24, 24, "stand", solid=[20, 10])
+def cauldron():
+    """A scullery's iron cauldron on a ring of stones (cold: you light the fires down here)."""
+    F = Frame(24, 24)
+    F.ellipse((12, 20), 11, 4, "pewter", -0.1, "ring", shade=-0.05)
+    cylinder(F, 12, 19, 8, 9, "dark_iron", 0.0, "pot", top="black")
+    img = F.resolve().image()
+    for x in range(6, 19):
+        p(img, x, 9, "dark_iron", 4) if x % 3 == 0 else None       # the lip, lit
+    p(img, 4, 12, "dark_iron", 3); p(img, 20, 12, "dark_iron", 3)  # handles
+    return img
+
+
+@kind("ledger_desk", 34, 26, "stand", solid=[30, 12])
+def ledger_desk():
+    """A clerk's sloped desk with an open ledger, an inkwell and a quill, loose papers below."""
+    F = Frame(34, 26)
+    box(F, 2, 25, 30, 10, 9, "old_wood", 0.0, "desk")
+    F.polygon([(8, 8), (26, 8), (27, 15), (7, 15)], "linen", 0.2, "ledger", flat=True, shade=0.25)
+    img = F.resolve().image()
+    for y in (10, 12, 14):
+        hline(img, 9, 15, y, "linen", 2); hline(img, 19, 25, y, "linen", 2)   # lines of writing
+    hline(img, 17, 17, 9, "linen", 1)
+    p(img, 28, 9, "black", 1); p(img, 28, 8, "black", 2)            # the inkwell
+    for t in range(5):
+        p(img, 29 + t // 3, 7 - t, "white_cloth", 4)               # the quill
+    return img
+
+
+@kind("treadwheel", 176, 168, "stand", solid=[150, 30])
+def treadwheel():
+    """THE LANDMARK of the Holding Cells: a great treadwheel crane, two storeys of timber. Men
+    walk inside the wheel to wind the cage chain up from the Drop. The wheel faces you (its axle
+    runs north-south), so you see the whole ring of treads, its spokes and hub, the A-frame posts
+    either side, the winding drum and the chain going down."""
+    F = Frame(176, 168)
+    cx, cy, R = 88, 82, 74
+    for x in (6, 158):                                             # the A-frame posts
+        box(F, x, 166, 12, 10, 150, "old_wood", -0.3, "post%d" % x)
+    box(F, 4, 18, 168, 8, 8, "old_wood", 0.4, "beam")              # the cross-beam
+    F.ellipse((cx, cy), R, R, "wood", 0.0, "rim", hole=((cx, cy), R - 13, R - 13))
+    for k in range(8):                                             # spokes
+        a = k * math.pi / 4
+        F.capsule((cx, cy), (cx + math.cos(a) * (R - 10), cy + math.sin(a) * (R - 10)), 2.4, 2.0, "old_wood", 0.1, "spoke%d" % k)
+    F.ellipse((cx, cy), 11, 11, "dark_iron", 0.3, "hub")
+    cylinder(F, cx, cy + 6, 6, 10, "iron", 0.35, "drum")
+    img = F.resolve().image()
+    for k in range(48):                                            # treads across the rim
+        a = k * math.tau / 48
+        for r_ in range(R - 12, R):
+            p(img, int(round(cx + math.cos(a) * r_)), int(round(cy + math.sin(a) * r_)), "old_wood", 1)
+    for y in range(cy + 16, 168):                                  # the chain, link by link
+        p(img, cx + (1 if (y // 2) % 2 else 0), y, "iron", 4 if y % 2 else 2)
+    return img
+
+
 # --- Build ----------------------------------------------------------------------------------------
 def normal_map(img):
     a = img[..., 3] > 0

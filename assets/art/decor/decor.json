@@ -114,6 +114,19 @@
   ],
   "solid": null
  },
+ "bunk": {
+  "anchor": "stand",
+  "fuel": false,
+  "light": null,
+  "size": [
+   42,
+   28
+  ],
+  "solid": [
+   36,
+   14
+  ]
+ },
  "candelabra": {
   "anchor": "stand",
   "fuel": false,
@@ -137,6 +150,26 @@
   ],
   "solid": null
  },
+ "cap_cells_ew": {
+  "anchor": "floor",
+  "fuel": false,
+  "light": null,
+  "size": [
+   40,
+   120
+  ],
+  "solid": null
+ },
+ "cap_cells_ns": {
+  "anchor": "stand",
+  "fuel": false,
+  "light": null,
+  "size": [
+   122,
+   54
+  ],
+  "solid": null
+ },
  "carpet_runner": {
   "anchor": "floor",
   "fuel": true,
@@ -144,6 +177,29 @@
   "size": [
    26,
    120
+  ],
+  "solid": null
+ },
+ "cauldron": {
+  "anchor": "stand",
+  "fuel": false,
+  "light": null,
+  "size": [
+   26,
+   26
+  ],
+  "solid": [
+   20,
+   10
+  ]
+ },
+ "chains": {
+  "anchor": "floor",
+  "fuel": false,
+  "light": null,
+  "size": [
+   28,
+   14
   ],
   "solid": null
  },
@@ -189,6 +245,32 @@
    16
   ],
   "solid": null
+ },
+ "crate": {
+  "anchor": "stand",
+  "fuel": false,
+  "light": null,
+  "size": [
+   20,
+   22
+  ],
+  "solid": [
+   16,
+   8
+  ]
+ },
+ "crate_stack": {
+  "anchor": "stand",
+  "fuel": false,
+  "light": null,
+  "size": [
+   34,
+   32
+  ],
+  "solid": [
+   30,
+   12
+  ]
  },
  "dummy": {
   "anchor": "stand",
@@ -239,6 +321,19 @@
    4
   ]
  },
+ "ledger_desk": {
+  "anchor": "stand",
+  "fuel": false,
+  "light": null,
+  "size": [
+   36,
+   28
+  ],
+  "solid": [
+   30,
+   12
+  ]
+ },
  "net": {
   "anchor": "wall",
   "fuel": false,
@@ -246,6 +341,26 @@
   "size": [
    28,
    32
+  ],
+  "solid": null
+ },
+ "quoin_cells": {
+  "anchor": "stand",
+  "fuel": false,
+  "light": null,
+  "size": [
+   42,
+   54
+  ],
+  "solid": null
+ },
+ "quoin_cells_top": {
+  "anchor": "floor",
+  "fuel": false,
+  "light": null,
+  "size": [
+   40,
+   40
   ],
   "solid": null
  },
@@ -329,6 +444,19 @@
   ],
   "solid": null
  },
+ "stocks": {
+  "anchor": "stand",
+  "fuel": false,
+  "light": null,
+  "size": [
+   42,
+   28
+  ],
+  "solid": [
+   36,
+   10
+  ]
+ },
  "stool": {
   "anchor": "stand",
   "fuel": false,
@@ -405,6 +533,26 @@
   ],
   "solid": null
  },
+ "threshold_cells_ew": {
+  "anchor": "floor",
+  "fuel": false,
+  "light": null,
+  "size": [
+   64,
+   120
+  ],
+  "solid": null
+ },
+ "threshold_cells_ns": {
+  "anchor": "floor",
+  "fuel": false,
+  "light": null,
+  "size": [
+   120,
+   64
+  ],
+  "solid": null
+ },
  "tool_rack": {
   "anchor": "wall",
   "fuel": false,
@@ -414,6 +562,19 @@
    28
   ],
   "solid": null
+ },
+ "treadwheel": {
+  "anchor": "stand",
+  "fuel": false,
+  "light": null,
+  "size": [
+   178,
+   170
+  ],
+  "solid": [
+   150,
+   30
+  ]
  },
  "water_trough": {
   "anchor": "stand",
