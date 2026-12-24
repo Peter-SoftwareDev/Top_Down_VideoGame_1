@@ -40,7 +40,7 @@ def main():
     title, out, files = sys.argv[1], sys.argv[2], sys.argv[3:]
     lines = [f"# {title}", ""]
     lines += [
-        "Made by `tools/playtest/bot.gd` with `ECON=1` (one run straight through waves 1-25, shopping",
+        "Made by `tools/playtest/bot.gd` with `ECON=1` (one run straight through the waves, shopping",
         "at every break) and `tools/playtest/econ_report.py`. Columns:",
         "",
         "- **time**: seconds to clear the wave (150 = timed out). **hits / dmg**: hits taken and",

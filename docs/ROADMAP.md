@@ -134,7 +134,11 @@ just waiting to die" moment: always a goal.
   - weapon levels V and VI;
   - masteries;
   - Oswin Garrow at wave 35.
-- The after-measurement is running again, on main 3b66ae3: `tools/playtest/after_3b66ae3.md` when done.
+- Measured after it (`tools/playtest/after_3b66ae3.md`, before relics and warbands):
+  - weapons now max out at waves 15-18, and the Pit Master can be beaten;
+  - one-off upgrades run out at waves 30-31; after that only repeatable masteries are left;
+  - to look at: Oswin falls faster than the waves before him, the heat stops pressing on a masher
+    who keeps buying health, and the Pit Master pays no coin though the fights go on after him.
 - Long runs no longer eat memory (main 4be9752): unused sprite sheets are dropped and old bodies
   fade out. A 25-wave run had reached 2.9 GB; it now levels off at 600–830 MB.
 
