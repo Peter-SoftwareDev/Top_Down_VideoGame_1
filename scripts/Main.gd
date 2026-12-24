@@ -148,6 +148,9 @@ var mods_active: Array = []
 const AmbienceScript = preload("res://scripts/Ambience.gd")
 const MusicScript = preload("res://scripts/Music.gd")
 const Pad = preload("res://scripts/Pad.gd")
+const FloorBuilder = preload("res://scripts/FloorBuilder.gd")
+## Which of the generated maps this run gets (a new map every run, when that's on).
+var map_seed := randi()
 ## The layered fight music (the wave game only; the stealth room keeps its silence).
 var music: Node
 ## Now and then a wave comes with something happening on the floor (see FloorEvents.gd).
@@ -1120,7 +1123,12 @@ func _load_floor(i: int) -> void:
 		level.queue_free()
 	_clear_leftovers()
 	player.favourite_ready = true   # Crowd favourite: once per floor.
-	level = load(FLOOR_SCENES[i]).instantiate()
+	var tpl: Node2D = load(FLOOR_SCENES[i]).instantiate()
+	if FloorBuilder.enabled() and FloorBuilder.has_floor(tpl.id) and not tutorial:
+		# A new map every run (Options): this floor built from its sections (FloorBuilder.gd).
+		level = FloorBuilder.build(tpl.id, map_seed + i * 7919, tpl)
+	else:
+		level = tpl
 	add_child(level)
 	move_child(level, 0)
 	_stock_racks(level)

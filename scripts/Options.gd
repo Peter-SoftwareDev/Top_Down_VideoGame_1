@@ -10,6 +10,7 @@ const MusicScript = preload("res://scripts/Music.gd")
 const AmbienceScript = preload("res://scripts/Ambience.gd")
 const Display = preload("res://scripts/Display.gd")
 const Pad = preload("res://scripts/Pad.gd")
+const FloorBuilder = preload("res://scripts/FloorBuilder.gd")
 
 signal closed
 
@@ -84,7 +85,8 @@ func _ready() -> void:
 	screen.add_theme_constant_override("separation", 6)
 	right.add_child(screen)
 	for spec in [["Fullscreen  (F11)", Display.fullscreen(), Display.set_fullscreen], ["Keep the mouse in the window", Display.confine_mouse(), Display.set_confine_mouse],
-			["Pad vibration", Pad.vibration(), Pad.set_vibration]]:
+			["Pad vibration", Pad.vibration(), Pad.set_vibration],
+			["New map every run (Holding Cells, early)", FloorBuilder.enabled(), FloorBuilder.set_enabled]]:
 		var cb := CheckButton.new()
 		cb.text = spec[0]
 		cb.button_pressed = spec[1]
