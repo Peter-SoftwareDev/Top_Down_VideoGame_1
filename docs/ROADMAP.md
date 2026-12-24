@@ -19,7 +19,7 @@ bottom) whenever something moves.
 | 7 | [Foley](#7-foley) | Building | Audio |
 | 8 | [Guards who feel alive: shouts, chatter, humour](#8-guards-who-feel-alive) | Not started | Gameplay + story |
 | 9 | [Music: more beauty and variety](#9-music) | Not started | Music + story |
-| 10 | [Every run different: choices that shape a run](#10-every-run-different) | Not started | Gameplay |
+| 10 | [Every run different: choices that shape a run](#10-every-run-different) | Exploring | Gameplay |
 
 ---
 
@@ -120,7 +120,7 @@ just waiting to die" moment: always a goal.
   - weapon levels V and VI;
   - masteries;
   - Oswin Garrow at wave 35.
-- The after-measurement on main 6fe06ae (the rebalance plus the armour tuning) is running: `tools/playtest/after_6fe06ae.md`.
+- The after-measurement is running again, on main 3b66ae3: `tools/playtest/after_3b66ae3.md` when done.
 - Long runs no longer eat memory (main 4be9752): unused sprite sheets are dropped and old bodies
   fade out. A 25-wave run had reached 2.9 GB; it now levels off at 600–830 MB.
 
@@ -168,20 +168,28 @@ where the music needs variety.
 **Goal:** no two runs alike. Choices that limit you, or make you pick one thing over another,
 so every run is your own.
 
-**Now:**
-- forks in the upgrade trees (take one, lose the other);
-- weapon forks at levels IV and VI;
-- one weapon per class;
-- wave dares;
-- floor events;
-- capstones earned per boss.
+**Now (checked in the code, main 3b66ae3):**
+- **Always the same:** the start (rusty blade), the four floors and their order, the boss on each,
+  and the guards in each wave (`Main._wave_roster` is a fixed list per wave number).
+- **Nothing is scarce:** every floor's racks sell all 8 weapons and all 5 throwables. The trees hold
+  36 upgrades in a run, and in the baseline the bot had 32-33 of them by wave 25. The real decisions
+  are 11 either/or forks, the weapon forks and one weapon per class.
+- **What does vary:** guards' weapons and temperaments, which 3 of 8 dares are offered, one possible
+  event per floor, gear drops and the crowd's demands. Small things, none of which shape a run.
 
-The bot buys almost everything by the late game, so the choices don't bite yet.
+**History:** upgrades were once a random draft, then a random shop, and were replaced by the trees on
+purpose. So the trees stay plannable; the variety comes from elsewhere.
 
-**Questions:** What should a run be defined by (a starting pick, a patron, a curse, a rare find)?
-Which choices should be hard to undo? How do runs differ in maps (item 4) and in what you meet?
+**Ideas (proposed 2026-12-24, nothing decided; names are placeholders):**
+1. **Relics:** after each boss, choose 1 of 3 from a big pool. Each changes a rule, not a number.
+2. **Scarce racks:** each floor stocks 3 of the 8 weapons and 2 of the 5 throwables.
+3. **Warbands:** each run draws a few enemy themes that decide who turns up in its waves.
+4. **A vow at the start:** 1 of 3 opening kits, each with a strength and a cost.
+5. **Commit to two trees:** only two of the four go to the bottom. (Risk: coin runs out of uses
+   sooner, against item 6.)
+6. **Routes:** the cage offers two ways down, showing the danger and the prize. Waits on item 4.
 
-**Next:** with item 6, propose a set of run-defining choices.
+**Next:** the user picks a direction. Suggested first slice: relics and scarce racks, then warbands.
 
 ---
 
@@ -189,3 +197,5 @@ Which choices should be hard to undo? How do runs differ in maps (item 4) and in
 
 - 2026-12-21: list created from the user's notes. Item 6: after-measurement running on main 6fe06ae (`tools/playtest/after_6fe06ae.md` when done).
 - 2026-12-21: item 6: memory leak in long runs fixed (main 4be9752; found by the bot's after-runs).
+- 2026-12-24: item 10 opened: what varies today, and six ideas. Item 6's after-measurement was lost
+  when the container shut down (nothing had been saved); restarted on main 3b66ae3.
