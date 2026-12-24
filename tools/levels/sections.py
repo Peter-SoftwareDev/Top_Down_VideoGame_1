@@ -152,6 +152,58 @@ HOLDING = [
 ]
 
 
+# --- The landmark and the dressing (from the art chat) ------------------------------------------
+# THE LANDMARK: one unmistakable room every Holding Cells floor has, somewhere. The great
+# treadwheel crane that winds the cage chain up from the Drop: two storeys of timber, men walking
+# inside the wheel. Railed off (low walls) so it's cover, not a trap. Doors on every side.
+HOLDING.append(Section("treadwheel", "The Treadwheel", "NESW", ("landmark", "connector"), once=True, mirror=False, features=[
+    F("low", (176, 300, 374, 330), rail=True),
+    F("torch", (110, 120)), F("torch", (440, 120)),
+]))
+
+# Each room's dressing (decor.py sprites, "stand" pieces by their foot, "floor" pieces by their
+# centre), so a room reads at a glance. It replaces the decor in the entries above; walls,
+# hazards, racks, torches, spawns and doors are untouched. Nothing solid sits in a doorway's
+# approach (see check()).
+DRESSING = {
+    "cage_landing": [("crate_stack", (95, 110)), ("bucket", (450, 105)), ("chains", (150, 440)), ("rope_coil", (430, 440)),
+                     ("straw_patch", (110, 300))],
+    "cell_row": [("straw_bed", (60, 95)), ("straw_bed", (280, 95)), ("bucket", (180, 120)), ("bones", (390, 100)),
+                 ("straw_patch", (500, 90)), ("chains", (160, 440)), ("bloodstain", (400, 420))],
+    "guard_post": [("table_set", (275, 236)), ("stool", (190, 245)), ("stool", (362, 245)), ("barrel", (460, 420)),
+                   ("lantern_post", (110, 420)), ("shield_wall", (130, 20)), ("shield_wall", (420, 20)),
+                   ("bench", (275, 330)), ("rug_red", (275, 300)), ("crate", (460, 90)), ("bucket", (90, 330))],
+    "oubliette": [("chains", (150, 120)), ("chains", (410, 380)), ("bones", (250, 420)), ("rope_coil", (440, 110)),
+                  ("bucket", (100, 410)), ("stocks", (440, 470)), ("straw_patch", (120, 250))],
+    "chain_bridge": [("rope_coil", (110, 420)), ("chains", (440, 110)), ("crate", (450, 440)), ("bones", (100, 100))],
+    "storeroom": [("crate", (80, 100)), ("crate", (100, 120)), ("crate_stack", (95, 170)), ("crate", (440, 420)),
+                  ("crate", (470, 440)), ("sacks", (430, 130)), ("barrels", (450, 190)), ("clay_pots", (130, 430)),
+                  ("sacks", (400, 340))],
+    "drain": [("bucket", (120, 150)), ("rope_coil", (440, 140)), ("rope_coil", (440, 400)), ("rake", (110, 400))],
+    "barracks": [("bunk", (80, 100)), ("bunk", (200, 100)), ("bunk", (350, 100)), ("bunk", (470, 100)),
+                 ("chest", (80, 150)), ("chest", (200, 150)), ("chest", (350, 150)), ("chest", (470, 150)), ("stool", (275, 330)), ("stool", (320, 300)), ("straw_patch", (150, 300)), ("armour_stand", (500, 420)),
+                 ("weapon_rack", (60, 350))],
+    "kennels": [("bones", (180, 220)), ("bones", (380, 160)), ("water_trough", (275, 360)), ("straw_patch", (120, 440)),
+                ("straw_patch", (430, 440)), ("chains", (430, 250))],
+    "crossroads": [("bloodstain", (230, 300)), ("bucket", (420, 420)), ("straw_patch", (120, 420)), ("rope_coil", (120, 110)),
+                   ("barrel", (450, 110)), ("bones", (330, 400)), ("chains", (410, 260))],
+    "long_hall": [("carpet_runner", (275, 250)), ("banner_red", (140, 120)), ("banner_red", (410, 120)),
+                  ("stool", (180, 350)), ("stool", (370, 350))],
+    "judgement_hall": [("carpet_runner", (550, 290)), ("carpet_runner", (550, 410)), ("carpet_runner", (550, 590)), ("carpet_runner", (550, 710)), ("carpet_runner", (550, 830)),
+                       ("rug_red", (550, 205)), ("candelabra", (440, 150)), ("candelabra", (660, 150)),
+                       ("banner_red", (420, 20)), ("banner_red", (680, 20)), ("chains", (300, 880)), ("chains", (800, 880))],
+    "treadwheel": [("treadwheel", (275, 318)), ("rope_coil", (110, 420)), ("crate", (440, 430)), ("crate_stack", (470, 400)),
+                   ("bucket", (100, 150)), ("straw_patch", (420, 150))],
+}
+# Decor that blocks your way (decor.json "solid"), kept out of the doorways.
+SOLID_DECOR = {"crate", "crate_stack", "barrel", "barrels", "bunk", "chest", "stocks", "cauldron", "ledger_desk",
+               "treadwheel", "table_set", "weapon_rack", "armour_stand", "water_trough", "sacks", "lantern_post", "bench"}
+
+for _s in HOLDING:
+    if _s.id in DRESSING:
+        _s.features = [f for f in _s.features if f[0] != "decor"] + [F("decor", pos, kind=k) for k, pos in DRESSING[_s.id]]
+
+
 # --- Checking a section ------------------------------------------------------------------------
 def _socket_rect(sec, edge, which=0):
     """The doorway's approach on `edge` (local px): a DOOR-wide strip APPROACH deep."""
@@ -187,6 +239,14 @@ def check(sec):
             for kind, shape, extra in sec.features:
                 if kind in BLOCKING and len(shape) == 4 and _overlap(r, shape) and not (kind == "pit" and _bridged(sec, shape, r)):
                     problems.append("%s: %s blocks the %s door" % (sec.id, kind, d))
+        # Solid dressing (a crate, a bunk) must not stand in a doorway either.
+        for i in range(n):
+            r = _socket_rect(sec, d, i)
+            for kind, shape, extra in sec.features:
+                if kind == "decor" and extra.get("kind") in SOLID_DECOR and len(shape) == 2:
+                    x, y = shape
+                    if _overlap(r, (x - 20, y - 14, x + 20, y + 2)):
+                        problems.append("%s: %s blocks the %s door" % (sec.id, extra["kind"], d))
     for kind, shape, extra in sec.features:
         xs = shape[0::2] if len(shape) == 4 else shape[:1]
         ys = shape[1::2] if len(shape) == 4 else shape[1:]
