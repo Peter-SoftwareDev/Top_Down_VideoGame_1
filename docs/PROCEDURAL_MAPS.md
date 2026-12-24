@@ -4,13 +4,14 @@
 variety of interesting rooms, and a map that still flows: no dead ends to be trapped in, the set
 pieces where they belong, every floor still feeling like its floor.
 
-**Status:** the Holding Cells can be built from sections in the game: Options, *New map every
-run (Holding Cells, early)*, off by default. `tools/levels/sections.py` holds the catalogue and
-the generator; its `--export` writes the catalogue and 300 layouts to
-`assets/levels/sections_cells.json`, and `scripts/FloorBuilder.gd` turns the run's layout into the
-floor. All 300 have been checked in the game: from the cage you can walk to every rack, the
-boss's ground and every wave entrance. The floor art is gray-box until the sections' baked art
-lands.
+**Status:** the Holding Cells can be built from sections in the game, with their art: Options,
+*New map every run (Holding Cells, early)*, off by default. `tools/levels/sections.py` holds the
+catalogue (thirteen rooms, the Treadwheel landmark among them) and the generator; its `--export`
+writes the catalogue and 300 layouts to `assets/levels/sections_cells.json`. `scripts/FloorBuilder.gd`
+turns the run's layout into the floor, stitching the rooms' baked art (`tools/pixelart/bake_section.py`,
+mirrored copies by `tools/pixelart/mirror_sections.py`) and dressing the doorways and sealed sockets.
+All 300 are checked in the game: every rack, the boss's ground and every wave entrance can be
+walked to from the cage.
 
 ```
 python3 tools/levels/sections.py              # preview maps for seeds 1-6 (build/map_previews/)
