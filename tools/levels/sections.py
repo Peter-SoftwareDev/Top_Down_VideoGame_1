@@ -14,6 +14,7 @@ judged before any of it is in the game:
   python3 tools/levels/sections.py                 # previews for seeds 1-6 (into OUT below)
   python3 tools/levels/sections.py 42 7 99          # those seeds
   python3 tools/levels/sections.py --check          # validate the catalogue only
+  python3 tools/levels/sections.py --export         # catalogue + 300 layouts for the game
 
 Coordinates inside a section are local pixels, (0,0) top-left of its own rectangle.
 Rectangles are (x0, y0, x1, y1), as in floors.py.
@@ -90,7 +91,8 @@ HOLDING = [
         *[F("wall", (x, 30, x + 14, 150)) for x in (0, 110, 220, 330, 440, 536)],
         *[F("low", (x + 14, 140, x + 110, 152), bars=True) for x in (0, 110, 220, 330, 440)],
         F("decor", (60, 80), kind="straw_bed"), F("decor", (280, 80), kind="straw_bed"),
-        F("torch", (275, 200)), F("spawn", (275, 90)),
+        F("torch", (275, 200)),
+        *[F("cell", (x + 62, 90)) for x in (0, 110, 220, 330, 440)],
     ]),
     Section("guard_post", "Guard post", "NESW", ("rack",), weight=1.2, features=[
         F("low", (200, 200, 350, 260), table=True),
@@ -105,8 +107,9 @@ HOLDING = [
         F("decor", (110, 400), kind="chains"),
     ]),
     Section("chain_bridge", "Chain bridge", "EW", ("hazard",), weight=0.8, features=[
-        # The Drop across the room, north to south, crossed by one rotten catwalk.
-        F("pit", (190, 0, 360, 500)),
+        # The Drop across the middle of the room, crossed by one rotten catwalk: the quick way
+        # over. A narrow ledge runs round each end of it (the long way, and a body's width).
+        F("pit", (190, 95, 360, 405)),
         F("plank", (190, 215, 360, 285)),
         F("torch", (120, 100)), F("torch", (430, 400)),
     ]),
@@ -147,6 +150,7 @@ HOLDING = [
         *[F("pit", r, crumbles=True) for r in ((120, 120, 240, 240), (860, 120, 980, 240), (120, 760, 240, 880), (860, 760, 980, 880))],
         *[F("brazier", p) for p in ((350, 350), (750, 350), (350, 650), (750, 650))],
         F("boss_spot", (550, 500)),
+        *[F("cell", p) for p in ((60, 500), (1040, 500), (550, 940))],
         *[F("spawn", p) for p in ((300, 60), (800, 60))],
     ]),
 ]
@@ -401,7 +405,40 @@ def preview(seed, path, scale=0.25):
     return ok
 
 
+def export(path, sections=HOLDING, n=300):
+    """The catalogue and `n` generated layouts, as JSON for the game (scripts/FloorBuilder.gd):
+    {cell, grid, door, sections: {id: {...}}, layouts: [{seed, rooms: [[ox, oy, id]], doors:
+    [[x, y, edge]], start: [x, y]}]}."""
+    import json
+    cat = catalogue(sections)
+    out = {"cell": [CELL_W, CELL_H], "grid": [GRID_W, GRID_H], "door": DOOR, "sections": {}, "layouts": []}
+    for sec in cat:
+        out["sections"][sec.id] = {"name": sec.name, "doors": sec.doors, "tags": sorted(sec.tags), "cells": list(sec.cells),
+            "features": [[k, list(sh), ex] for k, sh, ex in sec.features]}
+    seed = 0
+    while len(out["layouts"]) < n:
+        seed += 1
+        try:
+            grid, doors, start, boss = generate(seed, sections)
+        except ValueError:
+            continue
+        if not reachable(grid, doors, start):
+            continue
+        rooms = sorted({(o[0], o[1], s.id) for c, (s, o) in grid.items()})
+        out["layouts"].append({"seed": seed, "rooms": [list(r) for r in rooms], "doors": sorted([c[0], c[1], d] for c, d in doors),
+            "start": list(start)})
+    with open(path, "w") as f:
+        json.dump(out, f, separators=(",", ":"))
+    return len(out["layouts"])
+
+
+EXPORT = os.path.join(os.path.dirname(__file__), "..", "..", "assets", "levels", "sections_cells.json")
+
 def main(argv):
+    if "--export" in argv:
+        os.makedirs(os.path.dirname(EXPORT), exist_ok=True)
+        print("wrote", export(EXPORT), "layouts to", os.path.normpath(EXPORT))
+        return 0
     problems = [p for s in catalogue(HOLDING) for p in check(s)]
     for p in problems:
         print("PROBLEM", p)

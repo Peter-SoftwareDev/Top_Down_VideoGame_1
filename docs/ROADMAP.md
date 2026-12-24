@@ -95,8 +95,13 @@ side by side). Twelve Holding Cells rooms; preview maps per seed. 500 seeds: no 
 reachable. The art chat has the brief for the section art kit (seams, doorways, caps, dressing
 sets, landmarks).
 
-**Next:** the Holding Cells built from sections in the game, behind an Options switch; the
-variety rules (open seams, 2–3 socket positions, 2 x 1 halls, a landmark per floor).
+**In the game (2026-12-24):** Options, *New map every run (Holding Cells, early)*, off by default.
+`scripts/FloorBuilder.gd` builds the run's layout (from `--export`'s 300) with the hand-made floor's
+gates and racks. Checked in the game: all 300 layouts are walkable from the cage to every rack,
+the boss and every wave entrance. Gray-box floor until the art chat's section bake lands.
+
+**Next:** the sections' baked art; then the variety rules (open seams, 2–3 socket positions,
+2 x 1 halls, a landmark per floor); then playtests and the bot on generated floors.
 
 ## 5. Art
 
@@ -199,3 +204,4 @@ Which choices should be hard to undo? How do runs differ in maps (item 4) and in
 - 2026-12-21: list created from the user's notes. Item 6: after-measurement running on main 6fe06ae (`tools/playtest/after_6fe06ae.md` when done).
 - 2026-12-21: item 6: memory leak in long runs fixed (main 4be9752; found by the bot's after-runs).
 - 2026-12-24: item 4: procedural-floor prototype (docs/PROCEDURAL_MAPS.md, tools/levels/sections.py); art brief sent.
+- 2026-12-24: item 4: the Holding Cells built from sections in the game, behind an Options switch (gray-box).

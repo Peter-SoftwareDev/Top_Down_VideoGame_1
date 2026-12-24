@@ -41,6 +41,12 @@ func _ready() -> void:
 		_materials = Assets.image(materials_path)
 	queue_redraw()
 
+## A floor built at run start (FloorBuilder.gd) hands over its material map directly.
+func set_materials(img: Image) -> void:
+	_materials = img
+	_water_done = false
+	_water_spots.clear()
+
 ## Is this world position on this floor (or just off its edge, in a wall or doorway)?
 func contains(world_pos: Vector2) -> bool:
 	return Rect2(global_position - size * 0.5, size).grow(24.0).has_point(world_pos)

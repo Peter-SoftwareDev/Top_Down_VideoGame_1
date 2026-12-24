@@ -4,14 +4,28 @@
 variety of interesting rooms, and a map that still flows: no dead ends to be trapped in, the set
 pieces where they belong, every floor still feeling like its floor.
 
-**Status:** prototype. `tools/levels/sections.py` holds a first catalogue (twelve rooms for the
-Holding Cells) and a generator. It draws preview maps; nothing in the game uses it yet.
+**Status:** the Holding Cells can be built from sections in the game: Options, *New map every
+run (Holding Cells, early)*, off by default. `tools/levels/sections.py` holds the catalogue and
+the generator; its `--export` writes the catalogue and 300 layouts to
+`assets/levels/sections_cells.json`, and `scripts/FloorBuilder.gd` turns the run's layout into the
+floor. All 300 have been checked in the game: from the cage you can walk to every rack, the
+boss's ground and every wave entrance. The floor art is gray-box until the sections' baked art
+lands.
 
 ```
 python3 tools/levels/sections.py              # preview maps for seeds 1-6 (build/map_previews/)
 python3 tools/levels/sections.py 42 7 99      # those seeds
 python3 tools/levels/sections.py --check      # check the catalogue (nothing blocks a doorway)
+python3 tools/levels/sections.py --export     # catalogue + 300 layouts for the game
 ```
+
+**In the game** (`scripts/FloorBuilder.gd`): the run picks one of the layouts. Each room's walls,
+pits, rotten planks, torches, racks and dressing become the same nodes the hand-made floors use.
+Walls go between the rooms with doorways where the layout opens them, and the floor's outer wall
+keeps the hand-made floor's gates (so the floors still join up after the victory). The hand-made
+floor's 20 racks are shuffled over the rooms' rack spots, then their corners, so the floor sells
+exactly what it always did. Wave entrances are where a rim room has a door socket on its outer
+side. Shallow water paints the material map.
 
 Roadmap item 4 (`docs/ROADMAP.md`). Gameplay leads; art makes the kit.
 
@@ -117,7 +131,7 @@ alike.
 ## Getting it into the game (phases)
 
 1. **Prototype** (done): catalogue, generator, previews, checks.
-2. **One floor in the game:** the Holding Cells built from sections at the start of a run, behind
+2. **One floor in the game** (done, gray-box): the Holding Cells built from sections at the start of a run, behind
    an Options switch ("New map every run") so the hand-made floor stays the default while it's
    tuned. Sections become scenes (walls, hazards, props) placed at their cells; the Level takes its
    spawn points, boss spot and cage from the sections' markers; the nav grid is rebuilt; floor art

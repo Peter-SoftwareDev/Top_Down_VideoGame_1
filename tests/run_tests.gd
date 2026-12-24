@@ -578,6 +578,7 @@ func _run() -> void:
 	await _oswin()
 	await _memory_caps()
 	await _gamepad()
+	await _procedural_floor()
 	await _ambience()
 	await _armour_pieces()
 	await _heavy_armour_boards()
@@ -4297,6 +4298,48 @@ func _gamepad() -> void:
 	PlayerScript.using_pad = false
 	_check("pad vibration can be turned off in Options (and is on by default)", Pad.vibration())
 
+## A new map every run (Options, FloorBuilder.gd): the Holding Cells built from their sections.
+## Every generated floor sells what the hand-made one does, has the boss's ground, cells and
+## wave entrances, starts you in the cage, and you can walk from there to the boss and to
+## every rack.
+func _procedural_floor() -> void:
+	var FB: Script = load("res://scripts/FloorBuilder.gd")
+	var was: bool = FB.enabled()
+	FB.set_enabled(true)
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	var bad := []
+	var checked := 0
+	for k in 10:
+		scene.map_seed = k * 31
+		scene._load_floor(0)
+		await _step(4)
+		var lv: Node = scene.level
+		var racks := get_nodes_in_group("rack").size()
+		var start: Vector2 = lv.world(lv.start)
+		var far := []
+		for r in get_nodes_in_group("rack"):
+			var path: PackedVector2Array = scene.nav.find_path(start, r.global_position)
+			if path.size() < 2 or path[path.size() - 1].distance_to(r.global_position) > 60.0:
+				far.append(r.item)
+		var bp: PackedVector2Array = scene.nav.find_path(start, lv.world(lv.boss_spot))
+		var boss_ok: bool = bp.size() > 2 and bp[bp.size() - 1].distance_to(lv.world(lv.boss_spot)) < 60.0
+		var ok: bool = lv.has_meta("layout") and racks == 20 and lv.spawns.size() >= 6 and lv.boss_spot != Vector2.INF \
+			and lv.cells.size() >= 3 and lv.cage() != null and lv.cage().has_player(p) and boss_ok and far.is_empty() and lv.gates().size() == 2
+		if not ok:
+			bad.append([lv.get_meta("layout", -1), racks, lv.spawns.size(), lv.cells.size(), boss_ok, far])
+		checked += 1
+	_check("ten generated Holding Cells floors: all sell everything, all walkable from the cage to the boss and every rack", bad.is_empty() and checked == 10, bad)
+	FB.set_enabled(was)
+	scene._load_floor(0)
+	await _step(4)
+	_check("...and with the switch off, the hand-made floor is back", not scene.level.has_meta("layout"))
+
 func _guard_arms() -> void:
 	MainScript.use_test_room = false
 	await _combat_scene()
@@ -5077,7 +5120,7 @@ func _display_settings() -> void:
 	root.add_child(o)
 	await process_frame
 	var switches := o.find_children("*", "CheckButton", true, false)
-	_check("Options has a switch for each (and one for pad vibration)", switches.size() == 3, switches.size())
+	_check("Options has a switch for each (pad vibration and new maps too)", switches.size() == 4, switches.size())
 	o.queue_free()
 	D.set_confine_mouse(true)
 	await process_frame
