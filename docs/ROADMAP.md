@@ -19,7 +19,7 @@ bottom) whenever something moves.
 | 7 | [Foley](#7-foley) | Building | Audio |
 | 8 | [Guards who feel alive: shouts, chatter, humour](#8-guards-who-feel-alive) | Not started | Gameplay + story |
 | 9 | [Music: more beauty and variety](#9-music) | Not started | Music + story |
-| 10 | [Every run different: choices that shape a run](#10-every-run-different) | Exploring | Gameplay |
+| 10 | [Every run different: choices that shape a run](#10-every-run-different) | Building | Gameplay |
 
 ---
 
@@ -168,7 +168,7 @@ where the music needs variety.
 **Goal:** no two runs alike. Choices that limit you, or make you pick one thing over another,
 so every run is your own.
 
-**Now (checked in the code, main 3b66ae3):**
+**Before (checked in the code, main 3b66ae3):**
 - **Always the same:** the start (rusty blade), the four floors and their order, the boss on each,
   and the guards in each wave (`Main._wave_roster` is a fixed list per wave number).
 - **Nothing is scarce:** every floor's racks sell all 8 weapons and all 5 throwables. The trees hold
@@ -180,16 +180,22 @@ so every run is your own.
 **History:** upgrades were once a random draft, then a random shop, and were replaced by the trees on
 purpose. So the trees stay plannable; the variety comes from elsewhere.
 
-**Ideas (proposed 2026-12-24, nothing decided; names are placeholders):**
-1. **Relics:** after each boss, choose 1 of 3 from a big pool. Each changes a rule, not a number.
-2. **Scarce racks:** each floor stocks 3 of the 8 weapons and 2 of the 5 throwables.
-3. **Warbands:** each run draws a few enemy themes that decide who turns up in its waves.
+**Built 2026-12-24 (first version, to be played):**
+1. **Relics:** after each boss (and every fifth wave of free play), choose 1 of 3, or 200 coin.
+   Twelve so far; each changes a rule, not a number (`Relics.gd`).
+2. **Scarce racks:** a floor stocks 3 of the 8 weapons (one per class) and 2 of the 5 throwables
+   (`RunDraw.gd`).
+3. **Warbands:** each floor is held by one of six kinds of enemy, drawn per run. Same total weight,
+   different fight (`RunDraw.gd`).
+
+**Still ideas (names are placeholders):**
 4. **A vow at the start:** 1 of 3 opening kits, each with a strength and a cost.
 5. **Commit to two trees:** only two of the four go to the bottom. (Risk: coin runs out of uses
    sooner, against item 6.)
 6. **Routes:** the cage offers two ways down, showing the danger and the prize. Waits on item 4.
 
-**Next:** the user picks a direction. Suggested first slice: relics and scarce racks, then warbands.
+**Next:** play it. Which relics change how you play, which never get picked? Do the bands feel
+different enough? Then more relics, and vows. The relic and band names wait on item 1.
 
 ---
 
@@ -199,3 +205,4 @@ purpose. So the trees stay plannable; the variety comes from elsewhere.
 - 2026-12-21: item 6: memory leak in long runs fixed (main 4be9752; found by the bot's after-runs).
 - 2026-12-24: item 10 opened: what varies today, and six ideas. Item 6's after-measurement was lost
   when the container shut down (nothing had been saved); restarted on main 3b66ae3.
+- 2026-12-24: item 10: first version of relics, scarce racks and warbands built.

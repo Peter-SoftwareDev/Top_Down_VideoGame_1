@@ -10,6 +10,8 @@ extends "res://tests/run_tests.gd"
 ##   none, light (cloth and leather in every slot), mid (mail, a Gaolwarden helm, foot-wraps),
 ##   heavy (bronze and iron everywhere). PICKUP=1 grabs back pieces knocked off it when nobody's
 ##   close. Each wave then also reports the damage that got through and what the armour did.
+## VARY=1 plays a varied run (RunDraw.gd, Relics.gd): scarce racks, warbands, and a relic taken
+## at random when one's offered. Without it every run is the same, for comparing versions.
 ## ECON=1 plays one run straight through (FROM=1 TO=25 by default: every floor, the bosses, then
 ## free play) and shops at every break as a fair player would (see _econ_shop), printing an
 ## "ECON" line per wave: time, hits, damage, coin earned, spent, what's still worth buying.
@@ -73,6 +75,8 @@ func _run() -> void:
 	for r0 in runs:
 		var r := r0 + seed_off
 		seed(1000 + r)
+		if "varied_runs" in MainScript:
+			MainScript.varied_runs = OS.get_environment("VARY") == "1"
 		MainScript.use_test_room = false
 		await _combat_scene()
 		MainScript.use_test_room = true
@@ -337,6 +341,14 @@ func _econ_break(p: Node, ec: Dictionary, w: int, base_max: int, t: float, nhits
 				break
 			await physics_frame
 		await _step(10)
+	var pick := get_first_node_in_group("relic_choice")
+	if pick != null:
+		pick._opened -= 1000
+		var id: String = pick.offered[randi() % pick.offered.size()]
+		pick.pick(id)
+		print("RELIC|%d|%d|%s" % [r, w, id])
+		await _step(3)
+		ec.last = scene.purse
 	ec.total = int(ec.total) + int(ec.earned)
 	var before: int = scene.purse
 	var bought := _econ_shop(p, ec, base_max)
@@ -375,8 +387,18 @@ func _econ_shop(p: Node, ec: Dictionary, base_max: int) -> Array:
 					if did == "" and pr >= 0 and pr <= scene.purse and tree.buy(id):
 						did = id
 		if did == "":
-			for item: String in ["sword", "pike"]:
-				if did != "" or p.owns(item) or (item == "pike" and not p.owns("sword")):
+			var wanted := ["sword", "pike"]
+			if OS.get_environment("VARY") == "1":
+				# Whatever's stocked: a proper sidearm first, then a two-hander.
+				wanted = []
+				for c: String in ["sidearm", "heavy"]:
+					if p.owned.any(func(o: String) -> bool: return o != "rusty" and Arsenal.weapon_class(o) == c):
+						continue
+					for rk in get_nodes_in_group("rack"):
+						if rk.kind == "weapon" and Arsenal.weapon_class(rk.item) == c:
+							wanted.append(rk.item)
+			for item: String in wanted:
+				if did != "" or p.owns(item) or (item == "pike" and not p.owns("sword") and OS.get_environment("VARY") != "1"):
 					continue
 				for rk in get_nodes_in_group("rack"):
 					if rk.kind == "weapon" and rk.item == item and rk.blocked_reason(p) == "" and rk.buy(p):

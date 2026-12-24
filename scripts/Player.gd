@@ -265,6 +265,60 @@ const GEAR_NAMES := {
 	"head": {1: "hood", 2: "Gaolwarden helm", 3: "imperial bronze helm"},
 	"back": {1: "tattered cloak", 2: "Gaolwarden cloak", 3: "Rift-teal mantle"},
 }
+## Relics taken this run (Relics.gd): each bends a rule.
+var relics := {}
+const Relics = preload("res://scripts/Relics.gd")
+const IceField = preload("res://scripts/IceField.gd")
+const BURST_REACH := 110.0        # Burst plate, Come back swinging: how far they reach.
+const ECHO_DELAY := 0.32          # Second boot: the free kick follows this long after.
+const COLD_FREEZE := 1.6          # Cold blood: how long he's frozen.
+const PAIN_REACH := 85.0          # Shared pain: how near the next man must be.
+const BOULDER_ROLL := 0.75
+var _echo_t := 0.0
+var _echoing := false
+var _dodge_from := Vector2.ZERO
+
+func has_relic(id: String) -> bool:
+	return relics.has(id)
+
+func take_relic(id: String) -> void:
+	relics[id] = true
+	Fx.popup(self, global_position + Vector2(0, -70), String(Relics.ALL[id].name).to_upper(), Relics.ALL[id].tint)
+	Fx.ring(self, global_position, 60.0, Relics.ALL[id].tint)
+	if id == "glassedge":
+		_restore_armour()   # (Nothing left in it.)
+
+## Everyone within `reach` is thrown back off his feet.
+func _burst(reach: float, color: Color) -> void:
+	Fx.ring(self, global_position, reach, color)
+	Sfx.play(self, "slam")
+	add_shake(6.0)
+	for e in get_tree().get_nodes_in_group("enemy"):
+		var d: Vector2 = e.global_position - global_position
+		if not e.is_dying() and d.length() <= reach:
+			e.apply_knockback((d.normalized() if d.length() > 1.0 else aim) * 340.0, 0.9)
+
+## Frost foot: water ahead of a roll freezes before you get there.
+func _freeze_ahead() -> void:
+	for d: float in [30.0, 70.0, 110.0]:
+		var at := global_position + dodge_dir * d
+		if Fx.hazard_at(self, at) == "water" or Fx.inside_hazard_rim(self, at) == "water":
+			# One patch, long enough that the roll ends on it with ice to spare.
+			IceField.ensure(self).add_patch(at + dodge_dir * 60.0, 95.0)
+			Fx.frost_burst(self, at + dodge_dir * 40.0, 70.0)
+			return
+
+## Cinder step: a line of fire from where the roll began, stopping short of where you are.
+func _cinder_trail() -> void:
+	var field := get_tree().get_first_node_in_group("fire_field")
+	var line := global_position - _dodge_from
+	if field == null or line.length() < 50.0:
+		return
+	var d := 0.0
+	while d <= line.length() - 44.0:
+		field.ignite_at(_dodge_from + line.normalized() * d, field.FUEL.spark)
+		d += 14.0
+
 ## Armour points left, all told: on your pieces, then your skin (bonus_armor: upgrades).
 var armor: int:
 	get: return _bonus_left + _hits_left()
@@ -404,6 +458,12 @@ func _physics_process(delta: float) -> void:
 	if god:
 		health = max_health
 		invuln = maxf(invuln, 0.2)
+	if _echo_t > 0.0:
+		_echo_t -= delta
+		if _echo_t <= 0.0 and not is_dead and not knocked and not is_holding():
+			_echoing = true   # Second boot: the free kick (which has no echo of its own).
+			_shove()
+			_echoing = false
 	if dodge_time > 0.0:
 		dodge_time -= delta
 		velocity = dodge_dir * DODGE_SPEED * roll_scale()
@@ -612,7 +672,7 @@ func equip(slot: String, tier: int) -> int:
 			s0.shed = false
 		shed.erase(slot)
 	var pts := piece_armour(slot, tier)
-	if pts > 0:
+	if pts > 0 and not has_relic("glassedge"):
 		piece_hits[slot] = pts
 	else:
 		piece_hits.erase(slot)
@@ -635,11 +695,11 @@ func heavy_count() -> int:
 
 ## Heavy enough that rotten boards give under you (RottenPlank.gd).
 func is_heavy() -> bool:
-	return heavy_count() >= HEAVY_BOARDS
+	return heavy_count() >= HEAVY_BOARDS or has_relic("boulder")
 
 ## How far a roll takes you, by the weight you wear (1: no heavy pieces).
 func roll_scale() -> float:
-	return maxf(1.0 - HEAVY_ROLL * heavy_count(), 0.5)
+	return maxf(1.0 - HEAVY_ROLL * heavy_count(), 0.5) * (BOULDER_ROLL if has_relic("boulder") else 1.0)
 
 func _hits_left() -> int:
 	var n := 0
@@ -678,6 +738,9 @@ func _restore_armour() -> void:
 			if pts > 0:
 				piece_hits[slot] = pts
 	_bonus_left = bonus_armor
+	if has_relic("glassedge"):
+		piece_hits.clear()   # Your armour soaks nothing.
+		_bonus_left = 0
 
 ## A blow of `amount` on your armour: the piece with the most left takes it (it dents, or it's
 ## knocked off, flying away from `from_dir`), then the next, then your skin. Returns what gets
@@ -723,6 +786,8 @@ func _knock_off(slot: String, from_dir: Vector2) -> void:
 	get_parent().add_child.call_deferred(g)
 	Sfx.play(self, "clang", Vector2.INF, 0.0, 1.1)
 	Fx.sparks(self, global_position + Vector2(0, -18), dir, "steel")
+	if has_relic("burstplate"):
+		_burst(BURST_REACH, Color(1.0, 0.8, 0.5, 0.9))
 
 ## A piece knocked off you landed somewhere it can't be got back (a pit, the water).
 func lose_shed(g: Node) -> void:
@@ -1121,6 +1186,9 @@ func _swing(kind: String, dur: float = SWING_FX_TIME, anim: String = "") -> void
 func start_dodge(dir: Vector2) -> void:
 	dodge_dir = dir
 	dodge_time = DODGE_TIME
+	_dodge_from = global_position
+	if has_relic("frostfoot"):
+		_freeze_ahead()
 	dodge_cd = dodge_cooldown + DODGE_TIME
 	if upgrades.has("doubledodge"):
 		# The first dodge leaves a second one ready straight after; the second costs the cooldown.
@@ -1147,6 +1215,8 @@ func start_dodge(dir: Vector2) -> void:
 	for e in get_tree().get_nodes_in_group("enemy"):
 		if e.has_method("attack_imminent") and e.attack_imminent() and global_position.distance_to(e.global_position) <= PERFECT_DODGE_REACH:
 			crit_ready = true
+			if has_relic("coldblood") and e.has_method("freeze"):
+				e.freeze(COLD_FREEZE)
 			Fx.popup(self, global_position + Vector2(0, -44), "PERFECT DODGE", Color(0.7, 0.95, 1.0))
 			Sfx.ui(self, "slowmo", -4.0)
 			Fx.hitstop(self, 0.5, 0.35)
@@ -1167,10 +1237,14 @@ func _end_dodge() -> void:
 		_walk_vel = dodge_dir * SPEED   # A roll on the ice carries you on, sliding.
 	if upgrades.has("shadowstep") and not knocked:
 		collision_mask = L.PLAYER_MASK
+	if has_relic("cinderstep") and not knocked:
+		_cinder_trail()
 	if upgrades.has("rollkick"):
 		_shove()   # A free kick out of the roll: no charge spent.
 
 func _shove() -> void:
+	if has_relic("echo") and not _echoing:
+		_echo_t = ECHO_DELAY
 	_swing("shove", 0.22, "kick")
 	Sfx.play(self, "kick")
 	# A scuff of dust where the planted foot pushes off.
@@ -1318,6 +1392,7 @@ func throw_held() -> void:
 		t.look = held_look
 		t.dir = aim
 		t.position = global_position + aim * 16.0
+		t.through = has_relic("runthrough")
 		get_parent().add_child(t)
 		held_thing = ""
 		held_look = ""
@@ -1560,6 +1635,8 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 				_mark(e)
 				parried = true
 				parry_at = e.global_position
+				if has_relic("backhand"):
+					e.apply_knockback(dir * kick_force, kick_stun)
 				continue
 			# A shield stops blows from the front, unless you're swinging something heavy enough.
 			# The flail's chain goes round it.
@@ -1574,7 +1651,10 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 						e.blocked_blow()
 					continue
 			_mark(e)
-			e.take_damage(dmg * (2 if last_stand() else 1), "blade")
+			var cut := dmg * (2 if last_stand() else 1) * (2 if has_relic("glassedge") else 1)
+			e.take_damage(cut, "blade")
+			if has_relic("sharedpain") and e.is_in_group("enemy"):
+				_share_pain(e)
 			_impact_sound(e, finisher)
 			Fx.sparks(e, e.global_position + Vector2(0, -14), dir, "blunt" if blunt else "steel")
 			if e.is_dying():
@@ -1636,6 +1716,20 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 		add_shake(6.0 if finisher else 2.0)
 		kick_camera(dir, (6.0 if weighty else 3.0) + (2.0 if killed else 0.0))
 		Fx.hitstop(self, (STOP_HEAVY if weighty else STOP_LIGHT) + (STOP_KILL if killed else 0.0), 0.05)
+
+## Shared pain: the man nearest the one you cut is cut too.
+func _share_pain(from: Node2D) -> void:
+	var near: Node2D = null
+	var best := PAIN_REACH
+	for o in get_tree().get_nodes_in_group("enemy"):
+		var d: float = o.global_position.distance_to(from.global_position)
+		if o != from and not o.is_dying() and d <= best:
+			best = d
+			near = o
+	if near != null:
+		_mark(near)
+		near.take_damage(1, "blade", false)
+		Fx.sparks(near, near.global_position + Vector2(0, -14), (near.global_position - from.global_position).normalized(), "steel")
 
 ## Pike: how far behind him (along `dir`) a drop, water or fire starts; -1 if none close.
 func _edge_behind(e: Node2D, dir: Vector2) -> float:
@@ -1897,7 +1991,7 @@ func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 	grace_t = HIT_GRACE
 	Sfx.play(self, "hit_blunt")
 	Sfx.play(self, "player_hurt")
-	hurt_velocity = (global_position - from_pos).normalized() * knock
+	hurt_velocity = (global_position - from_pos).normalized() * (0.0 if has_relic("boulder") else knock)
 	knocked = true
 	collision_mask = L.PLAYER_KNOCK_MASK
 	add_shake(6.0)
@@ -1913,7 +2007,8 @@ func _fall(cause: String) -> void:
 	knocked = false
 	hurt_velocity = Vector2.ZERO
 	collision_mask = L.PLAYER_MASK
-	var dmg := 0 if god else (health if falls_kill else (WATER_FALL_DAMAGE if cause == "water" else PIT_FALL_DAMAGE))
+	var spared := has_relic("backdrop") and not falls_kill
+	var dmg := 0 if god or spared else (health if falls_kill else (WATER_FALL_DAMAGE if cause == "water" else PIT_FALL_DAMAGE))
 	Fx.popup(self, global_position + Vector2(0, -24), {"pit": "FELL!", "water": "SPLASH!", "fire": "SEARED!"}.get(cause, "FELL!"), Color(1.0, 0.5, 0.4))
 	Sfx.play(self, "splash" if cause == "water" else ("quench" if cause == "fire" else "body_fall"))
 	Sfx.play(self, "player_hurt")
@@ -1928,6 +2023,8 @@ func _fall(cause: String) -> void:
 	if camera != null:
 		camera.reset_smoothing()
 	invuln = FALL_INVULN
+	if spared:
+		_burst.call_deferred(BURST_REACH, Color(0.8, 0.65, 1.0, 0.9))
 	if cause == "fire" and not god:
 		ignite.call_deferred()   # Out of the mould, still burning: roll or find water.
 	if health <= 0:
