@@ -205,3 +205,4 @@ Which choices should be hard to undo? How do runs differ in maps (item 4) and in
 - 2026-12-21: item 6: memory leak in long runs fixed (main 4be9752; found by the bot's after-runs).
 - 2026-12-24: item 4: procedural-floor prototype (docs/PROCEDURAL_MAPS.md, tools/levels/sections.py); art brief sent.
 - 2026-12-24: item 4: the Holding Cells built from sections in the game, behind an Options switch (gray-box).
+- 2026-12-24: item 4: the Holding Cells' generated floors get their art (the art chat's section kit), the Treadwheel landmark on every floor, doorway and cap dressing.

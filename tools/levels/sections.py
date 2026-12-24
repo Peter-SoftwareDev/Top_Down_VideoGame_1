@@ -280,7 +280,7 @@ def _options(cat, c, need, used, grid, want, relax):
     on_rim = c[0] in (0, GRID_W - 1) or c[1] in (0, GRID_H - 1)
     out = []
     for s in cat:
-        if s.cells != (1, 1) or "start" in s.tags or "boss" in s.tags:
+        if s.cells != (1, 1) or "start" in s.tags or "boss" in s.tags or "landmark" in s.tags:
             continue
         if not need <= set(s.doors):
             continue
@@ -320,13 +320,23 @@ def generate(seed, sections=HOLDING, loops=3, racks=2, hazards=2, entries=3):
     far = max(free, key=lambda c: min(abs(c[0] - (bx + 0.5)) + abs(c[1] - (by + 0.5)), 99) + rng.random() * 0.5)
     start = [s for s in cat if "start" in s.tags][0]
     grid[far] = (start, far)
+    # The floor's landmark (always there, never beside the cage): the floor's identity.
+    fixed = {far}
+    marks = [s for s in cat if "landmark" in s.tags]
+    if marks:
+        cands = [c for c in free if c != far and abs(c[0] - far[0]) + abs(c[1] - far[1]) > 1]
+        lm = rng.choice(cands or [c for c in free if c != far])
+        grid[lm] = (marks[0], lm)
+        fixed.add(lm)
     # 2. The doorways: a random spanning tree over the rooms, then a few more for loops.
     rooms = {}
     for c, (s, o) in grid.items():
         rooms.setdefault(o, []).append(c)
     for c in free:
-        if c != far:
+        if c not in fixed:
             rooms[c] = [c]
+    for c in fixed:
+        rooms[c] = [c]
     owner = {}
     for o, cells in rooms.items():
         for c in cells:
@@ -364,7 +374,7 @@ def generate(seed, sections=HOLDING, loops=3, racks=2, hazards=2, entries=3):
         return out
     used = {}
     want = {"rack": racks, "hazard": hazards, "entry": entries}
-    order = [c for c in free if c != far]
+    order = [c for c in free if c not in fixed]
     rng.shuffle(order)
     for c in order:
         need = needs(c)

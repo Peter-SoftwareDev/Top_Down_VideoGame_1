@@ -17,6 +17,9 @@ extends Node2D
 ## Material map: one pixel per `material_cell` world pixels, red channel = material id.
 @export_file("*.png") var materials_path: String = ""
 @export var material_cell: int = 16
+## A floor built at run start (FloorBuilder.gd): its art, stitched together from the sections'.
+var albedo_image: Image
+var normal_image: Image
 
 const Assets = preload("res://scripts/Assets.gd")
 const MATERIALS := ["stone", "straw", "iron", "brick", "water", "wood", "sand"]
@@ -28,11 +31,15 @@ func _ready() -> void:
 	if not Engine.is_editor_hint():
 		add_to_group("floor")
 	var albedo: Texture2D = Assets.texture(albedo_path) if albedo_path != "" else null
+	if albedo == null and albedo_image != null:
+		albedo = ImageTexture.create_from_image(albedo_image)
 	if albedo != null:
 		var ct := CanvasTexture.new()
 		ct.diffuse_texture = albedo
 		if normal_path != "":
 			ct.normal_texture = Assets.texture(normal_path)
+		elif normal_image != null:
+			ct.normal_texture = ImageTexture.create_from_image(normal_image)
 		_sprite = Sprite2D.new()
 		_sprite.texture = ct
 		_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
