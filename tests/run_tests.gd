@@ -1164,7 +1164,7 @@ func _sounds() -> void:
 	var looped: bool = hum != null and hum.stream is AudioStreamWAV and hum.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD
 	var humming: bool = hum != null and hum.playing
 	coil.kicked(Vector2.DOWN, p)
-	await _step(int(coil.FUSE * 60.0) + 4)
+	await _step(int(coil.FUSE * 60.0) + 10)   # (The kick's hit-stop costs a few frames.)
 	await process_frame
 	_check("a charged coil hums on a loop and goes quiet once spent", looped and humming and not coil.humming, [looped, humming])
 

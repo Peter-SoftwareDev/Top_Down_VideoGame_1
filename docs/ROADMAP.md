@@ -137,15 +137,21 @@ just waiting to die" moment: always a goal.
 - Measured after it (`tools/playtest/after_3b66ae3.md`, before relics and warbands):
   - weapons now max out at waves 15-18, and the Pit Master can be beaten;
   - one-off upgrades run out at waves 30-31; after that only repeatable masteries are left;
-  - to look at: Oswin falls faster than the waves before him, the heat stops pressing on a masher
-    who keeps buying health, and the Pit Master pays no coin though the fights go on after him.
+  - weak spots it found: Oswin fell faster than the waves before him, the heat stopped pressing on
+    a masher who kept buying health, and the Pit Master paid no coin.
+- Those are fixed (2026-12-25). Masher bot, 4 runs from the same wave-30 kit, before and after:
+  - Oswin has a ward to break (his knights) and takes 62 s, was 30;
+  - blows land 1 harder every second step of the heat: would-have-died 5.5 times over waves 31-34,
+    was 3.5;
+  - the Pit Master pays 1000;
+  - after wave 30 every fork's other side can be bought (11 more abilities, dearer each time).
 - Long runs no longer eat memory (main 4be9752): unused sprite sheets are dropped and old bodies
   fade out. A 25-wave run had reached 2.9 GB; it now levels off at 600–830 MB.
 
 **Questions:** What are the goals past wave 20 (bosses, places, build-defining finds)? Does it end,
 or go on forever? What makes the player feel strong *and* tested?
 
-**Next:** read the after-measurement, then propose late-game goals with item 10.
+**Next:** play waves 30-40. After Oswin (35) there are no more bosses: decide what comes then, with item 10.
 
 ## 7. Foley
 
@@ -227,3 +233,4 @@ different enough? Then more relics, and vows. The relic and band names wait on i
 - 2026-12-24: item 4: procedural-floor prototype (docs/PROCEDURAL_MAPS.md, tools/levels/sections.py); art brief sent.
 - 2026-12-24: item 4: the Holding Cells built from sections in the game, behind an Options switch (gray-box).
 - 2026-12-24: item 4: the Holding Cells' generated floors get their art (the art chat's section kit), the Treadwheel landmark on every floor, doorway and cap dressing.
+- 2026-12-25: item 6: late-game fixes: Oswin's ward, harder blows with the heat, a bounty for the Pit Master, forks open after wave 30.
