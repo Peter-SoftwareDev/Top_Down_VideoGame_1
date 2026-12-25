@@ -124,6 +124,9 @@ func _run() -> void:
 		hits.append(p.health)
 		hits.append(0)   # [2]: hits taken while on fire
 		hits.append(0)   # [3]: hits taken within 1.5 s of the one before (pinned)
+		if OS.get_environment("LATE") == "1":
+			await _late_kit(p)
+			ec.vh = _vmax(p, base_max)
 		for w in range(from, to + 1):
 			var w_choice := ""
 			if econ:
@@ -151,6 +154,8 @@ func _run() -> void:
 				t += 1.0 / 60.0
 				t_game[0] += 1.0 / 60.0
 				hits[1] = p.health
+				if OS.get_environment("WHY") == "1":
+					_watch_boss(t)
 				if scene.drafting:
 					scene.toggle_trees()   # The upgrade menu blocks attacks: close it.
 				if p.health < 20:
@@ -293,6 +298,40 @@ func _run() -> void:
 		print("BOT SUMMARY wave %d: avg %.0f s, avg %.1f hits, avg %.1f pinned, timeouts %d, avg damage through %.1f, soaked %.1f, knocked off %.1f, grabbed back %.1f" % [w, row[0] / row[2], float(row[1]) / row[2], float(row[4]) / row[2], row[3],
 			float(row[5]) / row[2], float(row[6]) / row[2], float(row[7]) / row[2], float(row[8]) / row[2]])
 	quit(0)
+
+## LATE=1: start as the ECON runs stood after wave 30 (every tree step, first side of each fork, a
+## few masteries, both blades mastered, tier 2 armour), in the joined-up fortress. For tuning the
+## late waves without playing the thirty before them: LATE=1 ECON=1 FROM=31 TO=35.
+func _late_kit(p: Node) -> void:
+	scene._connect_world()
+	await _step(20)
+	scene.relics_due = 0
+	p.bosses_beaten = 4
+	p.capstone_slots = 4
+	for tr: Dictionary in UT.TREES:
+		for step: Dictionary in tr.nodes:
+			var o: Dictionary = step.fork[0] if step.has("fork") else step
+			for k in (2 if o.get("repeat", false) else UT.ranks_of(o)):
+				scene._on_upgrade_bought(String(o.id))
+	for wid: String in ["sword", "pike"]:
+		p.give_weapon(wid, true)
+		p.levels[wid] = 6
+		p.forks[wid] = "a"
+		p.forks2[wid] = "keen"
+		p.mastery[wid] = 999
+	for slot: String in ["head", "torso", "hands", "feet", "back"]:
+		p.equip(slot, 2)
+	p.armor = p.armor_max
+
+## WHY=1: every big bite out of a boss (a tenth of his health or more), and when.
+var _boss_hp := {}
+func _watch_boss(t: float) -> void:
+	for b in get_nodes_in_group("boss"):
+		var id: int = b.get_instance_id()
+		var was: int = _boss_hp.get(id, b.max_health)
+		if was - int(b.health) >= maxi(b.max_health / 10, 1):
+			print("BOT   %.0f s: %s down to %d of %d (%s)" % [t, b.boss_name, b.health, b.max_health, b.status_text() if b.status_text() != "" else "worn down"])
+			_boss_hp[id] = int(b.health)
 
 # --- ECON: a fair player's shopping -----------------------------------------------------------
 

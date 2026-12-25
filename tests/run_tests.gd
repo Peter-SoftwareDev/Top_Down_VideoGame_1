@@ -419,6 +419,19 @@ func _run() -> void:
 	_check("later steps stay locked until the one before is taken", tree.price_of("charge") == -1, tree.price_of("charge"))
 	_check("a fork: take one side...", tree.buy("hobnails") and p.kick_damage == 1)
 	_check("...and the other side closes", tree.price_of("mule") == -1 and not tree.buy("mule"))
+	var late0: int = scene.wave
+	scene.wave = MainScript.UpgradeTree.BOTH_WAVE
+	var both1: int = tree.price_of("mule")
+	scene.purse = 9000
+	var kf3: float = p.kick_force
+	_check("late in a run the fork's other side opens too, at its own price", both1 == 1200 and tree.buy("mule") and p.kick_force > kf3 and p.kick_damage == 1, both1)
+	_check("...and the next one costs more", MainScript.UpgradeTree.both_taken(p) == 1 and tree.price_of("mule") == -1)
+	p.upgrades["secondwind"] = 1
+	_check("...by a fixed step", tree.price_of("ironskin") == 1800, tree.price_of("ironskin"))
+	p.upgrades.erase("secondwind")
+	p.upgrades.erase("mule")
+	p.kick_force = kf3
+	scene.wave = late0
 	_check("after the fork, the next step opens", tree.price_of("charge") == 260, tree.price_of("charge"))
 	scene.purse = 5000
 	var charges0: int = p.secondary_max_charges
@@ -4150,6 +4163,22 @@ func _rebalance() -> void:
 	scene.wave = 26
 	var h26: int = scene.heat()
 	_check("after the victory the heat rises every 5 waves, letting in elite traits", h20 == 0 and h26 == 2 and scene.elite_traits() == ["swift", "ironshod"], [h20, h26, scene.elite_traits()])
+	# Blows land harder as the heat rises.
+	g.lunge_damage = 1
+	scene.wave = 5
+	scene._harden(g)
+	var hd5: int = g.lunge_damage
+	scene.wave = 21
+	scene._harden(g)
+	var hd21: int = g.lunge_damage
+	scene.wave = 26
+	scene._harden(g)
+	_check("blows: 2 from wave 6, 3 from wave 26 (the heat)", hd5 == 1 and hd21 == 2 and g.lunge_damage == 3, [hd5, hd21, g.lunge_damage])
+	scene.wave = 21
+	g.lunge_damage = 3
+	scene._harden(g)
+	_check("...and a man who already hits harder keeps it", g.lunge_damage == 3, g.lunge_damage)
+	scene.wave = 26
 	var pw: float = g.pay_weight
 	var ks: float = g.knock_scale
 	g.make_elite("ironshod")
@@ -4203,6 +4232,20 @@ func _oswin() -> void:
 	var before := get_nodes_in_group("enemy").size()
 	o.take_damage(int(o.max_health * 0.5), "fire")
 	await _step(6)
+	var kn: Array = o.knights.duplicate()
+	_check("his sworn knights ward him", not kn.is_empty() and o.status_text() == "WARDED" and o.damage_mult("blade") < 0.2, [kn.size(), o.status_text()])
+	o.invulnerable = false
+	for k: Node in kn:
+		k.take_damage(99, "blade")
+	await _step(3)
+	_check("the last knight down, the ward breaks and he reels", o.is_open() and o.knights.is_empty(), o.status_text())
+	var hp3: int = o.health
+	o.take_damage(5, "blade")
+	_check("...and staggered he takes double, not more", o.health == hp3 - 10, [hp3, o.health])
+	o.stun_duration = 0.4
+	o.state_time = 0.0
+	o.apply_knockback(Vector2.RIGHT * 100.0, 2.0)
+	_check("...and blows don't hold him down", o.pending_stun <= 0.4 and o.stun_duration <= 0.4, [o.pending_stun, o.stun_duration])
 	_check("worn down, his court steps out of the dark", get_nodes_in_group("enemy").size() > before + 1, [before, get_nodes_in_group("enemy").size()])
 	await _free_enemies()
 

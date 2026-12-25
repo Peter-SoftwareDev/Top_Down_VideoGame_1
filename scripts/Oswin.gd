@@ -9,9 +9,13 @@ extends "res://scripts/Boss.gd"
 ## SHARD VOLLEY: a fan of Rift shards (roll through them).
 ## RIFT STEP: he melts into the shadow and steps out beside you with a cleave (his shadow on the
 ##   floor shows where). Miss, and he's overreached: STAGGERED, wide open.
+## THE WARD: while any of his sworn knights stands, the Rift wards him and next to nothing gets
+##   through (teal threads run from them to him). Bring down the last of them and it breaks: he's
+##   STAGGERED. Each time his court steps out, the ward is back.
 ## Blades only half bite; Rift lightning feeds him rather than hurts him. A fall costs him a fifth
-## of his strength, fire burns him as it does anyone, and a staggered Oswin takes double.
+## of his strength (an eighth), fire burns him as it does anyone, and a staggered Oswin takes double.
 
+const Oathbound = preload("res://scripts/Oathbound.gd")
 const OATHBOUND_SCENE = preload("res://scenes/Oathbound.tscn")
 const BEAST_SCENE = preload("res://scenes/RiftBeast.tscn")
 const HOLLOWED_SCENE = preload("res://scenes/Hollowed.tscn")
@@ -20,6 +24,8 @@ const SHARD_MIN := 140.0
 const STEP_TIME := 0.75
 const STEP_RADIUS := 95.0
 const OVERREACH := 1.6
+const WARD := 0.2          # What gets through the ward (half, while he's staggered).
+const WARD_BREAK := 2.5    # Staggered when the last knight falls.
 const SIZE := 1.7
 const TEAL := Color(0.35, 0.95, 0.85)
 
@@ -27,13 +33,16 @@ var _step_to := Vector2.ZERO
 var _step_hit := false
 var glow: PointLight2D
 var _t := 0.0
+## His sworn knights still standing (refreshed every tick).
+var knights: Array = []
 
 func _ready() -> void:
 	boss_name = "OSWIN GARROW"
 	boss_title = "Lord of the Hollowed"
-	boss_hint = "Blades barely bite and the Rift feeds him. Roll through his shards;\nwhen he steps out of the dark beside you, roll, and he's left wide open."
+	boss_hint = "His knights ward him: cut them down and he's wide open.\nRoll when he steps out of the dark beside you."
 	voice = "brute"
-	max_health = 160
+	max_health = 240
+	stagger_renews = false   # No holding him down with a flurry.
 	radius = 24.0
 	walk_speed = 70.0
 	chase_speed = 125.0
@@ -45,7 +54,7 @@ func _ready() -> void:
 	recover_time = 0.55
 	conductive = false
 	bounty = 2000
-	fall_share = 0.2
+	fall_share = 0.125
 	thresholds = [0.75, 0.5, 0.25]
 	cds = {"shards": 2.0, "step": 4.0}
 	super._ready()
@@ -75,7 +84,9 @@ func damage_mult(cause: String) -> float:
 	if cause == "shock":
 		return 0.0
 	if is_open():
-		return 2.0
+		return 1.0 if knights.is_empty() else 0.5   # (Doubled in Enemy.take_damage: he's stunned.)
+	if not knights.is_empty():
+		return WARD * (0.5 if cause == "blade" or cause == "bolt" else 1.0)
 	if cause == "blade" or cause == "bolt":
 		return 0.5
 	return 1.0
@@ -91,7 +102,22 @@ func _boss_tick(delta: float) -> void:
 	_t += delta
 	if glow != null:
 		glow.energy = 0.5 + 0.15 * sin(_t * 2.2)
+	_tend_ward()
 	queue_redraw()
+
+func status_text() -> String:
+	var s := super.status_text()
+	return "WARDED" if s == "" and not knights.is_empty() else s
+
+## Who's holding the ward; when the last of them falls it breaks, and he reels.
+func _tend_ward() -> void:
+	var had := not knights.is_empty()
+	knights = get_tree().get_nodes_in_group("enemy").filter(func(e: Node) -> bool: return e is Oathbound and not e.is_dying())
+	if had and knights.is_empty() and move != "climb" and not invulnerable:
+		Fx.ring(self, global_position, 120.0, Color(TEAL, 0.9))
+		stagger(WARD_BREAK, "THE WARD BREAKS!")
+	elif not had and not knights.is_empty():
+		Fx.ring(self, global_position, 60.0, Color(TEAL, 0.9))
 
 func _on_threshold(t: float) -> void:
 	var game := get_tree().get_first_node_in_group("game")
@@ -212,6 +238,19 @@ func _draw_overlay_extra(o: Node2D) -> void:
 	for k in 4:
 		var r := 26.0 + k * 9.0 + 3.0 * sin(_t * 1.7 + k)
 		o.draw_circle(Vector2(0, top * 0.45), r, Color(0.02, 0.03, 0.05, 0.12 * modulate.a))
+	# The ward: a shell of the Rift round him, and a thread to each knight who holds it.
+	if not knights.is_empty():
+		o.draw_arc(Vector2(0, top * 0.45), 44.0 + 2.0 * sin(_t * 3.0), 0.0, TAU, 40, Color(TEAL, 0.55 * modulate.a), 3.0)
+		for kn: Variant in knights:
+			if not is_instance_valid(kn):
+				continue
+			var to := o.to_local((kn as Node2D).global_position) + Vector2(0, -16)
+			var from := Vector2(0, top * 0.45)
+			var pts := PackedVector2Array()
+			for i in 13:
+				var u := i / 12.0
+				pts.append(from.lerp(to, u) + (to - from).orthogonal().normalized() * sin(u * PI * 3.0 + _t * 5.0) * 4.0 * sin(u * PI))
+			o.draw_polyline(pts, Color(TEAL, 0.5 * modulate.a), 2.0)
 	for k in 5:
 		var a := _t * 1.3 + k * TAU / 5.0
 		var c := Vector2(cos(a) * 34.0, top * 0.5 + sin(a) * 12.0)

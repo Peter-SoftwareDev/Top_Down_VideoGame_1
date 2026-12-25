@@ -30,6 +30,11 @@ const TIER_WAVE := {1: 0, 2: 2, 3: 6, 4: 11, 5: 16}
 ## Tier V, the last floor and beyond: a new perk in each tree (no capstone needed above it),
 ## then a mastery you can buy again and again, each rank dearer ("repeat": price is
 ## {base, step}: base + step x ranks owned).
+## Late in a run every fork opens up: after wave BOTH_WAVE you may take the other side too, at a
+## price that climbs with each one you take. So the trees go on giving new abilities, not just
+## masteries, long after the first pass through them.
+const BOTH_WAVE := 30
+const BOTH_PRICE := {"base": 1200, "step": 600}
 const TREES := [
 	{"title": "KICK", "sub": "your kick", "nodes": [
 		{"id": "kick1", "name": "Stronger kick", "desc": "+17% kick force per rank.", "price": [120, 190, 280], "ranks": 3, "tier": 1},
@@ -112,6 +117,8 @@ static func ranks_of(option: Dictionary) -> int:
 
 ## The price of the next rank of `option` for this player.
 static func next_price(p: Node, option: Dictionary) -> int:
+	if rival_taken(p, option.id) and p.upgrades.get(option.id, 0) == 0:
+		return int(BOTH_PRICE.base) + int(BOTH_PRICE.step) * both_taken(p)
 	var pr = option.price
 	if pr is Dictionary:   # A mastery: dearer each rank.
 		return int(pr.base) + int(pr.step) * int(p.upgrades.get(option.id, 0))
@@ -121,16 +128,13 @@ static func next_price(p: Node, option: Dictionary) -> int:
 
 ## The state of one option: "owned" (every rank), "other" (the other branch was taken),
 ## "capstone" (every capstone slot is used: beat another boss), "locked" (take the step above first),
-## "tier" (not this early in the run), or "open".
+## "tier" (not this early in the run), or "open". (`wave` left out: as in the early game.)
 static func node_state(p: Node, tree: Dictionary, index: int, option: Dictionary, wave: int = 999) -> String:
 	var id: String = option.id
 	if p.upgrades.get(id, 0) >= ranks_of(option):
 		return "owned"
-	var step: Dictionary = tree.nodes[index]
-	if step.has("fork"):
-		for o in step.fork:
-			if o.id != id and p.upgrades.has(o.id):
-				return "other"   # The other branch was taken.
+	if rival_taken(p, id):
+		return "open" if wave >= BOTH_WAVE and wave < 999 else "other"   # (A second capstone needs no slot.)
 	if option.get("capstone", false) and p.upgrades.has(id) == false and capstones_taken(p).size() >= capstone_slots(p):
 		return "capstone"
 	if index > 0 and not _step_taken(p, _step_before(tree, index)):
@@ -138,6 +142,27 @@ static func node_state(p: Node, tree: Dictionary, index: int, option: Dictionary
 	if wave < TIER_WAVE.get(option.get("tier", 1), 0):
 		return "tier"
 	return "open"
+
+## Has the other side of this upgrade's fork been taken?
+static func rival_taken(p: Node, id: String) -> bool:
+	var f := find_option(id)
+	if f.is_empty():
+		return false
+	var step: Dictionary = f[0].nodes[f[1]]
+	if step.has("fork"):
+		for o in step.fork:
+			if o.id != id and p.upgrades.has(o.id):
+				return true
+	return false
+
+## How many forks you hold both sides of.
+static func both_taken(p: Node) -> int:
+	var n := 0
+	for t in TREES:
+		for step in t.nodes:
+			if step.has("fork") and step.fork.all(func(o: Dictionary) -> bool: return p.upgrades.has(o.id)):
+				n += 1
+	return n
 
 ## The capstones you've taken this run.
 static func capstones_taken(p: Node) -> Array:
@@ -423,7 +448,7 @@ func _legend() -> Control:
 	for pair in [["lock", "take the one above first"], ["hourglass", "later in the run"], ["star", "capstone: one per boss beaten"]]:
 		h.add_child(_icon_rect(pair[0], 0.8))
 		h.add_child(_label(pair[1] + "     ", 12, Color(0.62, 0.6, 0.55)))
-	h.add_child(_label("A fork: pick one side.", 12, Color(0.62, 0.6, 0.55)))
+	h.add_child(_label("A fork: pick one side." if main.wave < BOTH_WAVE else "Every fork is open: take the other side too.", 12, Color(0.62, 0.6, 0.55)))
 	return h
 
 func _show_card(sym: Array, title: String, text: String, tail: String) -> void:
@@ -624,7 +649,7 @@ func _option_button(t: Dictionary, i: int, o: Dictionary) -> Button:
 	var tail := ""
 	match st:
 		"owned": tail = "Taken"
-		"other": tail = "Closed: you took the other side"
+		"other": tail = "Closed: you took the other side  (opens after wave %d)" % BOTH_WAVE
 		"capstone": tail = "Beat another boss for another capstone"
 		"locked": tail = "%d   (take the one above first)" % price
 		"tier": tail = "%d   (opens after wave %d)" % [price, TIER_WAVE[o.get("tier", 1)]]

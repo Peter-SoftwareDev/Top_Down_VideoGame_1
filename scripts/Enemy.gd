@@ -1886,7 +1886,7 @@ func backstab_bonus() -> int:
 		Temperament.SLY:
 			return 1
 		Temperament.COWARD:
-			return lunge_damage
+			return mini(lunge_damage, 2)
 	return 0
 
 ## Does he want an attack slot? (Cowards only with help; the sly make their own chances.)

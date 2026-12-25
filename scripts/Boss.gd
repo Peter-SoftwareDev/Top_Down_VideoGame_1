@@ -39,6 +39,8 @@ func level() -> Node:
 			return l
 	return null
 var invulnerable := false
+## Do blows on him while he's staggered keep him down? If not, a stagger runs out on time.
+var stagger_renews := true
 ## The move in progress ("" for none) and each move's cooldown.
 var move := ""
 var cds := {}
@@ -162,7 +164,7 @@ func apply_knockback(impulse: Vector2, stun: float, impact: bool = false) -> voi
 	if is_open():
 		# Keep what's left of the stagger: kicking him along doesn't wake him up.
 		var left := stun_duration - state_time if state == State.STUNNED else 0.0
-		_apply_push(impulse, maxf(stun, left))
+		_apply_push(impulse, maxf(stun, left) if stagger_renews else left)
 		return
 	hit_flash = 0.06
 	if impact:

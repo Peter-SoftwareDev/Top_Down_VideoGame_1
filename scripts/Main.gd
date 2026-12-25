@@ -583,8 +583,7 @@ func _spawn_wave() -> void:
 			e.home = e.arena_spot
 		e.died.connect(_on_enemy_died)
 		e.start_hunting()
-		if wave >= 6:
-			e.lunge_damage = 2   # Late waves hit twice as hard.
+		_harden(e)
 		_apply_mods(e)
 		if boss:
 			_announce_boss(e)
@@ -602,6 +601,8 @@ func _spawn_wave() -> void:
 		squad.wave_started(fighters.size() + reserve.size())
 	if level != null and events != null:
 		events.wave_started(wave, BOSS_WAVES.has(wave))
+	if wave > 20 and (wave - 21) % 10 == 5:
+		hud.show_hint("The heat rises: their blows land harder.", "", 6.0)
 
 ## --- Veterans and heat --------------------------------------------------------------------
 ## Veteran rank: each floor's men are better than the last's (0-3), and after the victory the
@@ -617,6 +618,18 @@ const ELITE_ICON := {"swift": ["wing", Color(0.55, 0.9, 1.0)], "ironshod": ["boo
 	"burning": ["flame", Color(1.0, 0.5, 0.2)], "vengeful": ["skull", Color(0.95, 0.3, 0.3)], "brute": ["heart", Color(0.8, 0.45, 0.9)]}
 func heat() -> int:
 	return 0 if wave <= 20 else 1 + (wave - 21) / 5
+
+## Blows land harder as the heat rises, so the health you keep buying stays worth having:
+## +1 from wave 26, +2 from wave 36, and so on.
+func heat_damage() -> int:
+	return heat() / 2
+
+## How hard this wave's men hit: 2 at least from wave 6 (those who hit harder still do), and
+## more with the heat.
+func _harden(e: Node) -> void:
+	if wave >= 6:
+		e.lunge_damage = maxi(e.lunge_damage, 2)
+	e.lunge_damage += heat_damage()
 
 ## The warband holding this floor (or this step of the heat), "" if none.
 func band() -> String:
@@ -758,8 +771,7 @@ func _call_reserve() -> void:
 	e.make_veteran(veteran_rank())
 	e.died.connect(_on_enemy_died)
 	e.start_hunting()
-	if wave >= 6:
-		e.lunge_damage = 2
+	_harden(e)
 	_apply_mods(e)
 	e.pay = maxi(MIN_PAY, roundi(pay_rate * e.pay_weight))
 	Temperament.assign([e], wave, temper_rng)
