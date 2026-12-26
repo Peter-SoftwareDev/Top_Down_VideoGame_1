@@ -4316,13 +4316,22 @@ func _gamepad() -> void:
 	for ev in InputMap.action_get_events("ui_down"):
 		if ev is InputEventJoypadMotion:
 			stick_ui = true
-	_check("the d-pad no longer walks you; it swaps weapons, and menus move on it, not the stick", not mv_pad and wn and not stick_ui, [mv_pad, wn, stick_ui])
+	var a_ok := false
+	for ev in InputMap.action_get_events("ui_accept"):
+		if ev is InputEventJoypadButton and ev.button_index == JOY_BUTTON_A:
+			a_ok = true
+	_check("the d-pad doesn't walk you, it swaps weapons; in menus A presses and the stick or d-pad move", not mv_pad and wn and stick_ui and a_ok, [mv_pad, wn, stick_ui, a_ok])
 	PlayerScript.using_pad = false
 	await _pad_press(JOY_BUTTON_X)
 	_check("touching the pad is noticed anywhere", PlayerScript.using_pad)
-	# The trees on a pad: A doesn't roll you, B puts them away.
+	# The trees on a pad: A doesn't roll you, B puts them away; the stick walks, the d-pad picks.
 	scene._open_draft()
 	await _step(3)
+	var stick_in_trees := false
+	for ev in InputMap.action_get_events("ui_down"):
+		if ev is InputEventJoypadMotion:
+			stick_in_trees = true
+	_check("while the trees are open, only the d-pad moves between tiles (the stick walks you)", not stick_in_trees)
 	PlayerScript.using_pad = true
 	p.dodge_cd = 0.0
 	Input.action_press("dodge")
@@ -4341,6 +4350,23 @@ func _gamepad() -> void:
 	await _step(2)
 	await _pad_press(JOY_BUTTON_B)
 	_check("B closes the pause menu", not pm.open and not paused, [pm.open, paused])
+	var stick_back := false
+	for ev in InputMap.action_get_events("ui_down"):
+		if ev is InputEventJoypadMotion:
+			stick_back = true
+	_check("...and with them closed the stick moves through menus again", stick_back)
+	# A cut with the stick at rest goes to the guard beside you, not where you last walked.
+	await _free_enemies()
+	PlayerScript.using_pad = true
+	p.aim = Vector2.RIGHT
+	var gd := _guard(p.global_position + Vector2(0, 48))
+	gd.set_physics_process(false)
+	await _step(2)
+	p.primary_cd = 0.0
+	p.use_primary()
+	_check("on a pad, with the stick at rest, a cut turns to the guard beside you", p.aim.dot(Vector2.DOWN) > 0.9, p.aim)
+	gd.queue_free()
+	PlayerScript.using_pad = false
 	PlayerScript.using_pad = false
 	_check("pad vibration can be turned off in Options (and is on by default)", Pad.vibration())
 

@@ -31,7 +31,7 @@ signal died
 ## right stick and the on-screen prompts to pad buttons. Static so menus and the HUD can ask.
 static var using_pad := false
 ## Gamepad aim assist: aim within this angle of a guard snaps most of the way onto him.
-const ASSIST_ANGLE := 20.0
+const ASSIST_ANGLE := 30.0
 const ASSIST_RANGE := 360.0
 ## Debug panel: nothing hurts you.
 var god := false
@@ -445,6 +445,9 @@ func _physics_process(delta: float) -> void:
 
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if using_pad:
+		# The guard a blow would find right now (the ring), with the stick at rest.
+		pad_lock = _pad_target(float(wstats().get("reach", SLASH_RANGE)) + 60.0) if _pad_stick_idle() else null
+		overlay.queue_redraw()
 		# Twin-stick: the right stick aims; with it at rest you face where you're walking.
 		var stick := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down")
 		if stick.length() > 0.3:
@@ -902,6 +905,9 @@ func kick_camera(dir: Vector2, px: float) -> void:
 func use_primary() -> void:
 	if primary_cd > 0.0 or is_dead or shocked > 0.0:
 		return
+	var wk: String = Arsenal.WEAPONS[weapon].kind
+	if wk != "crossbow" and wk != "bow" and wk != "sling" and wk != "throw":
+		_pad_face_target(float(wstats().get("reach", SLASH_RANGE)) + 60.0)
 	match Arsenal.WEAPONS[weapon].kind:
 		"crossbow": _fire_crossbow()
 		"bow": _loose_arrow()
@@ -985,6 +991,41 @@ func cycle_weapon(step: int) -> void:
 		switch_slot(posmod(owned.find(weapon) + step, owned.size()))
 
 ## (Whether you're on a pad or the mouse and keyboard is noticed by Pad.gd, menus included.)
+
+## On a pad with the right stick at rest, a blow or a kick goes to a guard: the nearest in front
+## of you (a wide cone), else one right beside you. The stick, when held, aims exactly as pushed.
+const PAD_CONE := 55.0      # Half-angle, degrees.
+const PAD_CLOSE := 70.0     # Beside you: any direction.
+var pad_lock: Node2D = null # The guard your next blow would go to (shown with a ring).
+
+func _pad_target(reach: float) -> Node2D:
+	var best: Node2D = null
+	var best_d := INF
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if e.is_dying():
+			continue
+		var to: Vector2 = e.global_position - global_position
+		var dist := to.length()
+		if dist > reach:
+			continue
+		var ahead := absf(aim.angle_to(to)) <= deg_to_rad(PAD_CONE)
+		if not ahead and dist > PAD_CLOSE:
+			continue
+		var score := dist + (0.0 if ahead else 60.0)   # In front wins over beside you.
+		if score < best_d:
+			best_d = score
+			best = e
+	return best
+
+func _pad_stick_idle() -> bool:
+	return Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down").length() <= 0.3
+
+func _pad_face_target(reach: float) -> void:
+	if not using_pad or not _pad_stick_idle():
+		return
+	var t := _pad_target(reach)
+	if t != null:
+		aim = (t.global_position - global_position).normalized()
 
 ## A little help on a stick: bend the aim onto a guard who's nearly in line.
 func _assist(dir: Vector2) -> Vector2:
@@ -1139,6 +1180,7 @@ func _throw_item() -> void:
 func use_secondary() -> void:
 	if charges <= 0 or is_dead:
 		return
+	_pad_face_target(SHOVE_RANGE + 70.0)
 	if charges >= secondary_max_charges:
 		charge_cd = _secondary_cooldown()
 	charges -= 1
@@ -2088,6 +2130,15 @@ func _draw_overlay() -> void:
 		Icons.draw(o, "hands", at, 0.8)
 	if held_thing != "":
 		Thrown.draw_thing(o, held_thing, Vector2(0, HOLD_OVER.get(held_thing, -40.0)), 0.0, 1.0, held_look)
+	# On a pad: where your next cut goes (a chevron on the floor), and the guard it would find.
+	if using_pad and not menu_open:
+		var foot := Vector2(0, 6)
+		var tip := foot + aim * 46.0
+		var side := aim.orthogonal() * 7.0
+		o.draw_polyline(PackedVector2Array([tip - aim * 8.0 + side, tip, tip - aim * 8.0 - side]), Color(1.0, 0.9, 0.6, 0.75), 2.5)
+		if is_instance_valid(pad_lock) and not pad_lock.is_dying():
+			var lp: Vector2 = pad_lock.global_position - global_position + Vector2(0, 4)
+			o.draw_arc(lp, float(pad_lock.get("radius")) + 8.0, 0.0, TAU, 24, Color(1.0, 0.9, 0.6, 0.55), 2.0)
 	var hand := Vector2(0, -9)   # Weapons are held at chest height.
 	var alpha := 1.0
 	# Where the weapon points right now, and how far it's pushed out (the pike's lunge).

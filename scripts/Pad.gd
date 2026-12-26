@@ -15,15 +15,38 @@ static func ensure(tree: SceneTree) -> void:
 	p.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child.call_deferred(p)
 
-## Menus move with the d-pad (and the keys), not the sticks: in the upgrade trees the left stick
-## walks you about while the d-pad picks a tile.
+## Every menu works on a pad: A presses the lit button, B backs out (the project's accept and
+## cancel had only keys), and the left stick or the d-pad move between buttons.
 static func pad_menus() -> void:
+	_ensure_button("ui_accept", JOY_BUTTON_A)
+	_ensure_button("ui_cancel", JOY_BUTTON_B)
+
+static func _ensure_button(action: String, button: JoyButton) -> void:
+	if not InputMap.has_action(action):
+		return
+	for ev in InputMap.action_get_events(action):
+		if ev is InputEventJoypadButton and ev.button_index == button:
+			return
+	var e := InputEventJoypadButton.new()
+	e.button_index = button
+	InputMap.action_add_event(action, e)
+
+## While the upgrade trees are open (they don't stop the fight), the left stick walks you about,
+## so only the d-pad moves between their tiles; everywhere else the stick does too.
+static var _stick_ui := {}
+static func menus_on_dpad(on: bool) -> void:
 	for a in ["ui_up", "ui_down", "ui_left", "ui_right"]:
 		if not InputMap.has_action(a):
 			continue
-		for ev in InputMap.action_get_events(a):
-			if ev is InputEventJoypadMotion:
-				InputMap.action_erase_event(a, ev)
+		if on:
+			for ev in InputMap.action_get_events(a):
+				if ev is InputEventJoypadMotion:
+					_stick_ui[a] = _stick_ui.get(a, []) + [ev]
+					InputMap.action_erase_event(a, ev)
+		else:
+			for ev in _stick_ui.get(a, []):
+				InputMap.action_add_event(a, ev)
+			_stick_ui.erase(a)
 
 func _input(event: InputEvent) -> void:
 	var P: Script = load("res://scripts/Player.gd")

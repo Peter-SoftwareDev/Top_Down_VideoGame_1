@@ -110,7 +110,11 @@ var _timer_label: Label
 func _ready() -> void:
 	layer = 50
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	load("res://scripts/Pad.gd").menus_on_dpad(true)   # The stick walks you; the d-pad picks tiles.
 	_build()
+
+func _exit_tree() -> void:
+	load("res://scripts/Pad.gd").menus_on_dpad(false)
 
 static func ranks_of(option: Dictionary) -> int:
 	return option.get("ranks", 1)
