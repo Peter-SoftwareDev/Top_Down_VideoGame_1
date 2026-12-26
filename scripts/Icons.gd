@@ -86,6 +86,21 @@ static func keycap(ci: CanvasItem, label: String, at: Vector2, h: float = 22.0, 
 	ci.draw_string(font, Vector2(at.x - tw * 0.5, at.y + fs * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.15, 0.12, 0.1, tint.a))
 	return w
 
+## The pad's View button (two little overlapping windows, the small button left of centre; Back
+## or Select on older pads), as a round cap, centred at `at`.
+static func view_button(ci: CanvasItem, at: Vector2, h: float = 22.0, tint: Color = Color.WHITE) -> float:
+	var r := h * 0.5
+	var t := Color(tint.r, tint.g, tint.b, 1.0)
+	ci.draw_circle(at + Vector2(0, 3), r, Color(0.05, 0.04, 0.05, 0.85 * tint.a))
+	ci.draw_circle(at, r, Color(0.86, 0.82, 0.72, tint.a) * t)
+	ci.draw_circle(at, r - 2.0, Color(0.95, 0.92, 0.84, tint.a) * t)
+	var ink := Color(0.15, 0.12, 0.1, tint.a)
+	var s := h * 0.26
+	ci.draw_rect(Rect2(at + Vector2(-s * 1.15, -s * 0.95), Vector2(s * 1.4, s * 1.1)), ink, false, 1.6)
+	ci.draw_rect(Rect2(at + Vector2(-s * 0.25, -s * 0.15), Vector2(s * 1.4, s * 1.1)), Color(0.95, 0.92, 0.84, tint.a) * t)
+	ci.draw_rect(Rect2(at + Vector2(-s * 0.25, -s * 0.15), Vector2(s * 1.4, s * 1.1)), ink, false, 1.6)
+	return h
+
 ## A mouse with its left or right button lit ("L" / "R"), centred at `at`.
 static func mouse(ci: CanvasItem, button: String, at: Vector2, h: float = 24.0, tint: Color = Color.WHITE) -> float:
 	var w := h * 0.7
@@ -117,6 +132,8 @@ static func mouse(ci: CanvasItem, button: String, at: Vector2, h: float = 24.0, 
 ## gamepad button name.
 static func control(ci: CanvasItem, kb: String, pad: String, using_pad: bool, at: Vector2, h: float = 22.0, tint: Color = Color.WHITE) -> float:
 	if using_pad:
+		if pad == "View":
+			return view_button(ci, at, h, tint)
 		return keycap(ci, pad, at, h, tint)
 	kb = Controls.remap(kb)   # Follow a rebind (Options).
 	if kb == "LMB" or kb == "RMB":
@@ -126,6 +143,8 @@ static func control(ci: CanvasItem, kb: String, pad: String, using_pad: bool, at
 ## How wide control() would draw, without drawing it (to lay things out beside it).
 static func control_width(kb: String, pad: String, using_pad: bool, h: float = 22.0) -> float:
 	var label := pad if using_pad else Controls.remap(kb)
+	if using_pad and label == "View":
+		return h
 	if not using_pad and (label == "LMB" or label == "RMB"):
 		return (h + 2.0) * 0.7
 	var fs := int(h * 0.6)

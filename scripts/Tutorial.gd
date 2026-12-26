@@ -20,7 +20,7 @@ const STEPS := [
 	["dodge", "roll", "Space", "A", "Dodge twice"],
 	["grab", "hands", "Q", "B", "Kick him down, then grab and throw him"],
 	["buy", "coin", "F", "X", "Stand at a rack and buy something"],
-	["trees", "tree", "Tab", "Back", "Open the upgrades"],
+	["trees", "tree", "Tab", "View", "Open the upgrades"],
 	["elements", "flame", "F", "X", ""],
 	["done", "flag", "", "", "You're ready"],
 ]

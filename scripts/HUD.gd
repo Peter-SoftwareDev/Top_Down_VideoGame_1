@@ -395,7 +395,7 @@ func _draw_controls_strip(vp: Vector2) -> void:
 	var pad: bool = Player.using_pad
 	var y := vp.y - 22.0
 	var x := 12.0
-	var pairs := [["LMB", "RT", "weapon"], ["RMB", "LT", "boot"], ["Space", "A", "roll"], ["Q", "B", "hands"], ["F", "X", "coin"], ["Tab", "Back", "tree"], ["R", "Y", "flag"]]
+	var pairs := [["LMB", "RT", "weapon"], ["RMB", "LT", "boot"], ["Space", "A", "roll"], ["Q", "B", "hands"], ["F", "X", "coin"], ["Tab", "View", "tree"], ["R", "Y", "flag"]]
 	for pr in pairs:
 		# Measure the button first, so each pair sits in its own box with a gap between.
 		var font := ThemeDB.fallback_font
@@ -641,7 +641,7 @@ func _draw_break(vp: Vector2) -> void:
 		Icons.draw(canvas, "cage", Vector2(cx - 60, top + 26), 1.6)
 		_text(Vector2(cx - 30, top + 34), "DOWN", 22, Color(1.0, 0.88, 0.6))
 		Icons.control(canvas, "F", "X", pad, Vector2(cx + 70, top + 26), 24.0)
-		Icons.control(canvas, "Tab", "Back", pad, Vector2(cx - 30, top + 56), 18.0)
+		Icons.control(canvas, "Tab", "View", pad, Vector2(cx - 30, top + 56), 18.0)
 		Icons.draw(canvas, "tree", Vector2(cx - 2, top + 56), 0.8)
 		return
 	var n := ceili(maxf(main.wave_break, 0.0))
@@ -651,7 +651,7 @@ func _draw_break(vp: Vector2) -> void:
 	Icons.draw(canvas, "skull", Vector2(cx + 50, top + 22), 1.0)
 	_text(Vector2(cx + 66, top + 30), "%d" % (main.wave + 1), 18, Color(0.9, 0.86, 0.78))
 	var x := cx - 120.0
-	for pr in [["R", "Y", "flag"], ["Tab", "Back", "tree"], ["F", "X", "coin"]]:
+	for pr in [["R", "Y", "flag"], ["Tab", "View", "tree"], ["F", "X", "coin"]]:
 		var kw := Icons.control(canvas, pr[0], pr[1], pad, Vector2(x + 12, top + 58), 18.0)
 		Icons.draw(canvas, pr[2], Vector2(x + kw + 16, top + 58), 0.8)
 		x += kw + 52.0

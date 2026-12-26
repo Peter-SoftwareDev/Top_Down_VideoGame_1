@@ -254,11 +254,19 @@ func finish() -> void:
 	closed.emit()
 	queue_free()
 
-## B on a pad puts the trees away (as Back does).
+## B on a pad puts the trees away (as View does); LB / RB jump between the trees.
 func _input(event: InputEvent) -> void:
-	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B:
-		get_viewport().set_input_as_handled()
-		finish()
+	if event is InputEventJoypadButton and event.pressed:
+		match event.button_index:
+			JOY_BUTTON_B:
+				get_viewport().set_input_as_handled()
+				finish()
+			JOY_BUTTON_LEFT_SHOULDER:
+				get_viewport().set_input_as_handled()
+				_jump_tree(-1)
+			JOY_BUTTON_RIGHT_SHOULDER:
+				get_viewport().set_input_as_handled()
+				_jump_tree(1)
 
 ## Start the next wave now (the Ready button; R or Y also works, through Main).
 func ready_now() -> void:
@@ -309,11 +317,21 @@ var _card_text: Label
 var _card_tail: Label
 var _card_sym: Array = []
 var _first_tile: Button = null
+## The pad's way round the tiles (see _wire_focus): one column per tree (and the weapons), a row
+## per step, the buttons in a row left to right; which button was lit (kept across a rebuild).
+var _cols: Array = []
+var _cur_col = null
+var _focus_key := ""
+var _mod_buttons: Array = []
+var _shut: Button
+var _go: Button
 
 func _build() -> void:
 	if _ui != null:
 		_ui.queue_free()
 	_first_tile = null
+	_cols = []
+	_mod_buttons = []
 	_ui = Control.new()
 	_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_ui)
@@ -421,10 +439,12 @@ func _build() -> void:
 	_show_card([], "", "", "")
 	var pad: bool = player != null and player.get("using_pad")
 	var shut := Button.new()
-	shut.text = "%s  Close" % ("Back" if pad else "Tab")
+	shut.text = "%s  Close" % ("B" if pad else "Tab")
 	shut.custom_minimum_size = Vector2(120, 64)
 	shut.pressed.connect(finish)
 	_style(shut, false, GOLD)
+	shut.set_meta("fkey", "close")
+	_shut = shut
 	bottom.add_child(shut)
 	var go := Button.new()
 	go.expand_icon = false
@@ -439,11 +459,93 @@ func _build() -> void:
 		go.text = "%s  Fight" % ("Y" if pad else "R")
 		go.pressed.connect(ready_now)
 	_style(go, true, GOLD)
+	go.set_meta("fkey", "go")
+	_go = go
 	bottom.add_child(go)
-	if pad:
-		var first: Control = _first_tile if _first_tile != null else go
-		first.focus_mode = Control.FOCUS_ALL
-		first.grab_focus.call_deferred()   # So the d-pad can move round the tiles.
+	_wire_focus.call_deferred(pad)
+
+## The pad's way round: left and right go straight to the next tree (but between a fork's two
+## sides first), up and down through a tree's steps, the dares above the trees and Close and
+## Fight below them. The lit button stays lit when you buy or take a dare (the trees rebuild).
+func _wire_focus(pad: bool) -> void:
+	if not is_inside_tree():
+		return
+	var all: Array = []
+	for col in _cols:
+		for row in col:
+			all.append_array(row)
+	all.append_array(_mod_buttons)
+	for b in [_shut, _go]:
+		if b != null:
+			all.append(b)
+	for b in all:
+		var btn := b as Button
+		btn.focus_mode = Control.FOCUS_ALL
+		var k: String = btn.get_meta("fkey", "")
+		btn.focus_entered.connect(func() -> void: _focus_key = k)
+	var top_row: Array = _mod_buttons
+	var bottom_row: Array = [_shut, _go].filter(func(x): return x != null)
+	for c in _cols.size():
+		var col: Array = _cols[c]
+		for r in col.size():
+			var row: Array = col[r]
+			for i in row.size():
+				var b: Button = row[i]
+				if r > 0:
+					_link(b, SIDE_TOP, col[r - 1][mini(i, col[r - 1].size() - 1)])
+				elif not top_row.is_empty():
+					_link(b, SIDE_TOP, top_row[mini(c * top_row.size() / maxi(_cols.size(), 1), top_row.size() - 1)])
+				if r < col.size() - 1:
+					_link(b, SIDE_BOTTOM, col[r + 1][mini(i, col[r + 1].size() - 1)])
+				elif not bottom_row.is_empty():
+					_link(b, SIDE_BOTTOM, bottom_row[0 if c < _cols.size() - 1 else bottom_row.size() - 1])
+				if i > 0:
+					_link(b, SIDE_LEFT, row[i - 1])
+				elif c > 0:
+					var pc: Array = _cols[c - 1]
+					var prow: Array = pc[mini(r, pc.size() - 1)]
+					_link(b, SIDE_LEFT, prow[prow.size() - 1])
+				if i < row.size() - 1:
+					_link(b, SIDE_RIGHT, row[i + 1])
+				elif c < _cols.size() - 1:
+					var nc: Array = _cols[c + 1]
+					_link(b, SIDE_RIGHT, nc[mini(r, nc.size() - 1)][0])
+	for b in top_row:
+		if not _cols.is_empty():
+			_link(b, SIDE_BOTTOM, _cols[0][0][0])
+	for b in bottom_row:
+		if not _cols.is_empty():
+			var last: Array = _cols[0]
+			_link(b, SIDE_TOP, last[last.size() - 1][0])
+	if not pad:
+		return
+	# Light the same button as before the rebuild (or the first one you can buy).
+	var target: Button = null
+	for b in all:
+		if _focus_key != "" and (b as Button).get_meta("fkey", "") == _focus_key:
+			target = b
+	if target == null:
+		target = _first_tile if _first_tile != null else (all[0] if not all.is_empty() else null)
+	if target != null:
+		target.grab_focus()
+
+func _link(b: Button, side: Side, to: Button) -> void:
+	if to == null or to == b:
+		return
+	b.set("focus_neighbor_" + ["left", "top", "right", "bottom"][side], b.get_path_to(to))
+
+## LB / RB: the tree to the left or right, at the same step.
+func _jump_tree(step: int) -> void:
+	var f := get_viewport().gui_get_focus_owner()
+	for c in _cols.size():
+		for r in (_cols[c] as Array).size():
+			if (_cols[c][r] as Array).has(f):
+				var nc: int = clampi(c + step, 0, _cols.size() - 1)
+				var col: Array = _cols[nc]
+				(col[mini(r, col.size() - 1)][0] as Button).grab_focus()
+				return
+	if not _cols.is_empty():
+		(_cols[0][0][0] as Button).grab_focus()
 
 ## The key to the tiles' marks, in pictures and a word each.
 func _legend() -> Control:
@@ -524,6 +626,8 @@ func _mods_row() -> Control:
 		b.button_pressed = main.mods_next.has(id)
 		_style(b, b.button_pressed, RISK)
 		b.focus_mode = Control.FOCUS_ALL   # The d-pad can reach these.
+		b.set_meta("fkey", "mod:" + id)
+		_mod_buttons.append(b)
 		var inner := MarginContainer.new()
 		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -589,6 +693,7 @@ func _panel(icon: String, title: String) -> Array:
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true   # The pad's lit tile scrolls into view.
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.add_child(scroll)
@@ -613,6 +718,8 @@ func _step_row(tiles: Array) -> Control:
 		if k > 0:
 			h.add_child(_label("/", 16, GOLD))
 		h.add_child(tiles[k])
+	if _cur_col != null:
+		_cur_col.append(tiles)
 	return h
 
 func _joint() -> Control:
@@ -625,12 +732,17 @@ func _joint() -> Control:
 func _tree_column(t: Dictionary) -> Control:
 	var pv := _panel(TREE_ICON.get(t.title, "tree"), t.title)
 	var v: VBoxContainer = pv[1]
+	_cur_col = []
 	for i in t.nodes.size():
 		var step: Dictionary = t.nodes[i]
 		var tiles := []
 		for o in (step.fork if step.has("fork") else [step]):
-			tiles.append(_option_button(t, i, o))
+			var ob := _option_button(t, i, o)
+			ob.set_meta("fkey", String(o.id))
+			tiles.append(ob)
 		v.add_child(_step_row(tiles))
+	_cols.append(_cur_col)
+	_cur_col = null
 	return pv[0]
 
 ## One upgrade as a tile. Its state is in the drawing: a tick when taken, a lock or an
@@ -730,6 +842,7 @@ func _hook_card(b: Control, sym: Array, title: String, text: String, tail: Strin
 func _weapon_column() -> Control:
 	var pv := _panel("sword", "WEAPONS")
 	var v: VBoxContainer = pv[1]
+	_cur_col = []
 	var any := false
 	for w in player.owned:
 		if Arsenal.max_level(w) <= 1:
@@ -743,6 +856,7 @@ func _weapon_column() -> Control:
 		var m: int = player.mastery.get(w, 0)
 		if lv >= Arsenal.max_level(w):
 			var done := _tile([w, "", Arsenal.ROMAN[lv]], "owned", -1, false, false)
+			done.set_meta("fkey", "done:" + String(w))
 			_hook_card(done, [w, "", Arsenal.ROMAN[lv]], "%s   %s" % [info.name, Arsenal.level_name(w, lv, player.forks.get(w, ""), player.forks2.get(w, ""))], "Mastered.", "")
 			v.add_child(_step_row([done]))
 			continue
@@ -769,6 +883,7 @@ func _weapon_column() -> Control:
 			var sym := [w, "", o.badge]
 			var b := _tile(sym, "open" if ready else "locked", price, can, false)
 			var id: String = o.id
+			b.set_meta("fkey", id)
 			b.pressed.connect(func() -> void:
 				if can:
 					buy(id)
@@ -784,6 +899,9 @@ func _weapon_column() -> Control:
 		v.add_child(_step_row(tiles))
 	if not any:
 		v.add_child(_label("Buy a weapon from a rack.", 13, Color(0.7, 0.68, 0.62), HORIZONTAL_ALIGNMENT_CENTER, true))
+	if not (_cur_col as Array).is_empty():
+		_cols.append(_cur_col)
+	_cur_col = null
 	return pv[0]
 
 ## A short line on what the next level changes.
@@ -836,7 +954,8 @@ func _label(text: String, size: int, color: Color, align: int = HORIZONTAL_ALIGN
 	return l
 
 func _style(b: Button, lit: bool, accent: Color) -> void:
-	b.focus_mode = Control.FOCUS_NONE
+	if b.focus_mode != Control.FOCUS_ALL:   # (Restyling a lit button mustn't drop the pad's focus.)
+		b.focus_mode = Control.FOCUS_NONE
 	var states := {"normal": Color(0.16, 0.15, 0.13), "hover": Color(0.26, 0.23, 0.17),
 		"pressed": Color(0.32, 0.27, 0.18), "disabled": Color(0.1, 0.1, 0.1)}
 	for st in states:

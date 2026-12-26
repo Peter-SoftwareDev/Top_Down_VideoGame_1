@@ -213,6 +213,7 @@ const STOP_PARRY := 0.16
 ## A chain's last hit and a heavy blow leave you OPEN for a moment (no attacking; a dodge
 ## still cancels it), and so does a blow that hits nothing. They pounce on openings.
 const TAP_TIME := 0.16
+const PAD_TAP_TIME := 0.24   # A trigger takes longer to let go than a mouse button.
 const HEAVY_CHARGE := 0.45
 const HEAVY_SLOW := 0.5
 const CHAIN_WINDOW := 0.3
@@ -1459,12 +1460,13 @@ func drop_held() -> void:
 
 ## Tap for light blows in rhythm, hold for a heavy one (see TAP_TIME).
 func _melee_input(delta: float) -> void:
+	var tap := PAD_TAP_TIME if using_pad else TAP_TIME
 	if Input.is_action_just_pressed("primary"):
 		_press_t = 0.0
 		_charge = 0.0
 	elif _press_t >= 0.0 and Input.is_action_pressed("primary"):
 		_press_t += delta
-		if _press_t >= TAP_TIME and primary_cd <= 0.0 and not is_dead and shocked <= 0.0:
+		if _press_t >= tap and primary_cd <= 0.0 and not is_dead and shocked <= 0.0:
 			var was := _charge
 			_charge = minf(_charge + delta, HEAVY_CHARGE)
 			if was < HEAVY_CHARGE and _charge >= HEAVY_CHARGE:
@@ -1476,7 +1478,7 @@ func _melee_input(delta: float) -> void:
 		_cancel_attack_input()
 		if charged > 0.0:
 			heavy_blow(charged / HEAVY_CHARGE)
-		elif held < TAP_TIME or primary_cd <= 0.0:
+		elif held < tap or primary_cd <= 0.0:
 			press_light()
 	if _queued and primary_cd <= 0.0:
 		_queued = false

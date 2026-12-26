@@ -20,6 +20,43 @@ static func ensure(tree: SceneTree) -> void:
 static func pad_menus() -> void:
 	_ensure_button("ui_accept", JOY_BUTTON_A)
 	_ensure_button("ui_cancel", JOY_BUTTON_B)
+	triggers_as_buttons()
+
+## Triggers, as buttons that don't flicker. Left to Godot, a trigger action is pressed above 0.2
+## and let go below it, so a finger resting near there fires and drops it over and over (a tap
+## where you meant a hold, a hold broken into taps). Here an action bound to a trigger is
+## pressed past TRIGGER_ON and only let go under TRIGGER_OFF. The trigger is taken out of the
+## action's bindings (Godot would release it on every small movement) and kept in trigger_binds,
+## which Options reads to show it. (Pad bindings aren't rebindable.)
+const TRIGGER_ON := 0.5
+const TRIGGER_OFF := 0.3
+const TRIGGER_ACTIONS := ["primary", "secondary"]
+static var trigger_binds := {}   # action -> [axis, ...]
+static var _trigger_held := {}
+
+static func triggers_as_buttons() -> void:
+	for a in TRIGGER_ACTIONS:
+		if not InputMap.has_action(a):
+			continue
+		for ev in InputMap.action_get_events(a):
+			if ev is InputEventJoypadMotion and (ev.axis == JOY_AXIS_TRIGGER_LEFT or ev.axis == JOY_AXIS_TRIGGER_RIGHT):
+				var axes: Array = trigger_binds.get(a, [])
+				if not axes.has(ev.axis):
+					axes.append(ev.axis)
+				trigger_binds[a] = axes
+				InputMap.action_erase_event(a, ev)
+
+static func _trigger_moved(axis: int, value: float) -> void:
+	for a in trigger_binds:
+		if not (trigger_binds[a] as Array).has(axis):
+			continue
+		var held: bool = _trigger_held.get(a, false)
+		if not held and value >= TRIGGER_ON:
+			_trigger_held[a] = true
+			Input.action_press(a)
+		elif held and value <= TRIGGER_OFF:
+			_trigger_held[a] = false
+			Input.action_release(a)
 
 static func _ensure_button(action: String, button: JoyButton) -> void:
 	if not InputMap.has_action(action):
@@ -49,6 +86,8 @@ static func menus_on_dpad(on: bool) -> void:
 			_stick_ui.erase(a)
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadMotion and (event.axis == JOY_AXIS_TRIGGER_LEFT or event.axis == JOY_AXIS_TRIGGER_RIGHT):
+		_trigger_moved(event.axis, event.axis_value)
 	var P: Script = load("res://scripts/Player.gd")
 	if event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.5):
 		if not P.using_pad:

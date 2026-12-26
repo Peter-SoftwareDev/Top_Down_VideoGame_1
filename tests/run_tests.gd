@@ -1248,7 +1248,7 @@ func _quickwins() -> void:
 	var unbound: Array = []
 	for act in ["move_up", "move_down", "move_left", "move_right", "aim_up", "aim_down", "aim_left", "aim_right",
 			"primary", "secondary", "dodge", "interact", "menu", "ready", "trees", "weapon_next", "weapon_prev", "grab"]:
-		var pad := false
+		var pad: bool = not (load("res://scripts/Pad.gd").trigger_binds.get(act, []) as Array).is_empty()   # (Triggers: Pad.gd.)
 		for ev in InputMap.action_get_events(act):
 			if ev is InputEventJoypadButton or ev is InputEventJoypadMotion:
 				pad = true
@@ -4326,6 +4326,7 @@ func _gamepad() -> void:
 	await _pad_press(JOY_BUTTON_X)
 	_check("touching the pad is noticed anywhere", PlayerScript.using_pad)
 	# The trees on a pad: A doesn't roll you, B puts them away; the stick walks, the d-pad picks.
+	scene.mods_offered = load("res://scripts/WaveMods.gd").MODS.keys().slice(0, 2)
 	scene._open_draft()
 	await _step(3)
 	var stick_in_trees := false
@@ -4339,6 +4340,35 @@ func _gamepad() -> void:
 	await _step(2)
 	Input.action_release("dodge")
 	_check("with the trees open on a pad, A presses buttons and doesn't roll you", p.dodge_time <= 0.0, p.dodge_time)
+	# Moving round the trees: right goes on to the next tree at once, LB/RB jump trees, and taking
+	# a dare keeps the lit button lit.
+	var ut = scene.get_node_or_null("UpgradeTree")
+	if ut == null:
+		for c in scene.get_children():
+			if c.has_method("_wire_focus"):
+				ut = c
+	await _step(2)
+	var cols: Array = ut._cols
+	var first_tree_tile: Button = cols[0][0][cols[0][0].size() - 1]
+	first_tree_tile.grab_focus()
+	await process_frame
+	var right_to: Node = first_tree_tile.get_node_or_null(first_tree_tile.focus_neighbor_right)
+	_check("on a pad, right from a tree's tile goes straight to the next tree", right_to != null and (cols[1][0] as Array).has(right_to), right_to)
+	(cols[0][0][0] as Button).grab_focus()
+	await process_frame
+	await _pad_press(JOY_BUTTON_RIGHT_SHOULDER)
+	await process_frame
+	_check("RB jumps to the next tree", (cols[1][0] as Array).has(get_root().gui_get_focus_owner()))
+	_check("the dares are on offer in this test", not ut._mod_buttons.is_empty())
+	if not ut._mod_buttons.is_empty():
+		var mb: Button = ut._mod_buttons[0]
+		var key: String = mb.get_meta("fkey")
+		mb.grab_focus()
+		await process_frame
+		mb.button_pressed = not mb.button_pressed   # (Emits toggled: the dare is taken, the trees rebuild.)
+		await _step(3)
+		var f: Control = get_root().gui_get_focus_owner()
+		_check("taking a dare on a pad keeps it lit (you can move on from it)", f != null and f.get_meta("fkey", "") == key, f)
 	await _pad_press(JOY_BUTTON_B)
 	await _step(2)
 	_check("B puts the trees away", not scene.drafting)
@@ -4356,6 +4386,24 @@ func _gamepad() -> void:
 		if ev is InputEventJoypadMotion:
 			stick_back = true
 	_check("...and with them closed the stick moves through menus again", stick_back)
+	# The trigger: pressed past half, only let go under 0.3, so a resting finger doesn't flicker it.
+	var rt := func(v: float) -> void:
+		var e := InputEventJoypadMotion.new()
+		e.axis = JOY_AXIS_TRIGGER_RIGHT
+		e.axis_value = v
+		Input.parse_input_event(e)
+	rt.call(0.25)
+	await process_frame
+	var light_touch := Input.is_action_pressed("primary")
+	rt.call(0.6)
+	await process_frame
+	var pulled := Input.is_action_pressed("primary")
+	rt.call(0.4)
+	await process_frame
+	var eased := Input.is_action_pressed("primary")
+	rt.call(0.1)
+	await process_frame
+	_check("the attack trigger: a light touch does nothing, half a pull attacks, easing off a little keeps it held", not light_touch and pulled and eased and not Input.is_action_pressed("primary"), [light_touch, pulled, eased])
 	# A cut with the stick at rest goes to the guard beside you, not where you last walked.
 	await _free_enemies()
 	PlayerScript.using_pad = true
