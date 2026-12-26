@@ -40,7 +40,28 @@ func level() -> Node:
 	return null
 var invulnerable := false
 ## Do blows on him while he's staggered keep him down? If not, a stagger runs out on time.
-var stagger_renews := true
+var stagger_renews := false   # (No boss can be held down by a flurry: see the knockdown rules.)
+
+## --- No stun-locking a boss -------------------------------------------------------------
+## A KNOCKDOWN is one stretch of him off his feet (stunned or sent flying, wall slams included).
+## - Nothing makes a knockdown last longer than it started out: a flurry of kicks and cuts while
+##   he's down sends him about, but doesn't keep him down.
+## - When he's back up he's STEADY for STEADY_TIME: kicks, cuts and slams can't knock him down
+##   again (a ring shows it).
+## - Knockdowns close together get shorter (KNOCKDOWN_FADE each, never under MIN_KNOCKDOWN);
+##   it wears off at a step per FATIGUE_DECAY seconds.
+## Earned staggers (a move of his gone wrong, a dodged chain, lightning, a fall, frost) still
+## land in full, steady or not.
+const STEADY_TIME := 3.0
+const KNOCKDOWN_FADE := 0.65
+const MIN_KNOCKDOWN := 0.5
+const FATIGUE_DECAY := 8.0
+var steady_t := 0.0
+var knockdown_fatigue := 0.0
+var _down := false
+var _down_left := 0.0
+var _earned_next := false
+var _steady_said := 0.0
 ## The move in progress ("" for none) and each move's cooldown.
 var move := ""
 var cds := {}
@@ -173,8 +194,11 @@ func apply_knockback(impulse: Vector2, stun: float, impact: bool = false) -> voi
 		_shrug("BRACED")
 
 ## Thrown off balance by a move gone wrong: `t` seconds wide open.
-func stagger(t: float, text: String = "STAGGERED") -> void:
+func stagger(t: float, text: String = "STAGGERED", earned: bool = true) -> void:
 	if state == State.DYING:
+		return
+	if not earned and steady_t > 0.0 and not _down:
+		_say_steady()
 		return
 	_cancel_move()
 	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), text, Color(0.75, 0.85, 1.0))
@@ -182,17 +206,23 @@ func stagger(t: float, text: String = "STAGGERED") -> void:
 	knock_velocity = Vector2.ZERO
 	set_deferred("collision_mask", L.ENEMY_WALK_MASK)
 	stun_duration = t
+	if earned:
+		_earned_next = true
 	_set_state(State.STUNNED)
 
 ## Lightning can't reach a boss that's out of the fight (climbing out of a pit, under water).
 func shock(stun: float, dmg: int = 1) -> void:
 	if invulnerable or move == "climb":
 		return
+	_earned_next = true   # Lightning is earned.
 	super.shock(stun, dmg)
+	_earned_next = false
 
 ## Frostglass only holds a boss for a moment.
 func freeze(t: float) -> void:
+	_earned_next = true
 	super.freeze(minf(t, 1.0))
+	_earned_next = false
 
 ## Wasps bother a boss, briefly.
 func confuse(t: float) -> void:
@@ -284,6 +314,7 @@ func _do_climb(_delta: float) -> void:
 		collision_mask = L.ENEMY_WALK_MASK
 		# Winded from the climb: a short chance to send him straight back down.
 		stun_duration = 1.0
+		_earned_next = true   # Winded from the climb: earned by putting him in.
 		_set_state(State.STUNNED)
 		_after_climb()
 
@@ -365,13 +396,56 @@ func _cancel_move() -> void:
 func _set_state(s: State) -> void:
 	if s == State.KNOCKED or s == State.STUNNED or s == State.DYING:
 		_cancel_move()
+	_knockdown_rules(s)
 	super._set_state(s)
+
+## See "No stun-locking a boss" above.
+func _knockdown_rules(s: State) -> void:
+	var earned := _earned_next
+	_earned_next = false
+	var down_now := s == State.STUNNED or s == State.KNOCKED
+	if down_now and not _down:
+		# A new knockdown.
+		if s == State.STUNNED:
+			if steady_t > 0.0 and not earned:
+				stun_duration = 0.0   # Steady: he shrugs it off.
+				_say_steady()
+				return
+			if not earned:
+				stun_duration = maxf(stun_duration * pow(KNOCKDOWN_FADE, knockdown_fatigue), MIN_KNOCKDOWN)
+			_down = true
+			_down_left = stun_duration
+		else:
+			_down = true
+			_down_left = maxf(stun_duration, 1.0)
+	elif down_now and _down and s == State.STUNNED:
+		# Still the same knockdown: it can't run longer than it has left (earned ones excepted).
+		if earned:
+			_down_left = maxf(_down_left, stun_duration)
+		else:
+			stun_duration = minf(stun_duration, maxf(_down_left, 0.05))
+	elif not down_now and _down and s != State.DYING:
+		# Back on his feet.
+		_down = false
+		steady_t = STEADY_TIME
+		knockdown_fatigue += 1.0
+
+func _say_steady() -> void:
+	if _steady_said > 0.0:
+		return
+	_steady_said = 0.8
+	Fx.popup(self, global_position + Vector2(0, -_sprite_height() - 8), "STEADY", Color(0.85, 0.85, 0.75))
 
 # --- Main loop ---------------------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
 	if state == State.DYING:
 		return
+	steady_t = maxf(steady_t - delta, 0.0)
+	_steady_said = maxf(_steady_said - delta, 0.0)
+	knockdown_fatigue = maxf(knockdown_fatigue - delta / FATIGUE_DECAY, 0.0)
+	if _down:
+		_down_left -= delta
 	for k in cds.keys():
 		cds[k] = maxf(cds[k] - delta, 0.0)
 	_pain_cd = maxf(_pain_cd - delta, 0.0)

@@ -105,7 +105,7 @@ func _break_poise(amount: float) -> void:
 	if poise <= 0.0:
 		poise = 0.0
 		Sfx.ui(self, "crowd_ooh", -4.0)
-		stagger(STAGGER_TIME, "POISE BROKEN!")
+		stagger(STAGGER_TIME, "POISE BROKEN!", false)   # Spammable: steady holds it off.
 
 func shock(stun: float, dmg: int = 1) -> void:
 	if invulnerable or move == "climb" or state == State.DYING:

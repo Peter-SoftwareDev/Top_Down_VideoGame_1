@@ -593,6 +593,7 @@ func _run() -> void:
 	await _memory_caps()
 	await _gamepad()
 	await _procedural_floor()
+	await _boss_stunlock()
 	await _ambience()
 	await _armour_pieces()
 	await _heavy_armour_boards()
@@ -4411,6 +4412,52 @@ func _procedural_floor() -> void:
 	scene._load_floor(0)
 	await _step(4)
 	_check("...and with the switch off, the hand-made floor is back", not scene.level.has_meta("layout"))
+
+## No stun-locking a boss: a flurry while he's down doesn't keep him down, then he's steady for a
+## moment, and knockdowns close together get shorter. Earned staggers still land.
+func _boss_stunlock() -> void:
+	await _fresh()
+	Engine.time_scale = 1.0
+	var p = scene.get_node("Player")
+	p.god = true
+	var b: Node = _boss("res://scripts/Gaolwarden.gd", Vector2(1250, 260))
+	await _step(4)
+	b.stagger(1.5, "TEST")
+	var down := 0
+	for i in 240:
+		if i % 10 == 0 and b.state == b.State.STUNNED:
+			b.apply_knockback(Vector2.RIGHT.rotated(i * 0.7) * 300.0, 1.2)   # A flurry of kicks.
+		await physics_frame
+		if b.state == b.State.STUNNED or b.state == b.State.KNOCKED:
+			down += 1
+		elif down > 0:
+			break
+	_check("a flurry of kicks on a staggered boss doesn't keep him down (1.5 s stagger, plus his last slide)", down <= 135, down)
+	_check("...back up, he's steady for a moment", b.steady_t > 2.0, b.steady_t)
+	b.apply_knockback(Vector2.RIGHT * 600.0, 1.2, true)
+	b._set_state(b.State.STUNNED)
+	await physics_frame
+	_check("...and while steady, kicks and slams don't knock him down again", b.state != b.State.STUNNED or b.stun_duration <= 0.05, [b.state, b.stun_duration])
+	b.stagger(1.0, "EARNED")
+	_check("...but an earned stagger (a move of his gone wrong) still lands", b.state == b.State.STUNNED and b.stun_duration >= 1.0, b.stun_duration)
+	await _free_enemies()
+	# The Pit Master's poise: spammable, so it waits out his steadiness, and breaks for less each time.
+	var pm: Node = _boss("res://scripts/PitMaster.gd", Vector2(1250, 260))
+	await _step(4)
+	pm.poise = 0.1
+	pm._break_poise(1.0)
+	var first: float = pm.stun_duration
+	pm.steady_t = 0.0
+	pm._set_state(pm.State.ALERT)
+	pm.steady_t = 0.0
+	pm.poise = 0.1
+	pm._break_poise(1.0)
+	var second: float = pm.stun_duration
+	pm._set_state(pm.State.ALERT)
+	pm.poise = 0.1
+	pm._break_poise(1.0)
+	_check("knockdowns close together get shorter; steady, his poise won't break at all", second < first * 0.8 and pm.state != pm.State.STUNNED, [first, second, pm.state])
+	await _free_enemies()
 
 func _guard_arms() -> void:
 	MainScript.use_test_room = false

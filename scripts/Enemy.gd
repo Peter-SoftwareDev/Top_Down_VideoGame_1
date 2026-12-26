@@ -1360,6 +1360,10 @@ func _draw_overlay() -> void:
 			var p1 := p0 + Vector2.from_angle(a + randf_range(-0.8, 0.8)) * 10.0
 			var p2 := p1 + Vector2.from_angle(a + randf_range(-0.8, 0.8)) * 8.0
 			o.draw_polyline(PackedVector2Array([p0, p1, p2]), Color(0.56, 0.88, 0.78, 0.9), 1.5)
+	# A boss back on his feet and steady (see Boss.gd: no stun-locking): a faint ring.
+	var st_t = get("steady_t")
+	if st_t != null and float(st_t) > 0.0 and state != State.DYING:
+		o.draw_arc(Vector2(0, 2), radius + 10.0, 0.0, TAU, 28, Color(0.92, 0.9, 0.75, 0.4 * minf(float(st_t), 1.0)), 2.0)
 	if elite != "" and state != State.DYING:
 		var ec: Color = ELITES[elite].color
 		o.draw_arc(Vector2(0, 2), radius + 5.0, 0.0, TAU, 20, Color(ec, 0.75), 2.0)
