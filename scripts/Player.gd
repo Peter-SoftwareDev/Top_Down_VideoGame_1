@@ -135,6 +135,71 @@ var _smash := {}
 var combo_step := 0
 ## Combat branch: the weapon in hand, and upgrades taken (id -> times taken).
 var weapon := "rusty"
+
+## --- Origins: who you were before the Drop (picked on the menu, before a run) -------------
+## The Brawler: no weapons ever (the racks sell him throwables), bare fists that knock men off
+## their feet, more health, a harder kick; kick while holding a man to SUPLEX him (he's hurt and
+## everyone round him floored); a man held up in front of you takes the blows meant for you;
+## a man you throw floors whoever he hits; 6 throws a man before NO GRIP, not 4. His own tree,
+## GRAPPLE, stands in for CROWD.
+const ORIGINS := {
+	"fighter": {"name": "Pit Fighter", "icon": "sword", "chips": [["sword", "Any weapon"], ["boot", "Kick"], ["hands", "Grab"]]},
+	"brawler": {"name": "Brawler", "icon": "fist", "chips": [["fist", "Fists only"], ["heart", "+2"], ["hands", "Suplex"], ["shield", "Human shield"]]},
+}
+static var chosen_origin := "fighter"   # Set by the menu; read when a run starts.
+var origin_id := "fighter"
+const SUPLEX_RING := 75.0
+
+func is_brawler() -> bool:
+	return origin_id == "brawler"
+
+## At the start of a run (after Main's weak start): the chosen origin's kit.
+func apply_origin(id: String) -> void:
+	origin_id = id if ORIGINS.has(id) else "fighter"
+	if is_brawler():
+		owned = ["fists"]
+		weapon = "fists"
+		max_health += 2
+		health = max_health
+		kick_force *= 1.15
+		health_changed.emit(health, max_health)
+
+## Throws a man takes before he's wise to it (Enemy.thrown: NO GRIP).
+func max_throws() -> int:
+	return (6 + 2 * int(upgrades.get("grapplers", 0))) if is_brawler() else 4
+
+## How much longer than usual you can hold a man before he struggles free.
+func grip_mult() -> float:
+	if upgrades.has("ironclinch"):
+		return 1000.0
+	return (1.25 if is_brawler() else 1.0) + 0.4 * int(upgrades.get("grip", 0))
+
+func throw_mult() -> float:
+	return (1.4 if upgrades.has("heave") else 1.0) * pow(1.06, int(upgrades.get("grapplemastery", 0)))
+
+## Kick while holding a man (the Brawler): slam him down at your feet. He's hurt, and everyone
+## close is knocked off their feet.
+func suplex() -> void:
+	var e := held
+	if e == null or not is_instance_valid(e):
+		return
+	held = null
+	var pile := upgrades.has("piledriver")
+	_swing("heave", 0.3, "heave")
+	Sfx.play(self, "slam", Vector2.INF, -2.0, 0.9)
+	Fx.popup(self, global_position + Vector2(0, -50), "PILEDRIVER!" if pile else "SUPLEX!", Color(1.0, 0.8, 0.45))
+	var at: Vector2 = e.global_position
+	var ring := SUPLEX_RING * (1.4 if pile else 1.0)
+	Fx.ring(self, at, ring, Color(0.9, 0.8, 0.6, 0.8))
+	e.suplexed(self, 3 if pile else 2)
+	for o in get_tree().get_nodes_in_group("enemy"):
+		if o == e or o.is_dying() or not o.has_method("unsettle"):
+			continue
+		if o.global_position.distance_to(at) <= ring:
+			o.unsettle(99.0, (o.global_position - at).normalized())
+	add_shake(7.0)
+	kick_camera(aim, 6.0)
+	Fx.hitstop(self, STOP_HEAVY, 0.05)
 var upgrades := {}
 ## Capstones you may take: one per boss beaten (UpgradeTree.capstone_slots; Main sets it).
 var capstone_slots := 0
@@ -222,7 +287,7 @@ const HEAVY_RECOVERY := 0.2
 const WHIFF_RECOVERY := 0.06
 ## How much a blow unsettles (see Enemy.gd, footing): a light cut 1, a chain's end 2, a full
 ## heavy 4, times the weapon's weight.
-const FOOT_MULT := {"maul": 2.0, "skillet": 1.5, "flail": 1.5, "pike": 1.2}
+const FOOT_MULT := {"maul": 2.0, "skillet": 1.5, "flail": 1.5, "pike": 1.2, "fists": 1.6}
 const KICK_FOOT := 1.0
 var _press_t := -1.0
 var _charge := 0.0
@@ -563,6 +628,8 @@ func _physics_process(delta: float) -> void:
 				_kick_hold = -1.0
 				use_secondary()
 				_kick_power = 1.0
+		elif Input.is_action_just_pressed("secondary") and not menu_open and held != null and is_brawler():
+			suplex()
 		elif Input.is_action_just_pressed("secondary") and not menu_open and not is_holding():
 			use_secondary()
 	move_and_slide()
@@ -1366,7 +1433,8 @@ func _find_grab() -> Node:
 	var pools := [get_tree().get_nodes_in_group("enemy"), get_tree().get_nodes_in_group("grabbable"), get_tree().get_nodes_in_group("crate")]
 	for pool: Array in pools:
 		for n in pool:
-			if n.is_in_group("enemy") and not (n.has_method("grabbable") and n.grabbable()):
+			if n.is_in_group("enemy") and not (n.has_method("grabbable") and (n.grabbable() \
+					or (upgrades.has("titangrip") and n.has_method("titan_grabbable") and n.titan_grabbable()))):
 				continue
 			if n.is_in_group("crate") and n.is_dying():
 				continue
@@ -1391,12 +1459,41 @@ func _grip_refused() -> void:
 			Sfx.play(self, "hit_blunt", Vector2.INF, -10.0, 1.3)
 			return
 
+## The Brawler's human shield: a blow from in front of you lands on the man you're holding up.
+func _shielded_by_held(from_pos: Vector2) -> bool:
+	if not is_brawler() or held == null or not is_instance_valid(held) or held.is_dying():
+		return false
+	var to := from_pos - global_position
+	return to.length() < 1.0 or absf(aim.angle_to(to)) <= deg_to_rad(75.0)
+
+## Headbutt (GRAPPLE): reach for a man still on his feet and knock him off them.
+var _headbutt_cd := 0.0
+func _headbutt() -> bool:
+	if not upgrades.has("headbutt") or Time.get_ticks_msec() / 1000.0 < _headbutt_cd:
+		return false
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if e.is_dying() or not e.has_method("unsettle") or float(e.get("footing_max")) <= 0.0:
+			continue
+		if _in_arc(e, GRAB_REACH, 120.0):
+			_headbutt_cd = Time.get_ticks_msec() / 1000.0 + 1.5
+			_swing("shove", 0.18, "grab")
+			e.take_damage(1, "blade", false)
+			if not e.is_dying():
+				e.unsettle(99.0, aim)
+			Fx.popup(e, e.global_position + Vector2(0, -40), "HEADBUTT", Color(1.0, 0.75, 0.5))
+			Sfx.play(self, "hit_blunt", Vector2.INF, -2.0, 0.85)
+			add_shake(3.0)
+			return true
+	return false
+
 ## Grab what's in front of you. True if you took hold of something.
 func try_grab() -> bool:
 	if is_holding() or is_dead:
 		return false
 	var t := _find_grab()
 	if t == null:
+		if _headbutt():
+			return false
 		_grip_refused()
 		return false
 	_swing("grab", 0.2, "grab")
@@ -1425,7 +1522,7 @@ func throw_held() -> void:
 	if held != null:
 		var e := held
 		held = null
-		e.thrown(aim * THROW_FORCE)
+		e.thrown(aim * THROW_FORCE * throw_mult())
 		add_shake(3.0)
 		kick_camera(aim, 5.0)
 	else:
@@ -1631,7 +1728,7 @@ func _slash() -> void:
 	var chain_end := hits >= 2 and step == hits - 1
 	st = st.duplicate()
 	st["sloppy"] = _swing_sloppy
-	st["foot"] = (2.0 if chain_end else 1.0) * float(FOOT_MULT.get(weapon, 1.0))
+	st["foot"] = (2.0 if chain_end else 1.0) * float(FOOT_MULT.get(weapon, 1.0)) * (1.0 + 0.5 * int(upgrades.get("knuckles", 0)) if weapon == "fists" else 1.0)
 	if chain_end and st.get("finisher_breaks", false):
 		st["foot"] = 99.0   # Sword: a clean chain's last cut takes his footing.
 	_swing_sloppy = false
@@ -2048,6 +2145,11 @@ func _light_arrow(delta: float) -> void:
 func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 	if is_dead or invuln > 0.0 or dodge_time > 0.0 or god:
 		return
+	if _shielded_by_held(from_pos):
+		held.take_damage(amount, "friendly", false)
+		Fx.popup(held, held.global_position + Vector2(0, -40), "SHIELD", Color(0.85, 0.85, 0.75))
+		Sfx.play(self, "hit_blunt", Vector2.INF, -4.0, 0.8)
+		return
 	amount += extra_hurt
 	if armor > 0:
 		amount = _soak(amount, global_position - from_pos)
@@ -2283,6 +2385,15 @@ const STEEL := Color(0.82, 0.84, 0.9)
 func _draw_weapon(o: CanvasItem, hand: Vector2, wd: Vector2, ext: float, alpha: float) -> void:
 	var side := wd.orthogonal()
 	match weapon:
+		"fists":
+			# Two taped fists up in a guard; the lead one shoots out with a punch.
+			# (The overlay is drawn unlit: muted tones, or they glow against the shaded body.)
+			var skin := Color(0.5, 0.37, 0.29, alpha)
+			var tape := Color(0.62, 0.58, 0.5, alpha)
+			for k in [-1.0, 1.0]:
+				var f: Vector2 = hand + wd * (RADIUS * 0.55 + (maxf(ext, 0.0) * 0.6 if k > 0.0 else 0.0)) + side * k * 4.0
+				o.draw_circle(f, 2.6, skin)
+				o.draw_arc(f, 2.6, 0.0, TAU, 10, tape, 1.0)
 		"maul":
 			o.draw_line(hand + wd * 2.0, hand + wd * (RADIUS + 12.0 + ext), Color(WOOD, alpha), 3.0)
 			var head := hand + wd * (RADIUS + 12.0 + ext)

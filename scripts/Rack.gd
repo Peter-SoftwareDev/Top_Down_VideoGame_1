@@ -40,8 +40,16 @@ var _lamp: PointLight2D
 ## The icon, price and glow: drawn unshaded, so they read even in the dark.
 var _sign: Node2D
 
+## The Brawler never takes up a weapon: his weapon racks hold throwables instead.
+const BRAWLER_STOCK := ["grease", "firepot", "frostglass", "wasps"]
+
 func _ready() -> void:
 	add_to_group("rack")
+	if kind == "weapon" and load("res://scripts/Player.gd").chosen_origin == "brawler" \
+			and not Arsenal.is_throwable(item):
+		kind = "item"
+		item = BRAWLER_STOCK[absi(hash(String(name) + str(position))) % BRAWLER_STOCK.size()]
+		price = 0
 	z_index = 0   # Above the floor (which draws at 0, first), below characters.
 	if price <= 0:
 		price = default_price()

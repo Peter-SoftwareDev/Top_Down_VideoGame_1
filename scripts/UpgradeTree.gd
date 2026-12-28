@@ -98,6 +98,34 @@ const TREES := [
 	]},
 ]
 
+## The Brawler's own tree (Player.ORIGINS): it stands in for CROWD (ORIGIN_TREES).
+const GRAPPLE := {"title": "GRAPPLE", "sub": "grabs and throws", "nodes": [
+	{"id": "grip", "name": "Iron grip", "desc": "Hold a guard 40% longer per rank.", "price": [120, 200], "ranks": 2, "tier": 1},
+	{"id": "knuckles", "name": "Hard knuckles", "desc": "Punches knock guards off their feet 50% faster per rank.", "price": [150, 260], "ranks": 2, "tier": 1},
+	{"fork": [
+		{"id": "heave", "name": "Heave", "desc": "Throws fly 40% harder.", "price": 340, "tier": 2},
+		{"id": "bowling", "name": "Bowling", "desc": "A guard you throw hurts everyone he hits for 2.", "price": 340, "tier": 2}]},
+	{"id": "grapplers", "name": "Old tricks", "desc": "+2 throws a guard before NO GRIP, per rank.", "price": [300, 450], "ranks": 2, "tier": 3},
+	{"fork": [
+		{"id": "piledriver", "name": "Piledriver", "desc": "Suplex hits for 3 and floors a wider ring.", "price": 450, "tier": 3},
+		{"id": "headbutt", "name": "Headbutt", "desc": "Grab at a guard on his feet: a headbutt knocks him off them.", "price": 450, "tier": 3}]},
+	{"fork": [
+		{"id": "titangrip", "name": "Titan grip", "desc": "NEW: grab guards straight off their feet (never bosses).", "price": 750, "tier": 4, "capstone": true},
+		{"id": "rampage", "name": "Rampage", "desc": "NEW: throw a guard into another, or a wall, and get a kick charge back.", "price": 750, "tier": 4, "capstone": true}]},
+	{"id": "ironclinch", "name": "Iron clinch", "desc": "Guards you hold never break free.", "price": 900, "tier": 5},
+	{"id": "grapplemastery", "name": "Grapple mastery", "desc": "+6% throw force per rank. No limit.", "price": {"base": 500, "step": 200}, "ranks": 99, "repeat": true, "tier": 5},
+]}
+## Origin: [index in TREES it replaces, its tree].
+const ORIGIN_TREES := {"brawler": [2, GRAPPLE]}
+
+## The four trees this player sees (an origin swaps one for its own).
+static func trees_for(p: Node) -> Array:
+	var out: Array = TREES.duplicate()
+	var o = p.get("origin_id") if p != null else null
+	if o != null and ORIGIN_TREES.has(o):
+		out[ORIGIN_TREES[o][0]] = ORIGIN_TREES[o][1]
+	return out
+
 const GOLD := Color(0.75, 0.62, 0.35)
 const GREEN := Color(0.45, 0.75, 0.45)
 const CAPSTONE := Color(0.85, 0.5, 0.95)
@@ -162,7 +190,7 @@ static func rival_taken(p: Node, id: String) -> bool:
 ## How many forks you hold both sides of.
 static func both_taken(p: Node) -> int:
 	var n := 0
-	for t in TREES:
+	for t in trees_for(p):
 		for step in t.nodes:
 			if step.has("fork") and step.fork.all(func(o: Dictionary) -> bool: return p.upgrades.has(o.id)):
 				n += 1
@@ -171,7 +199,7 @@ static func both_taken(p: Node) -> int:
 ## The capstones you've taken this run.
 static func capstones_taken(p: Node) -> Array:
 	var out := []
-	for t in TREES:
+	for t in trees_for(p):
 		for step in t.nodes:
 			for o in (step.fork if step.has("fork") else [step]):
 				if o.get("capstone", false) and p.upgrades.has(o.id):
@@ -208,7 +236,7 @@ static func _step_taken(p: Node, step: Dictionary) -> bool:
 
 ## Find a tree option by id (for tests and buying).
 static func find_option(id: String) -> Array:
-	for t in TREES:
+	for t in TREES + [GRAPPLE]:
 		for i in t.nodes.size():
 			var step: Dictionary = t.nodes[i]
 			for o in (step.fork if step.has("fork") else [step]):
@@ -291,6 +319,10 @@ func _countdown_text() -> String:
 ## Each upgrade's picture: [base icon, badge icon or "" , badge text]. Badge text ("x2")
 ## is drawn in place of a badge icon.
 const SYMBOLS := {
+	"grip": ["hands", "plus", ""], "knuckles": ["fist", "plus", ""], "heave": ["hands", "arrow", ""],
+	"bowling": ["hands", "skull", ""], "grapplers": ["hands", "", "+2"], "piledriver": ["fist", "arc", ""],
+	"headbutt": ["fist", "star", ""], "titangrip": ["hands", "star", ""], "rampage": ["hands", "boot", ""],
+	"ironclinch": ["hands", "shield", ""], "grapplemastery": ["hands", "plus", ""],
 	"kick1": ["boot", "plus", ""], "hobnails": ["boot", "star", ""], "mule": ["boot", "arrow", ""],
 	"charge": ["boot", "", "+1"], "sweep": ["boot", "arc", ""], "wallslam": ["wall", "star", ""],
 	"chargekick": ["fist", "boot", ""], "earthshaker": ["feet", "arc", ""],
@@ -308,7 +340,7 @@ const SYMBOLS := {
 	"legend": ["crowd", "coin", ""], "fame": ["coin", "plus", "+6%"],
 	"stormheart": ["flame", "boot", "+1"], "elementalist": ["bolt", "coin", "+8%"],
 }
-const TREE_ICON := {"KICK": "boot", "SURVIVE": "heart", "CROWD": "crowd", "ELEMENTS": "flame"}
+const TREE_ICON := {"KICK": "boot", "SURVIVE": "heart", "CROWD": "crowd", "ELEMENTS": "flame", "GRAPPLE": "hands"}
 const TILE := Vector2(58, 50)
 
 var _card_icon: Control
@@ -396,15 +428,16 @@ func _build() -> void:
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(row)
 	# Two trees down each side, the middle left clear so you can see yourself walking about.
-	row.add_child(_tree_column(TREES[0]))
-	row.add_child(_tree_column(TREES[1]))
+	var trees := trees_for(player)
+	row.add_child(_tree_column(trees[0]))
+	row.add_child(_tree_column(trees[1]))
 	var middle := Control.new()
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	middle.size_flags_stretch_ratio = 0.6
 	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(middle)
-	row.add_child(_tree_column(TREES[2]))
-	row.add_child(_tree_column(TREES[3]))
+	row.add_child(_tree_column(trees[2]))
+	row.add_child(_tree_column(trees[3]))
 	row.add_child(_weapon_column())
 
 	# The card: what the tile you're pointing at does, in one line.

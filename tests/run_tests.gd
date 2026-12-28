@@ -594,6 +594,7 @@ func _run() -> void:
 	await _gamepad()
 	await _procedural_floor()
 	await _boss_stunlock()
+	await _brawler()
 	await _ambience()
 	await _armour_pieces()
 	await _heavy_armour_boards()
@@ -4531,6 +4532,50 @@ func _boss_stunlock() -> void:
 	pm._break_poise(1.0)
 	_check("knockdowns close together get shorter; steady, his poise won't break at all", second < first * 0.8 and pm.state != pm.State.STUNNED, [first, second, pm.state])
 	await _free_enemies()
+
+## The Brawler origin: fists only (his weapon racks hold throwables), more health, his own
+## GRAPPLE tree, suplex, the human shield, a thrown man floors whoever he hits, 6 throws.
+func _brawler() -> void:
+	PlayerScript.chosen_origin = "brawler"
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.mouse_aim = false
+	scene.wave_break = 1e9
+	var weapon_racks := 0
+	for r in get_nodes_in_group("rack"):
+		if r.kind == "weapon" and not Arsenal.is_throwable(r.item):
+			weapon_racks += 1
+	_check("the Brawler: bare fists, 2 more health, no weapons on the racks", p.weapon == "fists" and p.owned == ["fists"] and p.max_health == 6 and weapon_racks == 0,
+		[p.weapon, p.owned, p.max_health, weapon_racks])
+	var titles: Array = load("res://scripts/UpgradeTree.gd").trees_for(p).map(func(t): return t.title)
+	_check("...his GRAPPLE tree stands in for CROWD", titles == ["KICK", "SURVIVE", "GRAPPLE", "ELEMENTS"], titles)
+	_check("...and a man takes 6 throws before NO GRIP, not 4", p.max_throws() == 6)
+	p.aim = Vector2.RIGHT
+	var home: Vector2 = p.global_position
+	var g = await _job_dummy("res://scenes/Enemy.tscn", home + Vector2(36, 0), Vector2.LEFT)
+	var other = await _job_dummy("res://scenes/Enemy.tscn", home + Vector2(70, 40), Vector2.LEFT)
+	g.health = 10
+	g._lose_footing(Vector2.ZERO, false)
+	g.global_position = home + Vector2(36, 0)
+	_check("...he grabs a man off his feet", p.try_grab() and p.held == g)
+	var hp0: int = p.health
+	p.invuln = 0.0
+	p.take_damage(2, p.global_position + Vector2(80, 0))
+	var g_after: int = g.health
+	_check("...a blow from in front lands on the man he holds (human shield)", p.health == hp0 and g_after < 10, [p.health, g.health])
+	other.global_position = g.global_position + Vector2(20, 30)
+	await _step(1)
+	p.suplex()
+	await _step(2)
+	_check("SUPLEX: he's slammed down hurt, and the man beside him is floored", p.held == null and g.health < g_after and other.off_balance(), [p.held, g.health, other.off_balance()])
+	await _free_enemies()
+	PlayerScript.chosen_origin = "fighter"
+	await _combat_scene()
+	await _step(2)
+	_check("the Pit Fighter keeps the rusty blade and 4 health", scene.player.weapon == "rusty" and scene.player.max_health == 4, [scene.player.weapon, scene.player.max_health])
 
 func _guard_arms() -> void:
 	MainScript.use_test_room = false

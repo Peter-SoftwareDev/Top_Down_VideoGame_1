@@ -320,6 +320,7 @@ func _ready() -> void:
 	player.health = 4
 	player.secondary_max_charges = 1
 	player.charges = 1
+	player.apply_origin("fighter" if tutorial else String(load("res://scripts/Player.gd").chosen_origin))
 	wave_break = 2.0
 	if tutorial:
 		# The guided practice: no waves, nothing can hurt you (Tutorial.gd).
@@ -331,7 +332,10 @@ func _ready() -> void:
 	if level != null:
 		wave_break = FIRST_BREAK
 		_announce_floor()
-		hud.show_message("PIT FIGHTS\nFour floors, five waves each, a boss at the bottom of each.\nEnvironment kills and chains score more.", true)
+		if player.is_brawler():
+			hud.show_message("THE BRAWLER\nNo weapons: punch them off their feet, grab and throw.\nKick while holding a man: SUPLEX. He shields you from the front.", true)
+		else:
+			hud.show_message("PIT FIGHTS\nFour floors, five waves each, a boss at the bottom of each.\nEnvironment kills and chains score more.", true)
 	else:
 		hud.show_message("PIT FIGHTS\nSurvive the waves. Environment kills and chains score more.")
 
