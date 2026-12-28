@@ -4404,6 +4404,31 @@ func _gamepad() -> void:
 	rt.call(0.1)
 	await process_frame
 	_check("the attack trigger: a light touch does nothing, half a pull attacks, easing off a little keeps it held", not light_touch and pulled and eased and not Input.is_action_pressed("primary"), [light_touch, pulled, eased])
+	# On a pad: the trigger swings the moment it's pulled; RB holds for a heavy blow.
+	PlayerScript.using_pad = true
+	var mel: Node = scene.get_node("Player")
+	mel.primary_cd = 0.0
+	mel.open_t = 0.0
+	Input.action_press("primary")
+	await physics_frame
+	await physics_frame
+	var swung_at_once: bool = mel.primary_cd > 0.0
+	Input.action_release("primary")
+	for i in 90:
+		await physics_frame
+	mel.primary_cd = 0.0
+	mel.open_t = 0.0
+	Input.action_press("heavy")
+	for i in 20:
+		await physics_frame
+	var winding: float = mel.heavy_ratio()
+	Input.action_release("heavy")
+	await physics_frame
+	await physics_frame
+	_check("on a pad, the trigger cuts at once and RB winds up a heavy blow", swung_at_once and winding > 0.3 and mel.primary_cd > 0.0, [swung_at_once, winding, mel.primary_cd])
+	PlayerScript.using_pad = false
+	for i in 90:
+		await physics_frame
 	# A cut with the stick at rest goes to the guard beside you, not where you last walked.
 	await _free_enemies()
 	PlayerScript.using_pad = true

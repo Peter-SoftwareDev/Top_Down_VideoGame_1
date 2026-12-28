@@ -213,7 +213,6 @@ const STOP_PARRY := 0.16
 ## A chain's last hit and a heavy blow leave you OPEN for a moment (no attacking; a dodge
 ## still cancels it), and so does a blow that hits nothing. They pounce on openings.
 const TAP_TIME := 0.16
-const PAD_TAP_TIME := 0.24   # A trigger takes longer to let go than a mouse button.
 const HEAVY_CHARGE := 0.45
 const HEAVY_SLOW := 0.5
 const CHAIN_WINDOW := 0.3
@@ -1459,8 +1458,36 @@ func drop_held() -> void:
 # --- Committed attacks ---------------------------------------------------------------
 
 ## Tap for light blows in rhythm, hold for a heavy one (see TAP_TIME).
+## On a pad a light blow goes the moment you pull the trigger (no waiting to see if it's a hold),
+## and heavy blows have a button of their own (RB, "heavy"): hold to wind up, let go to strike.
+func _pad_melee_input(delta: float) -> void:
+	if Input.is_action_just_pressed("primary"):
+		_cancel_attack_input()
+		press_light()
+	if Input.is_action_just_pressed("heavy"):
+		_press_t = 0.0
+		_charge = 0.0
+	elif _press_t >= 0.0 and Input.is_action_pressed("heavy"):
+		_press_t += delta
+		if primary_cd <= 0.0 and not is_dead and shocked <= 0.0:
+			var was := _charge
+			_charge = minf(_charge + delta, HEAVY_CHARGE)
+			if was < HEAVY_CHARGE and _charge >= HEAVY_CHARGE:
+				Fx.ring(self, global_position, 30.0, Color(1.0, 0.95, 0.8, 0.9))
+				Sfx.play(self, "ui", Vector2.INF, -8.0, 1.8)
+	elif _press_t >= 0.0:
+		var charged := _charge
+		_cancel_attack_input()
+		heavy_blow(maxf(charged, 0.05) / HEAVY_CHARGE)   # A quick tap: a light-wound heavy.
+	if _queued and primary_cd <= 0.0:
+		_queued = false
+		_light_now()
+
 func _melee_input(delta: float) -> void:
-	var tap := PAD_TAP_TIME if using_pad else TAP_TIME
+	if using_pad:
+		_pad_melee_input(delta)
+		return
+	var tap := TAP_TIME
 	if Input.is_action_just_pressed("primary"):
 		_press_t = 0.0
 		_charge = 0.0

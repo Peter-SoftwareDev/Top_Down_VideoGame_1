@@ -72,7 +72,7 @@ func _ready() -> void:
 		grid.add_child(b)
 		grid.add_child(_label(_pad_label(action), 14, Color(0.7, 0.68, 0.62)))
 	# The fixed ones: aiming, weapons, pause.
-	for fixed in [["bow", "Aim", "Mouse", "Right stick"], ["sword", "Switch weapon", "1-9, wheel", "LB / RB, D-pad left / right"],
+	for fixed in [["bow", "Aim", "Mouse", "Right stick"], ["sword", "Heavy blow", "Hold attack", "RB (hold)"], ["sword", "Switch weapon", "1-9, wheel", "D-pad left / right"],
 			["", "Pause", "Esc", "Start  (B: back)"]]:
 		grid.add_child(_icon(fixed[0]))
 		grid.add_child(_label(fixed[1], 15, Color(0.88, 0.86, 0.8), HORIZONTAL_ALIGNMENT_LEFT))
