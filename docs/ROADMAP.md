@@ -151,7 +151,15 @@ just waiting to die" moment: always a goal.
 **Questions:** What are the goals past wave 20 (bosses, places, build-defining finds)? Does it end,
 or go on forever? What makes the player feel strong *and* tested?
 
-**Next:** play waves 30-40. After Oswin (35) there are no more bosses: decide what comes then, with item 10.
+**The ending (the user's idea, 2026-12-31):** Oswin Garrow is the last enemy you should fight.
+Killing him sets off relentless, endless waves; a new place opens up, and you run through it to
+escape, to the outside world or into the Rift.
+
+**Proposed, not decided:** the men never stop coming, so standing to fight always loses; a one-way
+run through a new place, using the room to slow them; a fork near the end, out or into the Rift,
+each its own ending. What the endings mean waits on item 1.
+
+**Next:** agree the shape of the escape, then a gray-box of it to play.
 
 ## 7. Foley
 
@@ -213,7 +221,8 @@ purpose. So the trees stay plannable; the variety comes from elsewhere.
    different fight (`RunDraw.gd`).
 
 **Still ideas (names are placeholders):**
-4. **A vow at the start:** 1 of 3 opening kits, each with a strength and a cost.
+4. **A vow at the start** (on hold, the user's call 2026-12-31): 1 of 3 opening kits, each with a
+   strength and a cost. Origins (main fba9c0b) now cover part of this: fit the vows round them.
 5. **Commit to two trees:** only two of the four go to the bottom. (Risk: coin runs out of uses
    sooner, against item 6.)
 6. **Routes:** the cage offers two ways down, showing the danger and the prize. Waits on item 4.
@@ -234,3 +243,4 @@ different enough? Then more relics, and vows. The relic and band names wait on i
 - 2026-12-24: item 4: the Holding Cells built from sections in the game, behind an Options switch (gray-box).
 - 2026-12-24: item 4: the Holding Cells' generated floors get their art (the art chat's section kit), the Treadwheel landmark on every floor, doorway and cap dressing.
 - 2026-12-25: item 6: late-game fixes: Oswin's ward, harder blows with the heat, a bounty for the Pit Master, forks open after wave 30.
+- 2026-12-31: item 6: the ending is Oswin, then an escape (the user's idea); a shape for it proposed. Item 10: vows on hold.
