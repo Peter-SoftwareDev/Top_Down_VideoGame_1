@@ -84,15 +84,23 @@ def rock_cut(h, w, seed=1):
     return alb, height, np.zeros((h, w, 3))
 
 # --- 2. Dressed slabs: imperial paving in uneven courses ---------------------------------
-def dressed_slabs(h, w, seed=2):
+def dressed_slabs(h, w, seed=2, scale=1.0, worn=0.0):
+    """Paving in uneven courses. scale shrinks the slabs (1.0 = the imperial paving's great
+    slabs; the Holding Cells use about 0.4: flagstones a stride across, at the figures' scale).
+    worn (0..1) varies the slabs more (a darker one, a paler one, trodden smooth), fills the
+    joints with grime rather than black, and dirties the floor in drifts."""
     YY, XX = grid(h, w)
     r = random.Random(seed)
+    k = scale
     wx = XX + (fbm(h, w, 40, 2, seed + 1) - 0.5) * 3   # slabs have shifted over the centuries
     wy = YY + (fbm(h, w, 40, 2, seed + 2) - 0.5) * 3
     height = np.full((h, w), 0.5); tone = np.zeros((h, w)); edge = np.full((h, w), 99.0)
     y = -r.randint(0, 20)
     while y < h + 40:
-        ch = r.choice([r.randint(26, 40), r.randint(40, 58), r.randint(58, 80)])
+        if k >= 0.8:
+            ch = r.choice([r.randint(26, 40), r.randint(40, 58), r.randint(58, 80)])
+        else:   # flagstones: courses between one and two strides, no strips of tiny stones
+            ch = int(r.choice([r.randint(36, 46), r.randint(42, 56), r.randint(50, 64)]) * k)
         x = -r.randint(0, 40)
         while x < w + 60:
             # Mostly squarish slabs, sometimes long ones: paving, not brickwork.
@@ -103,23 +111,31 @@ def dressed_slabs(h, w, seed=2):
                 m = (bx >= x) & (bx < x + sw) & (by >= y) & (by < y + ch)
                 ex = np.minimum(bx - x, x + sw - bx); ey = np.minimum(by - y, y + ch - by)
                 e = np.minimum(ex, ey)
-                corner = np.hypot(np.maximum(4 - ex, 0), np.maximum(4 - ey, 0))   # chipped corners
-                e = np.where(corner > 0, np.minimum(e, 4 - corner), e)
+                cr = max(2.0, 4 * k)
+                corner = np.hypot(np.maximum(cr - ex, 0), np.maximum(cr - ey, 0))   # chipped corners
+                e = np.where(corner > 0, np.minimum(e, cr - corner), e)
                 sink = r.uniform(-0.12, 0.08); sx_, sy_ = r.uniform(-0.002, 0.002), r.uniform(-0.002, 0.002)
                 height[ys, xs] = np.where(m, 0.5 + sink + (bx - x) * sx_ + (by - y) * sy_, height[ys, xs])
                 tone[ys, xs] = np.where(m, r.random(), tone[ys, xs])
                 edge[ys, xs] = np.where(m, e, edge[ys, xs])
             x += sw
         y += ch
-    joint = edge < 1.3 + fbm(h, w, 20, 2, seed + 3) * 1.2
-    bevel = np.clip(edge / 4.0, 0, 1)
+    joint = edge < (1.3 + fbm(h, w, 20, 2, seed + 3) * 1.2) * (1.0 if k >= 0.8 else 0.75)
+    bevel = np.clip(edge / max(2.0, 4.0 * k), 0, 1)
     height = np.where(joint, 0.1, height + bevel * 0.15)
     macro = fbm(h, w, 120, 2, seed + 4)
-    t = np.clip(tone * 0.35 + macro * 0.5 + bevel * 0.1, 0, 1)
+    t = np.clip(tone * (0.35 + 0.3 * worn) + macro * 0.5 + bevel * 0.1, 0, 1)
     alb = mix(col("stone2"), col("stone4"), t)
     alb = mix(alb, col("stone5"), bevel * 0.12)
-    alb = np.where(joint[..., None], col("stone1") * 0.7 + col("stone0") * 0.3, alb)
-    crack = cracks(h, w, seed + 10, joint, int(w * h / 4000))
+    if worn > 0:
+        # Trodden smooth along the ways people walk; grime drifts in the low places.
+        tread = fbm(h, w, 70, 3, seed + 14)
+        alb = mix(alb, col("stone5"), np.clip(tread - 0.62, 0, 1) * 1.2 * worn)
+        drift = np.clip(0.42 - fbm(h, w, 45, 3, seed + 15), 0, 1) * 2.2 * worn
+        alb = mix(alb, col("stone1") * 0.6 + col("wood0") * 0.4, np.clip(drift, 0, 0.55))
+    jcol = col("stone1") * 0.7 + col("stone0") * 0.3 if worn <= 0 else col("stone1") * 0.8 + col("wood0") * 0.2
+    alb = np.where(joint[..., None], jcol, alb)
+    crack = cracks(h, w, seed + 10, joint, int(w * h / 4000 * (1.0 if k >= 0.8 else 0.6)))
     alb = np.where(crack[..., None], col("stone0"), alb)
     height = np.where(crack, 0.15, height)
     return alb, height, np.zeros((h, w, 3))

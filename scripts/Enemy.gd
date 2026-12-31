@@ -1108,10 +1108,14 @@ func _do_knocked(delta: float) -> void:
 				knock_hits.append(other)
 				other.apply_knockback(knock_velocity * CHAIN_TRANSFER, 0.4, true)
 				if thrown_t > 0.0 and other.is_in_group("enemy"):
-					# Thrown into his friends: they're bowled over, and it hurts.
-					other.take_damage.call_deferred(1, "crush", false)
+					# Thrown into his friends: they're bowled over, and it hurts. A brawler's throw
+					# floors them outright (Bowling: and hurts for 2).
+					var brawl: bool = is_instance_valid(thrown_by) and thrown_by.has_method("is_brawler") and thrown_by.is_brawler()
+					var bowl: bool = brawl and thrown_by.upgrades.has("bowling")
+					other.take_damage.call_deferred(2 if bowl else 1, "crush", false)
 					if other.has_method("unsettle"):
-						other.unsettle(2.0, knock_velocity)
+						other.unsettle(99.0 if brawl else 2.0, knock_velocity)
+					_thrown_impact(false)
 				if "knock_hits" in other:
 					other.knock_hits.append(self)
 				knock_velocity *= 0.3
@@ -1121,6 +1125,8 @@ func _do_knocked(delta: float) -> void:
 					Sfx.play(other, "hit_blunt", Vector2.INF, -2.0)
 		elif other is StaticBody2D and speed_before >= WALL_SLAM_SPEED and not slammed and current_t <= 0.0:
 			slammed = true
+			if thrown_t > 0.0:
+				_thrown_impact(true)
 			pending_stun = maxf(pending_stun, WALL_SLAM_STUN)
 			_lose_footing(Vector2.ZERO, false, pending_stun)
 			if crush_t > 0.0 and crush_dmg > 0:
@@ -1133,6 +1139,8 @@ func _do_knocked(delta: float) -> void:
 			if pl != null and "upgrades" in pl and pl.upgrades.has("wallslam"):
 				pending_stun *= 2.0   # Wall slam: down for longer, and it hurts.
 				take_damage.call_deferred(1, "crush", false)
+			if pl != null and pl.has_method("has_relic") and pl.has_relic("stormwall"):
+				preload("res://scripts/Lightning.gd").strike.call_deferred(self, global_position)
 			knock_velocity = knock_velocity.bounce(col.get_normal()) * 0.25
 			Fx.popup(self, global_position + Vector2(0, -28), "SLAM", Color(0.9, 0.9, 0.9))
 			Sfx.play(self, "slam")
@@ -1358,6 +1366,10 @@ func _draw_overlay() -> void:
 			var p1 := p0 + Vector2.from_angle(a + randf_range(-0.8, 0.8)) * 10.0
 			var p2 := p1 + Vector2.from_angle(a + randf_range(-0.8, 0.8)) * 8.0
 			o.draw_polyline(PackedVector2Array([p0, p1, p2]), Color(0.56, 0.88, 0.78, 0.9), 1.5)
+	# A boss back on his feet and steady (see Boss.gd: no stun-locking): a faint ring.
+	var st_t = get("steady_t")
+	if st_t != null and float(st_t) > 0.0 and state != State.DYING:
+		o.draw_arc(Vector2(0, 2), radius + 10.0, 0.0, TAU, 28, Color(0.92, 0.9, 0.75, 0.4 * minf(float(st_t), 1.0)), 2.0)
 	if elite != "" and state != State.DYING:
 		var ec: Color = ELITES[elite].color
 		o.draw_arc(Vector2(0, 2), radius + 5.0, 0.0, TAU, 20, Color(ec, 0.75), 2.0)
@@ -1390,6 +1402,10 @@ func grabbable() -> bool:
 	return hunting and footing_max > 0.0 and state != State.DYING and held_by == null \
 		and (off_balance() or state == State.STUNNED) and no_grip_t <= 0.0
 
+## The Brawler's Titan grip: on his feet will do (still never a boss, or one with no footing).
+func titan_grabbable() -> bool:
+	return hunting and footing_max > 0.0 and state != State.DYING and held_by == null and no_grip_t <= 0.0
+
 ## Off his feet, but he won't be picked up again just now (thrown too often).
 func grip_refused() -> bool:
 	return no_grip_t > 0.0 and state != State.DYING and held_by == null \
@@ -1400,11 +1416,14 @@ const MAX_THROWS := 4
 const THROW_REST := 8.0
 var throws_in_row := 0
 var no_grip_t := 0.0
+var thrown_by: Node = null   # Who threw him last (the Brawler's throws floor whoever he hits).
+var _hold_limit := 2.0
 var _since_thrown := 0.0
 
 func grabbed(by: Node) -> void:
 	held_by = by
 	_held_t = 0.0
+	_hold_limit = hold_time * (float(by.grip_mult()) if by.has_method("grip_mult") else 1.0)
 	off_balance_t = 0.0
 	brace_t = 0.0
 	knock_velocity = Vector2.ZERO
@@ -1436,8 +1455,8 @@ func _be_held(delta: float) -> void:
 	facing = -aim
 	# Held out in front of you towards the screen, he's drawn over you; away from it, behind.
 	z_index = 1 if aim.y > 0.2 else 0
-	_flinch = Vector2.from_angle(_held_t * 25.0) * 2.0 * minf(_held_t / hold_time * 2.0, 1.0)   # Struggling.
-	if _held_t >= hold_time:
+	_flinch = Vector2.from_angle(_held_t * 25.0) * 2.0 * minf(_held_t / _hold_limit * 2.0, 1.0)   # Struggling.
+	if _held_t >= _hold_limit:
 		break_free()
 		return
 	_update_sprite(delta)
@@ -1459,17 +1478,44 @@ func hold_reach() -> float:
 
 ## Thrown: he flies along `impulse`, back on his feet when he lands. Heavy men fly shorter.
 func thrown(impulse: Vector2) -> void:
+	thrown_by = held_by
 	_release()
+	_count_throw()
+	footing = footing_max
+	thrown_t = 1.0
+	_apply_push(impulse * (0.7 if heavy else 1.0), 0.8)
+
+## One more throw (or suplex) in a row: at the thrower's limit he's wise to it for a while.
+func _count_throw() -> void:
 	if _since_thrown > THROW_REST:
 		throws_in_row = 0
 	throws_in_row += 1
 	_since_thrown = 0.0
-	if throws_in_row >= MAX_THROWS:
+	var limit: int = int(thrown_by.max_throws()) if is_instance_valid(thrown_by) and thrown_by.has_method("max_throws") else MAX_THROWS
+	if throws_in_row >= limit:
 		throws_in_row = 0
 		no_grip_t = THROW_REST
-	footing = footing_max
-	thrown_t = 1.0
-	_apply_push(impulse * (0.7 if heavy else 1.0), 0.8)
+
+## Suplexed (the Brawler): slammed down where he's held, hurt, and down a while.
+func suplexed(by: Node, dmg: int) -> void:
+	thrown_by = by
+	_release()
+	_count_throw()
+	take_damage(dmg, "crush", false)
+	if state != State.DYING:
+		footing = footing_max
+		_lose_footing(Vector2.ZERO, false, 1.4)
+	Fx.sparks(self, global_position, Vector2.UP, "blunt")
+
+## A brawler's throw (or Rampage) at work: the man he threw hit something.
+func _thrown_impact(into_wall: bool) -> void:
+	if not is_instance_valid(thrown_by) or not thrown_by.has_method("is_brawler") or not thrown_by.is_brawler():
+		return
+	if thrown_by.upgrades.has("rampage") and thrown_by.charges < thrown_by.secondary_max_charges:
+		thrown_by.charges += 1
+		Fx.popup(thrown_by, thrown_by.global_position + Vector2(0, -46), "RAMPAGE", Color(1.0, 0.7, 0.35))
+	if into_wall:
+		Sfx.play(self, "hit_blunt", Vector2.INF, -6.0, 0.8)
 
 ## He struggles free (or you let go): on his feet, angry. `shove`: he pushes you off him.
 func break_free(shove: bool = true) -> void:
@@ -1884,7 +1930,7 @@ func backstab_bonus() -> int:
 		Temperament.SLY:
 			return 1
 		Temperament.COWARD:
-			return lunge_damage
+			return mini(lunge_damage, 2)
 	return 0
 
 ## Does he want an attack slot? (Cowards only with help; the sly make their own chances.)

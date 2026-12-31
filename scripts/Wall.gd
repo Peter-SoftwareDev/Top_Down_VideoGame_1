@@ -141,17 +141,66 @@ func _draw() -> void:
 		draw_rect(Rect2(f.position, Vector2(f.size.x, 1.0)), Color(0.45, 0.43, 0.47))
 	draw_rect(r, Color(0.07, 0.06, 0.09), false, 1.5)
 
-## A waist-high barricade of piled rubble.
+## A waist-high dry-stone wall: rough blocks laid in courses with no mortar, a short face towards
+## the camera and a few stones fallen at its foot. Same stone as the walls, just lower.
 func _draw_rubble(r: Rect2, rng: RandomNumberGenerator) -> void:
-	draw_rect(r.grow(-1.0), Color(0.18, 0.17, 0.2))
-	var n := int(r.size.x * r.size.y / 60.0)
-	for i in n:
-		var p := r.position + Vector2(rng.randf_range(3.0, r.size.x - 3.0), rng.randf_range(3.0, r.size.y - 3.0))
-		var rad := rng.randf_range(3.0, 6.0)
-		var shade := rng.randf_range(0.0, 1.0)
-		draw_circle(p + Vector2(0, 1), rad, Color(0.1, 0.09, 0.12))
-		draw_circle(p, rad, Color(0.3, 0.28, 0.32).lerp(Color(0.44, 0.41, 0.45), shade))
-		draw_circle(p - Vector2(rad * 0.3, rad * 0.35), rad * 0.4, Color(0.52, 0.49, 0.53, 0.6))
+	var horizontal := r.size.x >= r.size.y
+	var face_h := minf(6.0, r.size.y * 0.3) if r.size.x >= r.size.y * 0.6 else 0.0
+	draw_rect(Rect2(r.position + Vector2(2, 3), r.size), Color(0.02, 0.02, 0.03, 0.35))   # cast shadow
+	draw_rect(r, Color(0.09, 0.08, 0.1))
+	var top := Rect2(r.position, Vector2(r.size.x, r.size.y - face_h))
+	var across := top.size.y if horizontal else top.size.x
+	var along := top.size.x if horizontal else top.size.y
+	var courses := maxi(1, int(round(across / 10.0)))
+	var cw := across / courses
+	for ci in courses:
+		var t := -rng.randf_range(0.0, 8.0)
+		while t < along:
+			var bl := rng.randf_range(7.0, 16.0)
+			var a0 := maxf(t, 0.0)
+			var a1 := minf(t + bl, along)
+			if a1 - a0 > 2.0:
+				var blk: Rect2
+				if horizontal:
+					blk = Rect2(top.position + Vector2(a0, ci * cw), Vector2(a1 - a0, cw))
+				else:
+					blk = Rect2(top.position + Vector2(ci * cw, a0), Vector2(cw, a1 - a0))
+				blk = blk.grow(-0.8)
+				# Rough-cut: knock the corners about so no two stones are square.
+				var poly := PackedVector2Array([blk.position + _jit(rng), Vector2(blk.end.x, blk.position.y) + _jit(rng), blk.end + _jit(rng), Vector2(blk.position.x, blk.end.y) + _jit(rng)])
+				var shade := rng.randf_range(0.0, 1.0)
+				draw_colored_polygon(poly, Color(0.19, 0.18, 0.21).lerp(Color(0.28, 0.26, 0.3), shade))
+				draw_line(poly[0], poly[1], Color(0.36, 0.34, 0.38, 0.55), 1.0)
+				draw_line(poly[3], poly[0], Color(0.32, 0.3, 0.34, 0.35), 1.0)
+				draw_line(poly[2], poly[3], Color(0.1, 0.09, 0.11, 0.8), 1.0)
+				if rng.randf() < 0.2:   # moss in the joints
+					draw_rect(Rect2(poly[3] + Vector2(1, -2), Vector2(3, 1)), Color(0.18, 0.21, 0.14, 0.6))
+			t += bl
+	if face_h > 0.0:
+		var f := Rect2(Vector2(r.position.x, r.end.y - face_h), Vector2(r.size.x, face_h))
+		draw_rect(f, Color(0.12, 0.11, 0.13))
+		var rows := maxi(1, int(face_h / 3.0))
+		for row in rows:
+			var y := f.position.y + row * (face_h / rows)
+			var x := f.position.x - rng.randf_range(0.0, 6.0)
+			while x < f.end.x:
+				var bw := rng.randf_range(6.0, 12.0)
+				var x0 := maxf(x, f.position.x)
+				var x1 := minf(x + bw, f.end.x)
+				if x1 - x0 > 1.0:
+					draw_rect(Rect2(Vector2(x0, y), Vector2(x1 - x0, face_h / rows)).grow(-0.5), Color(0.2, 0.19, 0.22) * (0.8 - float(row) / rows * 0.35))
+				x += bw
+		draw_rect(Rect2(f.position, Vector2(f.size.x, 1.0)), Color(0.32, 0.3, 0.34, 0.7))
+	# A few stones tumbled off the top onto the floor.
+	for i in maxi(1, int(maxf(r.size.x, r.size.y) / 30.0)):
+		var p := Vector2(rng.randf_range(r.position.x, r.end.x), r.end.y + rng.randf_range(2.0, 6.0)) if horizontal else Vector2(r.end.x + rng.randf_range(2.0, 6.0), rng.randf_range(r.position.y, r.end.y))
+		var sz := rng.randf_range(1.5, 3.0)
+		draw_rect(Rect2(p + Vector2(0.5, 1.0), Vector2(sz * 2.0, sz * 1.4)), Color(0.04, 0.035, 0.05, 0.5))
+		draw_rect(Rect2(p, Vector2(sz * 2.0, sz * 1.4)), Color(0.24, 0.22, 0.26))
+		draw_rect(Rect2(p, Vector2(sz * 2.0, 1.0)), Color(0.34, 0.32, 0.36))
+
+static func _jit(rng: RandomNumberGenerator) -> Vector2:
+	return Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))
 
 ## Iron bars set in a stone sill. An open door shows only the sill and the hinge post.
 func _draw_bars(r: Rect2) -> void:

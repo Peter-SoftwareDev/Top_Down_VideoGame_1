@@ -295,7 +295,7 @@ def prison():
                 (1840, 960), (80, 1960), (960, 1400), (1100, 1580), (2150, 1600), (2150, 1100), (1250, 1960), (960, 1960)]
 
     # --- Floor materials -------------------------------------------------------------------------
-    L.zone(ALL, "dressed_slabs", "stone", seed=201)
+    L.zone(ALL, "dressed_slabs", "stone", seed=201, scale=0.42, worn=0.8)
     cells = ANY(R(20, 0, 680, 170), R(20, 730, 680, 900), R(2030, 40, 2200, 840))
     L.zone(cells, "rock_cut", "stone", seed=202)
     L.zone(lambda X, Y: cells(X, Y) & (_noise_mask(X, Y, 30, 203) > 0.45), "earth_straw", "straw", seed=204, straw_amount=0.8)
@@ -306,7 +306,7 @@ def prison():
     L.zone(R(0, 940, 1000, H), "rock_cut", "stone", seed=209)
     for (x, y) in ((500, 1200), (200, 1700), (800, 1700)):
         L.zone(R(x - 75, y - 75, x + 75, y + 75), "iron_grate", "iron", seed=210 + x // 10)
-    L.zone(R(1040, 940, W, 1500), "timber_walkway", "wood", seed=211, rotten=0.0, under="void")
+    L.zone(R(1040, 940, W, 1500), "timber_walkway", "wood", seed=211, rotten=0.0, under="void", board=7)
     L.zone(R(1040, 1540, W, H), "rock_cut", "stone", seed=212)
     return L
 

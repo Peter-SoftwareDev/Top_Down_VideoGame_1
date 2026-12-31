@@ -185,13 +185,30 @@ func _break() -> void:
 
 func _draw() -> void:
 	var r := Rect2(-Vector2.ONE * HALF, Vector2.ONE * HALF * 2.0)
-	var wood := Color(0.48, 0.34, 0.2) if hit_flash <= 0.0 else Color.WHITE
-	draw_rect(r.grow(2.0), Color(0, 0, 0, 0.35))
-	draw_rect(r, wood)
-	var dark := Color(0.3, 0.2, 0.12)
-	draw_rect(r, dark, false, 2.0)
-	draw_line(r.position, r.end, dark, 2.0)
-	draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), dark, 2.0)
+	var flash := hit_flash > 0.0
+	draw_rect(Rect2(r.position + Vector2(2, 3), r.size), Color(0, 0, 0, 0.35))   # cast shadow
+	# The lid seen from above: three boards with dark gaps, held by a batten frame, iron at the corners.
+	draw_rect(r, Color(0.12, 0.08, 0.05))
+	var boards := 3
+	var bh := (r.size.y - 4.0) / boards
+	for i in boards:
+		var b := Rect2(r.position + Vector2(2.0, 2.0 + i * bh), Vector2(r.size.x - 4.0, bh)).grow(-0.5)
+		var k: float = [0.0, 0.6, 0.3][i]
+		var wood := Color(0.34, 0.24, 0.15).lerp(Color(0.42, 0.3, 0.19), k)
+		draw_rect(b, Color.WHITE if flash else wood)
+		draw_rect(Rect2(b.position, Vector2(b.size.x, 1.0)), Color(0.5, 0.37, 0.24, 0.6))
+		# Grain: a couple of darker streaks along each board.
+		draw_line(b.position + Vector2(3, bh * 0.4), b.position + Vector2(b.size.x * 0.55, bh * 0.4), Color(0.24, 0.16, 0.1, 0.5), 1.0)
+		draw_line(b.position + Vector2(b.size.x * 0.4, bh * 0.75), b.position + Vector2(b.size.x - 3, bh * 0.75), Color(0.24, 0.16, 0.1, 0.4), 1.0)
+	var batten := Color(0.27, 0.18, 0.11) if not flash else Color(0.9, 0.9, 0.9)
+	for e in [Rect2(r.position, Vector2(r.size.x, 3.0)), Rect2(Vector2(r.position.x, r.end.y - 3.0), Vector2(r.size.x, 3.0)), Rect2(r.position, Vector2(3.0, r.size.y)), Rect2(Vector2(r.end.x - 3.0, r.position.y), Vector2(3.0, r.size.y))]:
+		draw_rect(e, batten)
+	draw_rect(Rect2(r.position, Vector2(r.size.x, 1.0)), Color(0.46, 0.34, 0.22))
+	var iron := Color(0.2, 0.2, 0.22)
+	for c in [r.position, Vector2(r.end.x - 5.0, r.position.y), Vector2(r.position.x, r.end.y - 5.0), r.end - Vector2(5, 5)]:
+		draw_rect(Rect2(c, Vector2(5, 5)), iron)
+		draw_rect(Rect2(c + Vector2(2, 2), Vector2(1, 1)), Color(0.45, 0.44, 0.46))   # rivet
+	draw_rect(r, Color(0.07, 0.05, 0.03), false, 1.0)
 	if durability < 2:
 		draw_line(Vector2(-8, -12), Vector2(-2, 2), Color(0.12, 0.08, 0.05), 1.5)
 	if contents != "nothing":

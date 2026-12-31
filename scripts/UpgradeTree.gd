@@ -30,6 +30,11 @@ const TIER_WAVE := {1: 0, 2: 2, 3: 6, 4: 11, 5: 16}
 ## Tier V, the last floor and beyond: a new perk in each tree (no capstone needed above it),
 ## then a mastery you can buy again and again, each rank dearer ("repeat": price is
 ## {base, step}: base + step x ranks owned).
+## Late in a run every fork opens up: after wave BOTH_WAVE you may take the other side too, at a
+## price that climbs with each one you take. So the trees go on giving new abilities, not just
+## masteries, long after the first pass through them.
+const BOTH_WAVE := 30
+const BOTH_PRICE := {"base": 1200, "step": 600}
 const TREES := [
 	{"title": "KICK", "sub": "your kick", "nodes": [
 		{"id": "kick1", "name": "Stronger kick", "desc": "+17% kick force per rank.", "price": [120, 190, 280], "ranks": 3, "tier": 1},
@@ -93,6 +98,34 @@ const TREES := [
 	]},
 ]
 
+## The Brawler's own tree (Player.ORIGINS): it stands in for CROWD (ORIGIN_TREES).
+const GRAPPLE := {"title": "GRAPPLE", "sub": "grabs and throws", "nodes": [
+	{"id": "grip", "name": "Iron grip", "desc": "Hold a guard 40% longer per rank.", "price": [120, 200], "ranks": 2, "tier": 1},
+	{"id": "knuckles", "name": "Hard knuckles", "desc": "Punches knock guards off their feet 50% faster per rank.", "price": [150, 260], "ranks": 2, "tier": 1},
+	{"fork": [
+		{"id": "heave", "name": "Heave", "desc": "Throws fly 40% harder.", "price": 340, "tier": 2},
+		{"id": "bowling", "name": "Bowling", "desc": "A guard you throw hurts everyone he hits for 2.", "price": 340, "tier": 2}]},
+	{"id": "grapplers", "name": "Old tricks", "desc": "+2 throws a guard before NO GRIP, per rank.", "price": [300, 450], "ranks": 2, "tier": 3},
+	{"fork": [
+		{"id": "piledriver", "name": "Piledriver", "desc": "Suplex hits for 3 and floors a wider ring.", "price": 450, "tier": 3},
+		{"id": "headbutt", "name": "Headbutt", "desc": "Grab at a guard on his feet: a headbutt knocks him off them.", "price": 450, "tier": 3}]},
+	{"fork": [
+		{"id": "titangrip", "name": "Titan grip", "desc": "NEW: grab guards straight off their feet (never bosses).", "price": 750, "tier": 4, "capstone": true},
+		{"id": "rampage", "name": "Rampage", "desc": "NEW: throw a guard into another, or a wall, and get a kick charge back.", "price": 750, "tier": 4, "capstone": true}]},
+	{"id": "ironclinch", "name": "Iron clinch", "desc": "Guards you hold never break free.", "price": 900, "tier": 5},
+	{"id": "grapplemastery", "name": "Grapple mastery", "desc": "+6% throw force per rank. No limit.", "price": {"base": 500, "step": 200}, "ranks": 99, "repeat": true, "tier": 5},
+]}
+## Origin: [index in TREES it replaces, its tree].
+const ORIGIN_TREES := {"brawler": [2, GRAPPLE]}
+
+## The four trees this player sees (an origin swaps one for its own).
+static func trees_for(p: Node) -> Array:
+	var out: Array = TREES.duplicate()
+	var o = p.get("origin_id") if p != null else null
+	if o != null and ORIGIN_TREES.has(o):
+		out[ORIGIN_TREES[o][0]] = ORIGIN_TREES[o][1]
+	return out
+
 const GOLD := Color(0.75, 0.62, 0.35)
 const GREEN := Color(0.45, 0.75, 0.45)
 const CAPSTONE := Color(0.85, 0.5, 0.95)
@@ -105,13 +138,19 @@ var _timer_label: Label
 func _ready() -> void:
 	layer = 50
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	load("res://scripts/Pad.gd").menus_on_dpad(true)   # The stick walks you; the d-pad picks tiles.
 	_build()
+
+func _exit_tree() -> void:
+	load("res://scripts/Pad.gd").menus_on_dpad(false)
 
 static func ranks_of(option: Dictionary) -> int:
 	return option.get("ranks", 1)
 
 ## The price of the next rank of `option` for this player.
 static func next_price(p: Node, option: Dictionary) -> int:
+	if rival_taken(p, option.id) and p.upgrades.get(option.id, 0) == 0:
+		return int(BOTH_PRICE.base) + int(BOTH_PRICE.step) * both_taken(p)
 	var pr = option.price
 	if pr is Dictionary:   # A mastery: dearer each rank.
 		return int(pr.base) + int(pr.step) * int(p.upgrades.get(option.id, 0))
@@ -121,16 +160,13 @@ static func next_price(p: Node, option: Dictionary) -> int:
 
 ## The state of one option: "owned" (every rank), "other" (the other branch was taken),
 ## "capstone" (every capstone slot is used: beat another boss), "locked" (take the step above first),
-## "tier" (not this early in the run), or "open".
+## "tier" (not this early in the run), or "open". (`wave` left out: as in the early game.)
 static func node_state(p: Node, tree: Dictionary, index: int, option: Dictionary, wave: int = 999) -> String:
 	var id: String = option.id
 	if p.upgrades.get(id, 0) >= ranks_of(option):
 		return "owned"
-	var step: Dictionary = tree.nodes[index]
-	if step.has("fork"):
-		for o in step.fork:
-			if o.id != id and p.upgrades.has(o.id):
-				return "other"   # The other branch was taken.
+	if rival_taken(p, id):
+		return "open" if wave >= BOTH_WAVE and wave < 999 else "other"   # (A second capstone needs no slot.)
 	if option.get("capstone", false) and p.upgrades.has(id) == false and capstones_taken(p).size() >= capstone_slots(p):
 		return "capstone"
 	if index > 0 and not _step_taken(p, _step_before(tree, index)):
@@ -139,10 +175,31 @@ static func node_state(p: Node, tree: Dictionary, index: int, option: Dictionary
 		return "tier"
 	return "open"
 
+## Has the other side of this upgrade's fork been taken?
+static func rival_taken(p: Node, id: String) -> bool:
+	var f := find_option(id)
+	if f.is_empty():
+		return false
+	var step: Dictionary = f[0].nodes[f[1]]
+	if step.has("fork"):
+		for o in step.fork:
+			if o.id != id and p.upgrades.has(o.id):
+				return true
+	return false
+
+## How many forks you hold both sides of.
+static func both_taken(p: Node) -> int:
+	var n := 0
+	for t in trees_for(p):
+		for step in t.nodes:
+			if step.has("fork") and step.fork.all(func(o: Dictionary) -> bool: return p.upgrades.has(o.id)):
+				n += 1
+	return n
+
 ## The capstones you've taken this run.
 static func capstones_taken(p: Node) -> Array:
 	var out := []
-	for t in TREES:
+	for t in trees_for(p):
 		for step in t.nodes:
 			for o in (step.fork if step.has("fork") else [step]):
 				if o.get("capstone", false) and p.upgrades.has(o.id):
@@ -179,7 +236,7 @@ static func _step_taken(p: Node, step: Dictionary) -> bool:
 
 ## Find a tree option by id (for tests and buying).
 static func find_option(id: String) -> Array:
-	for t in TREES:
+	for t in TREES + [GRAPPLE]:
 		for i in t.nodes.size():
 			var step: Dictionary = t.nodes[i]
 			for o in (step.fork if step.has("fork") else [step]):
@@ -225,11 +282,19 @@ func finish() -> void:
 	closed.emit()
 	queue_free()
 
-## B on a pad puts the trees away (as Back does).
+## B on a pad puts the trees away (as View does); LB / RB jump between the trees.
 func _input(event: InputEvent) -> void:
-	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B:
-		get_viewport().set_input_as_handled()
-		finish()
+	if event is InputEventJoypadButton and event.pressed:
+		match event.button_index:
+			JOY_BUTTON_B:
+				get_viewport().set_input_as_handled()
+				finish()
+			JOY_BUTTON_LEFT_SHOULDER:
+				get_viewport().set_input_as_handled()
+				_jump_tree(-1)
+			JOY_BUTTON_RIGHT_SHOULDER:
+				get_viewport().set_input_as_handled()
+				_jump_tree(1)
 
 ## Start the next wave now (the Ready button; R or Y also works, through Main).
 func ready_now() -> void:
@@ -254,6 +319,10 @@ func _countdown_text() -> String:
 ## Each upgrade's picture: [base icon, badge icon or "" , badge text]. Badge text ("x2")
 ## is drawn in place of a badge icon.
 const SYMBOLS := {
+	"grip": ["hands", "plus", ""], "knuckles": ["fist", "plus", ""], "heave": ["hands", "arrow", ""],
+	"bowling": ["hands", "skull", ""], "grapplers": ["hands", "", "+2"], "piledriver": ["fist", "arc", ""],
+	"headbutt": ["fist", "star", ""], "titangrip": ["hands", "star", ""], "rampage": ["hands", "boot", ""],
+	"ironclinch": ["hands", "shield", ""], "grapplemastery": ["hands", "plus", ""],
 	"kick1": ["boot", "plus", ""], "hobnails": ["boot", "star", ""], "mule": ["boot", "arrow", ""],
 	"charge": ["boot", "", "+1"], "sweep": ["boot", "arc", ""], "wallslam": ["wall", "star", ""],
 	"chargekick": ["fist", "boot", ""], "earthshaker": ["feet", "arc", ""],
@@ -271,7 +340,7 @@ const SYMBOLS := {
 	"legend": ["crowd", "coin", ""], "fame": ["coin", "plus", "+6%"],
 	"stormheart": ["flame", "boot", "+1"], "elementalist": ["bolt", "coin", "+8%"],
 }
-const TREE_ICON := {"KICK": "boot", "SURVIVE": "heart", "CROWD": "crowd", "ELEMENTS": "flame"}
+const TREE_ICON := {"KICK": "boot", "SURVIVE": "heart", "CROWD": "crowd", "ELEMENTS": "flame", "GRAPPLE": "hands"}
 const TILE := Vector2(58, 50)
 
 var _card_icon: Control
@@ -280,11 +349,21 @@ var _card_text: Label
 var _card_tail: Label
 var _card_sym: Array = []
 var _first_tile: Button = null
+## The pad's way round the tiles (see _wire_focus): one column per tree (and the weapons), a row
+## per step, the buttons in a row left to right; which button was lit (kept across a rebuild).
+var _cols: Array = []
+var _cur_col = null
+var _focus_key := ""
+var _mod_buttons: Array = []
+var _shut: Button
+var _go: Button
 
 func _build() -> void:
 	if _ui != null:
 		_ui.queue_free()
 	_first_tile = null
+	_cols = []
+	_mod_buttons = []
 	_ui = Control.new()
 	_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_ui)
@@ -349,15 +428,16 @@ func _build() -> void:
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(row)
 	# Two trees down each side, the middle left clear so you can see yourself walking about.
-	row.add_child(_tree_column(TREES[0]))
-	row.add_child(_tree_column(TREES[1]))
+	var trees := trees_for(player)
+	row.add_child(_tree_column(trees[0]))
+	row.add_child(_tree_column(trees[1]))
 	var middle := Control.new()
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	middle.size_flags_stretch_ratio = 0.6
 	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(middle)
-	row.add_child(_tree_column(TREES[2]))
-	row.add_child(_tree_column(TREES[3]))
+	row.add_child(_tree_column(trees[2]))
+	row.add_child(_tree_column(trees[3]))
 	row.add_child(_weapon_column())
 
 	# The card: what the tile you're pointing at does, in one line.
@@ -392,10 +472,12 @@ func _build() -> void:
 	_show_card([], "", "", "")
 	var pad: bool = player != null and player.get("using_pad")
 	var shut := Button.new()
-	shut.text = "%s  Close" % ("Back" if pad else "Tab")
+	shut.text = "%s  Close" % ("B" if pad else "Tab")
 	shut.custom_minimum_size = Vector2(120, 64)
 	shut.pressed.connect(finish)
 	_style(shut, false, GOLD)
+	shut.set_meta("fkey", "close")
+	_shut = shut
 	bottom.add_child(shut)
 	var go := Button.new()
 	go.expand_icon = false
@@ -410,11 +492,93 @@ func _build() -> void:
 		go.text = "%s  Fight" % ("Y" if pad else "R")
 		go.pressed.connect(ready_now)
 	_style(go, true, GOLD)
+	go.set_meta("fkey", "go")
+	_go = go
 	bottom.add_child(go)
-	if pad:
-		var first: Control = _first_tile if _first_tile != null else go
-		first.focus_mode = Control.FOCUS_ALL
-		first.grab_focus.call_deferred()   # So the d-pad can move round the tiles.
+	_wire_focus.call_deferred(pad)
+
+## The pad's way round: left and right go straight to the next tree (but between a fork's two
+## sides first), up and down through a tree's steps, the dares above the trees and Close and
+## Fight below them. The lit button stays lit when you buy or take a dare (the trees rebuild).
+func _wire_focus(pad: bool) -> void:
+	if not is_inside_tree():
+		return
+	var all: Array = []
+	for col in _cols:
+		for row in col:
+			all.append_array(row)
+	all.append_array(_mod_buttons)
+	for b in [_shut, _go]:
+		if b != null:
+			all.append(b)
+	for b in all:
+		var btn := b as Button
+		btn.focus_mode = Control.FOCUS_ALL
+		var k: String = btn.get_meta("fkey", "")
+		btn.focus_entered.connect(func() -> void: _focus_key = k)
+	var top_row: Array = _mod_buttons
+	var bottom_row: Array = [_shut, _go].filter(func(x): return x != null)
+	for c in _cols.size():
+		var col: Array = _cols[c]
+		for r in col.size():
+			var row: Array = col[r]
+			for i in row.size():
+				var b: Button = row[i]
+				if r > 0:
+					_link(b, SIDE_TOP, col[r - 1][mini(i, col[r - 1].size() - 1)])
+				elif not top_row.is_empty():
+					_link(b, SIDE_TOP, top_row[mini(c * top_row.size() / maxi(_cols.size(), 1), top_row.size() - 1)])
+				if r < col.size() - 1:
+					_link(b, SIDE_BOTTOM, col[r + 1][mini(i, col[r + 1].size() - 1)])
+				elif not bottom_row.is_empty():
+					_link(b, SIDE_BOTTOM, bottom_row[0 if c < _cols.size() - 1 else bottom_row.size() - 1])
+				if i > 0:
+					_link(b, SIDE_LEFT, row[i - 1])
+				elif c > 0:
+					var pc: Array = _cols[c - 1]
+					var prow: Array = pc[mini(r, pc.size() - 1)]
+					_link(b, SIDE_LEFT, prow[prow.size() - 1])
+				if i < row.size() - 1:
+					_link(b, SIDE_RIGHT, row[i + 1])
+				elif c < _cols.size() - 1:
+					var nc: Array = _cols[c + 1]
+					_link(b, SIDE_RIGHT, nc[mini(r, nc.size() - 1)][0])
+	for b in top_row:
+		if not _cols.is_empty():
+			_link(b, SIDE_BOTTOM, _cols[0][0][0])
+	for b in bottom_row:
+		if not _cols.is_empty():
+			var last: Array = _cols[0]
+			_link(b, SIDE_TOP, last[last.size() - 1][0])
+	if not pad:
+		return
+	# Light the same button as before the rebuild (or the first one you can buy).
+	var target: Button = null
+	for b in all:
+		if _focus_key != "" and (b as Button).get_meta("fkey", "") == _focus_key:
+			target = b
+	if target == null:
+		target = _first_tile if _first_tile != null else (all[0] if not all.is_empty() else null)
+	if target != null:
+		target.grab_focus()
+
+func _link(b: Button, side: Side, to: Button) -> void:
+	if to == null or to == b:
+		return
+	b.set("focus_neighbor_" + ["left", "top", "right", "bottom"][side], b.get_path_to(to))
+
+## LB / RB: the tree to the left or right, at the same step.
+func _jump_tree(step: int) -> void:
+	var f := get_viewport().gui_get_focus_owner()
+	for c in _cols.size():
+		for r in (_cols[c] as Array).size():
+			if (_cols[c][r] as Array).has(f):
+				var nc: int = clampi(c + step, 0, _cols.size() - 1)
+				var col: Array = _cols[nc]
+				(col[mini(r, col.size() - 1)][0] as Button).grab_focus()
+				return
+	if not _cols.is_empty():
+		(_cols[0][0][0] as Button).grab_focus()
 
 ## The key to the tiles' marks, in pictures and a word each.
 func _legend() -> Control:
@@ -423,7 +587,7 @@ func _legend() -> Control:
 	for pair in [["lock", "take the one above first"], ["hourglass", "later in the run"], ["star", "capstone: one per boss beaten"]]:
 		h.add_child(_icon_rect(pair[0], 0.8))
 		h.add_child(_label(pair[1] + "     ", 12, Color(0.62, 0.6, 0.55)))
-	h.add_child(_label("A fork: pick one side.", 12, Color(0.62, 0.6, 0.55)))
+	h.add_child(_label("A fork: pick one side." if main.wave < BOTH_WAVE else "Every fork is open: take the other side too.", 12, Color(0.62, 0.6, 0.55)))
 	return h
 
 func _show_card(sym: Array, title: String, text: String, tail: String) -> void:
@@ -495,6 +659,8 @@ func _mods_row() -> Control:
 		b.button_pressed = main.mods_next.has(id)
 		_style(b, b.button_pressed, RISK)
 		b.focus_mode = Control.FOCUS_ALL   # The d-pad can reach these.
+		b.set_meta("fkey", "mod:" + id)
+		_mod_buttons.append(b)
 		var inner := MarginContainer.new()
 		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -560,6 +726,7 @@ func _panel(icon: String, title: String) -> Array:
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true   # The pad's lit tile scrolls into view.
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.add_child(scroll)
@@ -584,6 +751,8 @@ func _step_row(tiles: Array) -> Control:
 		if k > 0:
 			h.add_child(_label("/", 16, GOLD))
 		h.add_child(tiles[k])
+	if _cur_col != null:
+		_cur_col.append(tiles)
 	return h
 
 func _joint() -> Control:
@@ -596,12 +765,17 @@ func _joint() -> Control:
 func _tree_column(t: Dictionary) -> Control:
 	var pv := _panel(TREE_ICON.get(t.title, "tree"), t.title)
 	var v: VBoxContainer = pv[1]
+	_cur_col = []
 	for i in t.nodes.size():
 		var step: Dictionary = t.nodes[i]
 		var tiles := []
 		for o in (step.fork if step.has("fork") else [step]):
-			tiles.append(_option_button(t, i, o))
+			var ob := _option_button(t, i, o)
+			ob.set_meta("fkey", String(o.id))
+			tiles.append(ob)
 		v.add_child(_step_row(tiles))
+	_cols.append(_cur_col)
+	_cur_col = null
 	return pv[0]
 
 ## One upgrade as a tile. Its state is in the drawing: a tick when taken, a lock or an
@@ -624,7 +798,7 @@ func _option_button(t: Dictionary, i: int, o: Dictionary) -> Button:
 	var tail := ""
 	match st:
 		"owned": tail = "Taken"
-		"other": tail = "Closed: you took the other side"
+		"other": tail = "Closed: you took the other side  (opens after wave %d)" % BOTH_WAVE
 		"capstone": tail = "Beat another boss for another capstone"
 		"locked": tail = "%d   (take the one above first)" % price
 		"tier": tail = "%d   (opens after wave %d)" % [price, TIER_WAVE[o.get("tier", 1)]]
@@ -701,6 +875,7 @@ func _hook_card(b: Control, sym: Array, title: String, text: String, tail: Strin
 func _weapon_column() -> Control:
 	var pv := _panel("sword", "WEAPONS")
 	var v: VBoxContainer = pv[1]
+	_cur_col = []
 	var any := false
 	for w in player.owned:
 		if Arsenal.max_level(w) <= 1:
@@ -714,6 +889,7 @@ func _weapon_column() -> Control:
 		var m: int = player.mastery.get(w, 0)
 		if lv >= Arsenal.max_level(w):
 			var done := _tile([w, "", Arsenal.ROMAN[lv]], "owned", -1, false, false)
+			done.set_meta("fkey", "done:" + String(w))
 			_hook_card(done, [w, "", Arsenal.ROMAN[lv]], "%s   %s" % [info.name, Arsenal.level_name(w, lv, player.forks.get(w, ""), player.forks2.get(w, ""))], "Mastered.", "")
 			v.add_child(_step_row([done]))
 			continue
@@ -740,6 +916,7 @@ func _weapon_column() -> Control:
 			var sym := [w, "", o.badge]
 			var b := _tile(sym, "open" if ready else "locked", price, can, false)
 			var id: String = o.id
+			b.set_meta("fkey", id)
 			b.pressed.connect(func() -> void:
 				if can:
 					buy(id)
@@ -755,6 +932,9 @@ func _weapon_column() -> Control:
 		v.add_child(_step_row(tiles))
 	if not any:
 		v.add_child(_label("Buy a weapon from a rack.", 13, Color(0.7, 0.68, 0.62), HORIZONTAL_ALIGNMENT_CENTER, true))
+	if not (_cur_col as Array).is_empty():
+		_cols.append(_cur_col)
+	_cur_col = null
 	return pv[0]
 
 ## A short line on what the next level changes.
@@ -807,7 +987,8 @@ func _label(text: String, size: int, color: Color, align: int = HORIZONTAL_ALIGN
 	return l
 
 func _style(b: Button, lit: bool, accent: Color) -> void:
-	b.focus_mode = Control.FOCUS_NONE
+	if b.focus_mode != Control.FOCUS_ALL:   # (Restyling a lit button mustn't drop the pad's focus.)
+		b.focus_mode = Control.FOCUS_NONE
 	var states := {"normal": Color(0.16, 0.15, 0.13), "hover": Color(0.26, 0.23, 0.17),
 		"pressed": Color(0.32, 0.27, 0.18), "disabled": Color(0.1, 0.1, 0.1)}
 	for st in states:

@@ -43,16 +43,16 @@ def puddle(h, w, seed=1):
     sheet = M.mix(M.col("water1"), M.col("water2"), 0.35 + 0.25 * np.sin(XX * 0.11 + YY * 0.05))
     return a * 0.35 + sheet * 0.65, hh * 0.3 + 0.15, e
 
-def timber_floor(h, w, seed=1, rotten=0.0, under="void"):
+def timber_floor(h, w, seed=1, rotten=0.0, under="void", board=11):
     """Boards laid end to end in long rows: grain streaks along each board, a tone per board,
     dark gaps between them (water or the dark beneath showing through), some boards rotten."""
     YY, XX = M.grid(h, w)
     r = np.random.default_rng(seed)
-    pw = 11
+    pw = board                       # board width (11: a walkway's planks; 7: a room's floorboards)
     row = np.floor(YY / pw).astype(int)
     nrows = int(h / pw) + 2
     offs = r.integers(0, 120, nrows)
-    seg_len = r.integers(70, 170, nrows)
+    seg_len = r.integers(int(70 * pw / 11), int(170 * pw / 11), nrows)
     along = XX + offs[row]
     seg = np.floor(along / seg_len[row])
     e_y = np.minimum(YY - row * pw, (row + 1) * pw - 1 - YY)

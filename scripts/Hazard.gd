@@ -231,10 +231,12 @@ func _draw() -> void:
 	else:
 		_draw_shaft()
 
-## Dressed coping stones around a built pit or basin.
+## Dressed coping stones around a built pit or basin: worn, uneven and close to the floor's own
+## value, so the opening reads by its darkness rather than by a bright frame.
 func _draw_kerb(r: Rect2) -> void:
 	var outer := r.grow(KERB)
-	draw_rect(outer, Color(0.1, 0.09, 0.12))
+	draw_rect(outer.grow(2.0), Color(0.04, 0.03, 0.05, 0.3))   # grime where floor meets coping
+	draw_rect(outer, Color(0.08, 0.07, 0.09))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(position.x * 11.0 + position.y * 3.0)
 	# Top and bottom runs, then the sides.
@@ -246,35 +248,55 @@ func _draw_kerb(r: Rect2) -> void:
 		var length := outer.size.x if horizontal else outer.size.y
 		var t := 0.0
 		while t < length:
-			var sl := rng.randf_range(16.0, 30.0)
+			var sl := rng.randf_range(12.0, 26.0)
 			var seg := minf(sl, length - t)
 			var stone := Rect2(start + (Vector2(t, 0) if horizontal else Vector2(0, t)), Vector2(seg, KERB) if horizontal else Vector2(KERB, seg)).grow(-0.5)
 			var shade := rng.randf_range(0.0, 1.0)
-			draw_rect(stone, Color(0.33, 0.31, 0.34).lerp(Color(0.42, 0.4, 0.43), shade))
-			draw_rect(Rect2(stone.position, Vector2(stone.size.x, 1.0)), Color(0.55, 0.52, 0.55, 0.8))
-			draw_rect(Rect2(stone.position + Vector2(0, stone.size.y - 1.0), Vector2(stone.size.x, 1.0)), Color(0.18, 0.17, 0.2))
+			var base := Color(0.14, 0.125, 0.165).lerp(Color(0.19, 0.17, 0.215), shade)
+			draw_rect(stone, base)
+			# Worn top edge catching the light, a dark edge where it turns away.
+			draw_rect(Rect2(stone.position, Vector2(stone.size.x, 1.0)), Color(0.26, 0.24, 0.29, 0.45))
+			draw_rect(Rect2(stone.position + Vector2(0, stone.size.y - 1.0), Vector2(stone.size.x, 1.0)), Color(0.08, 0.07, 0.09))
+			if rng.randf() < 0.3:   # a chip knocked out of the coping
+				var cx := stone.position.x + rng.randf_range(1.0, maxf(1.0, stone.size.x - 3.0))
+				var cy := stone.position.y + rng.randf_range(0.0, maxf(0.0, stone.size.y - 2.0))
+				draw_rect(Rect2(Vector2(cx, cy), Vector2(2, 2)), Color(0.1, 0.09, 0.11))
+			if rng.randf() < 0.25:   # damp grime stain
+				draw_rect(stone.grow(-1.0), Color(0.08, 0.09, 0.07, 0.25))
 			t += sl
 
 ## A shaft built into the floor: kerb, then the far wall going down into darkness.
 func _draw_shaft() -> void:
 	var r := area
 	_draw_kerb(r)
-	draw_rect(r, Color(0.01, 0.01, 0.015))
-	# The far (top) wall of the shaft is visible from this angle: brick courses fading into the dark.
-	var wall_h := minf(r.size.y * 0.3, 26.0)
-	var rows := int(wall_h / 5.0)
+	draw_rect(r, Color(0.012, 0.011, 0.016))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(position.x * 7.0 + position.y * 13.0)
+	# The far (top) wall of the shaft is visible from this angle: brick courses fading into the dark,
+	# streaked where water has run down them.
+	var wall_h := minf(r.size.y * 0.34, 34.0)
+	var rows := maxi(2, int(wall_h / 4.0))
 	for row in rows:
-		var y := r.position.y + row * 5.0
-		var fade := 1.0 - float(row) / rows
-		var x := r.position.x - (row % 2) * 6.0
+		var y := r.position.y + row * 4.0
+		var fade := pow(1.0 - float(row) / rows, 1.6)
+		var x := r.position.x - (row % 2) * 5.0 - rng.randf_range(0.0, 4.0)
 		while x < r.end.x:
-			var bw := 12.0
-			var b := Rect2(Vector2(maxf(x, r.position.x), y), Vector2(minf(x + bw, r.end.x) - maxf(x, r.position.x), 5.0)).grow(-0.5)
-			draw_rect(b, Color(0.22, 0.2, 0.24) * fade)
+			var bw := rng.randf_range(8.0, 13.0)
+			var x0 := maxf(x, r.position.x)
+			var x1 := minf(x + bw, r.end.x)
+			if x1 - x0 > 1.0:
+				var b := Rect2(Vector2(x0, y), Vector2(x1 - x0, 4.0)).grow(-0.5)
+				draw_rect(b, Color(0.17, 0.15, 0.18).lerp(Color(0.22, 0.2, 0.23), rng.randf()) * fade)
 			x += bw
-	# Side walls: thin dark slivers.
-	draw_rect(Rect2(r.position, Vector2(3.0, r.size.y)), Color(0.07, 0.06, 0.08))
-	draw_rect(Rect2(Vector2(r.end.x - 3.0, r.position.y), Vector2(3.0, r.size.y)), Color(0.05, 0.04, 0.06))
+	for i in int(r.size.x / 14.0):
+		var sx := r.position.x + rng.randf_range(3.0, r.size.x - 3.0)
+		draw_rect(Rect2(Vector2(sx, r.position.y), Vector2(1.0, wall_h * rng.randf_range(0.4, 1.0))), Color(0.03, 0.03, 0.035, 0.7))
+	# Shadow under the near lip and down the side walls, so the edge has depth.
+	for k in 4:
+		var a := 0.5 - k * 0.11
+		draw_rect(Rect2(Vector2(r.position.x, r.position.y + k), Vector2(r.size.x, 1.0)), Color(0, 0, 0, a))
+		draw_rect(Rect2(Vector2(r.position.x + k, r.position.y), Vector2(1.0, r.size.y)), Color(0.06, 0.05, 0.07, a))
+		draw_rect(Rect2(Vector2(r.end.x - 1.0 - k, r.position.y), Vector2(1.0, r.size.y)), Color(0.04, 0.035, 0.05, a))
 
 ## Floor that broke away: a jagged hole with slabs hanging over the edge, rubble and cracks.
 func _draw_collapsed() -> void:

@@ -45,6 +45,19 @@ const WEAPONS := {
 		],
 		"desc": "What you walked in with. It will not get better.",
 	},
+	"fists": {
+		"name": "Bare fists", "short": "Fists", "kind": "melee", "anim": "thrust", "price": 0,
+		"desc": "Quick jabs that knock a man off his feet. Then grab him.",
+		"levels": [
+			{"dmg": [1, 1, 1], "knock": [60.0, 60.0, 240.0], "arc": [70.0, 70.0, 90.0], "cd": [0.16, 0.16, 0.36], "reach": 44.0},
+			{"dmg": [1, 1, 1], "knock": [70.0, 70.0, 300.0], "arc": [72.0, 72.0, 95.0], "cd": [0.14, 0.14, 0.34], "reach": 46.0},
+			{"dmg": [1, 1, 2], "knock": [80.0, 80.0, 380.0], "arc": [75.0, 75.0, 100.0], "cd": [0.13, 0.13, 0.32], "reach": 48.0},
+		],
+		"forks": {
+			"a": {"name": "Iron knuckles", "desc": "Every punch hits for 2.", "set": {"dmg": [2, 2, 2]}},
+			"b": {"name": "Flurry", "desc": "A four-punch chain, faster.", "set": {"dmg": [1, 1, 1, 2], "knock": [70.0, 70.0, 70.0, 420.0], "arc": [75.0, 75.0, 75.0, 100.0], "cd": [0.1, 0.1, 0.1, 0.32]}},
+		},
+	},
 	"sword": {
 		"name": "Gaolwarden's sword", "short": "Sword", "kind": "melee", "anim": "slash", "price": 300,
 		"desc": "Keep the rhythm: a clean chain's last cut takes his footing.",

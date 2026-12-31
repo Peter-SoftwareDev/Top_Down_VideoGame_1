@@ -258,6 +258,17 @@ selective outline as the people, so a room and the people in it look painted by 
 - **Theme each room.** The cells get straw, buckets and chains; the hall gets a runner and
   hangings; working rooms get their tools. Keep saturated colour for hangings and rugs, the
   places a room's owner would have spent money.
+- **Floors are scaled to the people too.** A person is about 40 px tall, so a flagstone is
+  roughly half that: courses of about 15–27 px, worn, with grime drifting into the corners
+  (`dressed_slabs(scale=0.42, worn=0.8)` on the Holding Cells). Floorboards are 7 px wide. Big
+  slabs or broad planks read as bathroom tile.
+- **Things flush with the floor match the floor's value.** A pit's coping, a basin's kerb: stay
+  close to the floor's own value so the opening reads by its darkness, not by a bright frame.
+  Check the value in a screenshot, not in the albedo: the floor renders darker than its colours
+  suggest once the gloom and normals have had their say.
+- **Raised things show their height**: a low wall is rough, unmortared blocks with a short front
+  face and a stone or two fallen at its foot, not a heap of pebbles; a crate is a boarded lid
+  with battens and iron corners and casts a shadow down and right.
 
 ## The world map
 

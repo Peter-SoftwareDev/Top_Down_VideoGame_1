@@ -11,6 +11,7 @@ const MainScript = preload("res://scripts/Main.gd")
 const MusicScript = preload("res://scripts/Music.gd")
 const Display = preload("res://scripts/Display.gd")
 const Pad = preload("res://scripts/Pad.gd")
+const PlayerScript = preload("res://scripts/Player.gd")
 
 const GAME_SCENE := "res://scenes/Main.tscn"
 const GOLD := Color(0.75, 0.62, 0.35)
@@ -175,8 +176,93 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if Display.handle_key(event):
 		get_viewport().set_input_as_handled()
+	elif _picker != null and event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		_close_picker()
 
+## Fight: first, who you were before the Drop (Player.ORIGINS), in pictures. The last pick is lit.
+var _picker: Control
 func play() -> void:
+	Sfx.ui(self, "ui")
+	_menu.visible = false
+	_picker = Control.new()
+	_picker.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_layer.add_child(_picker)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_picker.add_child(center)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 18)
+	center.add_child(col)
+	col.add_child(_label("WHO WERE YOU?", 34, Color(0.98, 0.86, 0.55)))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_child(row)
+	var last: String = String(SaveData.value("origin", "fighter"))
+	var lit: Button = null
+	for id: String in PlayerScript.ORIGINS:
+		var card := _origin_card(id)
+		row.add_child(card)
+		if lit == null or id == last:
+			lit = card
+	var back := _button(col, "", "Back", _close_picker)
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	lit.grab_focus.call_deferred()
+
+func _origin_card(id: String) -> Button:
+	var o: Dictionary = PlayerScript.ORIGINS[id]
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(250, 230)
+	var states := {"normal": Color(0.12, 0.11, 0.1, 0.92), "hover": Color(0.24, 0.21, 0.16, 0.95),
+		"pressed": Color(0.3, 0.25, 0.17), "focus": Color(0.24, 0.21, 0.16, 0.95)}
+	for st in states:
+		var box := StyleBoxFlat.new()
+		box.bg_color = states[st]
+		box.border_color = GOLD if st != "normal" else Color(0.35, 0.31, 0.25)
+		box.set_border_width_all(2)
+		box.set_corner_radius_all(6)
+		b.add_theme_stylebox_override(st, box)
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 6)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(v)
+	var big := Control.new()
+	big.custom_minimum_size = Vector2(0, 64)
+	big.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	big.draw.connect(func() -> void: Icons.draw(big, o.icon, big.size * 0.5, 2.6))
+	v.add_child(big)
+	var name_l := _label(o.name, 24, Color(0.98, 0.9, 0.7))
+	name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(name_l)
+	for chip: Array in o.chips:
+		var h := HBoxContainer.new()
+		h.alignment = BoxContainer.ALIGNMENT_CENTER
+		h.add_theme_constant_override("separation", 6)
+		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var ic := _icon(chip[0])
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(ic)
+		var cl := _label(chip[1], 15, Color(0.85, 0.83, 0.78))
+		cl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(cl)
+		v.add_child(h)
+	b.pressed.connect(start_as.bind(id))
+	return b
+
+func _close_picker() -> void:
+	if _picker != null:
+		_picker.queue_free()
+		_picker = null
+	_menu.visible = true
+	_first.grab_focus.call_deferred()
+
+## Start a run as this origin (remembered for next time).
+func start_as(id: String) -> void:
+	PlayerScript.chosen_origin = id
+	SaveData.store("origin", id)
 	MainScript.tutorial = false
 	_go()
 

@@ -29,6 +29,7 @@ func _initialize() -> void:
 	SaveData.wipe()
 	# Most checks use the old single test room (positions in Main.tscn); the floors have their own.
 	MainScript.use_test_room = true
+	MainScript.varied_runs = false   # The same racks, waves and breaks every time (see _varied_runs).
 	_run.call_deferred()
 
 ## The old test room in the wave game, with the waves held off, and two guards where the room
@@ -418,6 +419,19 @@ func _run() -> void:
 	_check("later steps stay locked until the one before is taken", tree.price_of("charge") == -1, tree.price_of("charge"))
 	_check("a fork: take one side...", tree.buy("hobnails") and p.kick_damage == 1)
 	_check("...and the other side closes", tree.price_of("mule") == -1 and not tree.buy("mule"))
+	var late0: int = scene.wave
+	scene.wave = MainScript.UpgradeTree.BOTH_WAVE
+	var both1: int = tree.price_of("mule")
+	scene.purse = 9000
+	var kf3: float = p.kick_force
+	_check("late in a run the fork's other side opens too, at its own price", both1 == 1200 and tree.buy("mule") and p.kick_force > kf3 and p.kick_damage == 1, both1)
+	_check("...and the next one costs more", MainScript.UpgradeTree.both_taken(p) == 1 and tree.price_of("mule") == -1)
+	p.upgrades["secondwind"] = 1
+	_check("...by a fixed step", tree.price_of("ironskin") == 1800, tree.price_of("ironskin"))
+	p.upgrades.erase("secondwind")
+	p.upgrades.erase("mule")
+	p.kick_force = kf3
+	scene.wave = late0
 	_check("after the fork, the next step opens", tree.price_of("charge") == 260, tree.price_of("charge"))
 	scene.purse = 5000
 	var charges0: int = p.secondary_max_charges
@@ -579,9 +593,13 @@ func _run() -> void:
 	await _memory_caps()
 	await _gamepad()
 	await _procedural_floor()
+	await _boss_stunlock()
+	await _brawler()
 	await _ambience()
 	await _armour_pieces()
 	await _heavy_armour_boards()
+	await _relics()
+	await _varied_runs()
 
 	print("FAILURES: %d" % fails)
 	quit(fails)
@@ -811,7 +829,7 @@ func _elements() -> void:
 	p.charges = 1
 	p.use_secondary()
 	_check("kicking a coil overloads it: a moment's warning before it goes", coil.charged and coil.fuse > 0.0, coil.fuse)
-	await _step(int(coil.FUSE * 60.0) + 4)
+	await _step(int(coil.FUSE * 60.0) + 10)   # (The kick's hit-stop holds the fuse up 4 or 5 frames.)
 	_check("...then it discharges", not coil.charged)
 	_check("lightning runs across the plating to a guard 300px away", g.health < ghp and g.state == g.State.STUNNED, [far, ghp, g.health, g.state])
 	_check("a guard off the iron, out of reach, is untouched", g_stone.health == shp, [shp, g_stone.health])
@@ -1148,7 +1166,7 @@ func _sounds() -> void:
 	var looped: bool = hum != null and hum.stream is AudioStreamWAV and hum.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD
 	var humming: bool = hum != null and hum.playing
 	coil.kicked(Vector2.DOWN, p)
-	await _step(int(coil.FUSE * 60.0) + 4)
+	await _step(int(coil.FUSE * 60.0) + 10)   # (The kick's hit-stop costs a few frames.)
 	await process_frame
 	_check("a charged coil hums on a loop and goes quiet once spent", looped and humming and not coil.humming, [looped, humming])
 
@@ -1231,7 +1249,7 @@ func _quickwins() -> void:
 	var unbound: Array = []
 	for act in ["move_up", "move_down", "move_left", "move_right", "aim_up", "aim_down", "aim_left", "aim_right",
 			"primary", "secondary", "dodge", "interact", "menu", "ready", "trees", "weapon_next", "weapon_prev", "grab"]:
-		var pad := false
+		var pad: bool = not (load("res://scripts/Pad.gd").trigger_binds.get(act, []) as Array).is_empty()   # (Triggers: Pad.gd.)
 		for ev in InputMap.action_get_events(act):
 			if ev is InputEventJoypadButton or ev is InputEventJoypadMotion:
 				pad = true
@@ -4147,6 +4165,22 @@ func _rebalance() -> void:
 	scene.wave = 26
 	var h26: int = scene.heat()
 	_check("after the victory the heat rises every 5 waves, letting in elite traits", h20 == 0 and h26 == 2 and scene.elite_traits() == ["swift", "ironshod"], [h20, h26, scene.elite_traits()])
+	# Blows land harder as the heat rises.
+	g.lunge_damage = 1
+	scene.wave = 5
+	scene._harden(g)
+	var hd5: int = g.lunge_damage
+	scene.wave = 21
+	scene._harden(g)
+	var hd21: int = g.lunge_damage
+	scene.wave = 26
+	scene._harden(g)
+	_check("blows: 2 from wave 6, 3 from wave 26 (the heat)", hd5 == 1 and hd21 == 2 and g.lunge_damage == 3, [hd5, hd21, g.lunge_damage])
+	scene.wave = 21
+	g.lunge_damage = 3
+	scene._harden(g)
+	_check("...and a man who already hits harder keeps it", g.lunge_damage == 3, g.lunge_damage)
+	scene.wave = 26
 	var pw: float = g.pay_weight
 	var ks: float = g.knock_scale
 	g.make_elite("ironshod")
@@ -4200,6 +4234,20 @@ func _oswin() -> void:
 	var before := get_nodes_in_group("enemy").size()
 	o.take_damage(int(o.max_health * 0.5), "fire")
 	await _step(6)
+	var kn: Array = o.knights.duplicate()
+	_check("his sworn knights ward him", not kn.is_empty() and o.status_text() == "WARDED" and o.damage_mult("blade") < 0.2, [kn.size(), o.status_text()])
+	o.invulnerable = false
+	for k: Node in kn:
+		k.take_damage(99, "blade")
+	await _step(3)
+	_check("the last knight down, the ward breaks and he reels", o.is_open() and o.knights.is_empty(), o.status_text())
+	var hp3: int = o.health
+	o.take_damage(5, "blade")
+	_check("...and staggered he takes double, not more", o.health == hp3 - 10, [hp3, o.health])
+	o.stun_duration = 0.4
+	o.state_time = 0.0
+	o.apply_knockback(Vector2.RIGHT * 100.0, 2.0)
+	_check("...and blows don't hold him down", o.pending_stun <= 0.4 and o.stun_duration <= 0.4, [o.pending_stun, o.stun_duration])
 	_check("worn down, his court steps out of the dark", get_nodes_in_group("enemy").size() > before + 1, [before, get_nodes_in_group("enemy").size()])
 	await _free_enemies()
 
@@ -4270,19 +4318,58 @@ func _gamepad() -> void:
 	for ev in InputMap.action_get_events("ui_down"):
 		if ev is InputEventJoypadMotion:
 			stick_ui = true
-	_check("the d-pad no longer walks you; it swaps weapons, and menus move on it, not the stick", not mv_pad and wn and not stick_ui, [mv_pad, wn, stick_ui])
+	var a_ok := false
+	for ev in InputMap.action_get_events("ui_accept"):
+		if ev is InputEventJoypadButton and ev.button_index == JOY_BUTTON_A:
+			a_ok = true
+	_check("the d-pad doesn't walk you, it swaps weapons; in menus A presses and the stick or d-pad move", not mv_pad and wn and stick_ui and a_ok, [mv_pad, wn, stick_ui, a_ok])
 	PlayerScript.using_pad = false
 	await _pad_press(JOY_BUTTON_X)
 	_check("touching the pad is noticed anywhere", PlayerScript.using_pad)
-	# The trees on a pad: A doesn't roll you, B puts them away.
+	# The trees on a pad: A doesn't roll you, B puts them away; the stick walks, the d-pad picks.
+	scene.mods_offered = load("res://scripts/WaveMods.gd").MODS.keys().slice(0, 2)
 	scene._open_draft()
 	await _step(3)
+	var stick_in_trees := false
+	for ev in InputMap.action_get_events("ui_down"):
+		if ev is InputEventJoypadMotion:
+			stick_in_trees = true
+	_check("while the trees are open, only the d-pad moves between tiles (the stick walks you)", not stick_in_trees)
 	PlayerScript.using_pad = true
 	p.dodge_cd = 0.0
 	Input.action_press("dodge")
 	await _step(2)
 	Input.action_release("dodge")
 	_check("with the trees open on a pad, A presses buttons and doesn't roll you", p.dodge_time <= 0.0, p.dodge_time)
+	# Moving round the trees: right goes on to the next tree at once, LB/RB jump trees, and taking
+	# a dare keeps the lit button lit.
+	var ut = scene.get_node_or_null("UpgradeTree")
+	if ut == null:
+		for c in scene.get_children():
+			if c.has_method("_wire_focus"):
+				ut = c
+	await _step(2)
+	var cols: Array = ut._cols
+	var first_tree_tile: Button = cols[0][0][cols[0][0].size() - 1]
+	first_tree_tile.grab_focus()
+	await process_frame
+	var right_to: Node = first_tree_tile.get_node_or_null(first_tree_tile.focus_neighbor_right)
+	_check("on a pad, right from a tree's tile goes straight to the next tree", right_to != null and (cols[1][0] as Array).has(right_to), right_to)
+	(cols[0][0][0] as Button).grab_focus()
+	await process_frame
+	await _pad_press(JOY_BUTTON_RIGHT_SHOULDER)
+	await process_frame
+	_check("RB jumps to the next tree", (cols[1][0] as Array).has(get_root().gui_get_focus_owner()))
+	_check("the dares are on offer in this test", not ut._mod_buttons.is_empty())
+	if not ut._mod_buttons.is_empty():
+		var mb: Button = ut._mod_buttons[0]
+		var key: String = mb.get_meta("fkey")
+		mb.grab_focus()
+		await process_frame
+		mb.button_pressed = not mb.button_pressed   # (Emits toggled: the dare is taken, the trees rebuild.)
+		await _step(3)
+		var f: Control = get_root().gui_get_focus_owner()
+		_check("taking a dare on a pad keeps it lit (you can move on from it)", f != null and f.get_meta("fkey", "") == key, f)
 	await _pad_press(JOY_BUTTON_B)
 	await _step(2)
 	_check("B puts the trees away", not scene.drafting)
@@ -4295,6 +4382,66 @@ func _gamepad() -> void:
 	await _step(2)
 	await _pad_press(JOY_BUTTON_B)
 	_check("B closes the pause menu", not pm.open and not paused, [pm.open, paused])
+	var stick_back := false
+	for ev in InputMap.action_get_events("ui_down"):
+		if ev is InputEventJoypadMotion:
+			stick_back = true
+	_check("...and with them closed the stick moves through menus again", stick_back)
+	# The trigger: pressed past half, only let go under 0.3, so a resting finger doesn't flicker it.
+	var rt := func(v: float) -> void:
+		var e := InputEventJoypadMotion.new()
+		e.axis = JOY_AXIS_TRIGGER_RIGHT
+		e.axis_value = v
+		Input.parse_input_event(e)
+	rt.call(0.25)
+	await process_frame
+	var light_touch := Input.is_action_pressed("primary")
+	rt.call(0.6)
+	await process_frame
+	var pulled := Input.is_action_pressed("primary")
+	rt.call(0.4)
+	await process_frame
+	var eased := Input.is_action_pressed("primary")
+	rt.call(0.1)
+	await process_frame
+	_check("the attack trigger: a light touch does nothing, half a pull attacks, easing off a little keeps it held", not light_touch and pulled and eased and not Input.is_action_pressed("primary"), [light_touch, pulled, eased])
+	# On a pad: the trigger swings the moment it's pulled; RB holds for a heavy blow.
+	PlayerScript.using_pad = true
+	var mel: Node = scene.get_node("Player")
+	mel.primary_cd = 0.0
+	mel.open_t = 0.0
+	Input.action_press("primary")
+	await physics_frame
+	await physics_frame
+	var swung_at_once: bool = mel.primary_cd > 0.0
+	Input.action_release("primary")
+	for i in 90:
+		await physics_frame
+	mel.primary_cd = 0.0
+	mel.open_t = 0.0
+	Input.action_press("heavy")
+	for i in 20:
+		await physics_frame
+	var winding: float = mel.heavy_ratio()
+	Input.action_release("heavy")
+	await physics_frame
+	await physics_frame
+	_check("on a pad, the trigger cuts at once and RB winds up a heavy blow", swung_at_once and winding > 0.3 and mel.primary_cd > 0.0, [swung_at_once, winding, mel.primary_cd])
+	PlayerScript.using_pad = false
+	for i in 90:
+		await physics_frame
+	# A cut with the stick at rest goes to the guard beside you, not where you last walked.
+	await _free_enemies()
+	PlayerScript.using_pad = true
+	p.aim = Vector2.RIGHT
+	var gd := _guard(p.global_position + Vector2(0, 48))
+	gd.set_physics_process(false)
+	await _step(2)
+	p.primary_cd = 0.0
+	p.use_primary()
+	_check("on a pad, with the stick at rest, a cut turns to the guard beside you", p.aim.dot(Vector2.DOWN) > 0.9, p.aim)
+	gd.queue_free()
+	PlayerScript.using_pad = false
 	PlayerScript.using_pad = false
 	_check("pad vibration can be turned off in Options (and is on by default)", Pad.vibration())
 
@@ -4339,6 +4486,96 @@ func _procedural_floor() -> void:
 	scene._load_floor(0)
 	await _step(4)
 	_check("...and with the switch off, the hand-made floor is back", not scene.level.has_meta("layout"))
+
+## No stun-locking a boss: a flurry while he's down doesn't keep him down, then he's steady for a
+## moment, and knockdowns close together get shorter. Earned staggers still land.
+func _boss_stunlock() -> void:
+	await _fresh()
+	Engine.time_scale = 1.0
+	var p = scene.get_node("Player")
+	p.god = true
+	var b: Node = _boss("res://scripts/Gaolwarden.gd", Vector2(1250, 260))
+	await _step(4)
+	b.stagger(1.5, "TEST")
+	var down := 0
+	for i in 240:
+		if i % 10 == 0 and b.state == b.State.STUNNED:
+			b.apply_knockback(Vector2.RIGHT.rotated(i * 0.7) * 300.0, 1.2)   # A flurry of kicks.
+		await physics_frame
+		if b.state == b.State.STUNNED or b.state == b.State.KNOCKED:
+			down += 1
+		elif down > 0:
+			break
+	_check("a flurry of kicks on a staggered boss doesn't keep him down (1.5 s stagger, plus his last slide)", down <= 135, down)
+	_check("...back up, he's steady for a moment", b.steady_t > 2.0, b.steady_t)
+	b.apply_knockback(Vector2.RIGHT * 600.0, 1.2, true)
+	b._set_state(b.State.STUNNED)
+	await physics_frame
+	_check("...and while steady, kicks and slams don't knock him down again", b.state != b.State.STUNNED or b.stun_duration <= 0.05, [b.state, b.stun_duration])
+	b.stagger(1.0, "EARNED")
+	_check("...but an earned stagger (a move of his gone wrong) still lands", b.state == b.State.STUNNED and b.stun_duration >= 1.0, b.stun_duration)
+	await _free_enemies()
+	# The Pit Master's poise: spammable, so it waits out his steadiness, and breaks for less each time.
+	var pm: Node = _boss("res://scripts/PitMaster.gd", Vector2(1250, 260))
+	await _step(4)
+	pm.poise = 0.1
+	pm._break_poise(1.0)
+	var first: float = pm.stun_duration
+	pm.steady_t = 0.0
+	pm._set_state(pm.State.ALERT)
+	pm.steady_t = 0.0
+	pm.poise = 0.1
+	pm._break_poise(1.0)
+	var second: float = pm.stun_duration
+	pm._set_state(pm.State.ALERT)
+	pm.poise = 0.1
+	pm._break_poise(1.0)
+	_check("knockdowns close together get shorter; steady, his poise won't break at all", second < first * 0.8 and pm.state != pm.State.STUNNED, [first, second, pm.state])
+	await _free_enemies()
+
+## The Brawler origin: fists only (his weapon racks hold throwables), more health, his own
+## GRAPPLE tree, suplex, the human shield, a thrown man floors whoever he hits, 6 throws.
+func _brawler() -> void:
+	PlayerScript.chosen_origin = "brawler"
+	MainScript.use_test_room = false
+	await _combat_scene()
+	MainScript.use_test_room = true
+	await _step(4)
+	var p = scene.player
+	p.mouse_aim = false
+	scene.wave_break = 1e9
+	var weapon_racks := 0
+	for r in get_nodes_in_group("rack"):
+		if r.kind == "weapon" and not Arsenal.is_throwable(r.item):
+			weapon_racks += 1
+	_check("the Brawler: bare fists, 2 more health, no weapons on the racks", p.weapon == "fists" and p.owned == ["fists"] and p.max_health == 6 and weapon_racks == 0,
+		[p.weapon, p.owned, p.max_health, weapon_racks])
+	var titles: Array = load("res://scripts/UpgradeTree.gd").trees_for(p).map(func(t): return t.title)
+	_check("...his GRAPPLE tree stands in for CROWD", titles == ["KICK", "SURVIVE", "GRAPPLE", "ELEMENTS"], titles)
+	_check("...and a man takes 6 throws before NO GRIP, not 4", p.max_throws() == 6)
+	p.aim = Vector2.RIGHT
+	var home: Vector2 = p.global_position
+	var g = await _job_dummy("res://scenes/Enemy.tscn", home + Vector2(36, 0), Vector2.LEFT)
+	var other = await _job_dummy("res://scenes/Enemy.tscn", home + Vector2(70, 40), Vector2.LEFT)
+	g.health = 10
+	g._lose_footing(Vector2.ZERO, false)
+	g.global_position = home + Vector2(36, 0)
+	_check("...he grabs a man off his feet", p.try_grab() and p.held == g)
+	var hp0: int = p.health
+	p.invuln = 0.0
+	p.take_damage(2, p.global_position + Vector2(80, 0))
+	var g_after: int = g.health
+	_check("...a blow from in front lands on the man he holds (human shield)", p.health == hp0 and g_after < 10, [p.health, g.health])
+	other.global_position = g.global_position + Vector2(20, 30)
+	await _step(1)
+	p.suplex()
+	await _step(2)
+	_check("SUPLEX: he's slammed down hurt, and the man beside him is floored", p.held == null and g.health < g_after and other.off_balance(), [p.held, g.health, other.off_balance()])
+	await _free_enemies()
+	PlayerScript.chosen_origin = "fighter"
+	await _combat_scene()
+	await _step(2)
+	_check("the Pit Fighter keeps the rusty blade and 4 health", scene.player.weapon == "rusty" and scene.player.max_health == 4, [scene.player.weapon, scene.player.max_health])
 
 func _guard_arms() -> void:
 	MainScript.use_test_room = false
@@ -5420,3 +5657,365 @@ func _heavy_armour_boards() -> void:
 	p.sprite.set_all_gear({"hands": 0})
 	p.armor = p.armor_max
 	await _step(4)
+
+## Relics (Relics.gd): each one changes a rule, tried here by doing the thing it's about.
+func _relics() -> void:
+	await _fresh()
+	var p = scene.get_node("Player")
+	var Relics = load("res://scripts/Relics.gd")
+	var Icons = load("res://scripts/Icons.gd")
+	_check("a dozen relics, each with a picture, a name and a line", Relics.ALL.size() == 12 and Relics.ALL.values().all(func(d):
+		return Icons.has(d.sym[0]) and (d.sym[1] == "" or Icons.has(d.sym[1])) and d.name != "" and d.desc.length() < 90), Relics.ALL.size())
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	var o: Array = Relics.offer(rng, {"echo": true})
+	_check("three are offered, all different, none you have", o.size() == 3 and not o.has("echo") and o[0] != o[1] and o[1] != o[2] and o[0] != o[2], o)
+	await _free_enemies()
+	await _step(2)
+	var home := Vector2(300, 420)
+	var foe := func(at: Vector2) -> Node:
+		var g: Node = _guard(at)
+		g.max_health = 30
+		g.health = 30
+		g.set_physics_process(false)
+		return g
+	var ready := func() -> void:
+		p.global_position = home
+		p.velocity = Vector2.ZERO
+		p.hurt_velocity = Vector2.ZERO
+		p.knocked = false
+		p.aim = Vector2.RIGHT
+		p.invuln = 0.0
+		p.dodge_time = 0.0
+		p.dodge_cd = 0.0
+		p.primary_cd = 0.0
+		p.crit_ready = false
+		p.burn_time = 0.0
+		p.health = p.max_health
+		p.is_dead = false
+		p.relics.clear()
+	p.god = false
+
+	# Glass edge: twice the cut, no armour.
+	ready.call()
+	p.equip("torso", 2)
+	var g = foe.call(home + Vector2(34, 0))
+	await _step(1)
+	var cut := func() -> int:
+		var h: int = g.health
+		p.swing_dir = Vector2.RIGHT
+		p._swing_reach = 60.0
+		p._swing_arc = 120.0
+		g._set_state(g.State.ALERT)
+		g.brace_t = 0.0
+		p._resolve_blow(2, 0.0, false, {})
+		return h - int(g.health)
+	var plain: int = cut.call()
+	p.take_relic("glassedge")
+	var glass: int = cut.call()
+	p.invuln = 0.0
+	var hp: int = p.health
+	p.take_damage(1, home + Vector2(-20, 0), 0.0)
+	_check("Glass edge: your blade cuts twice as deep, and your mail soaks nothing", plain == 2 and glass == 4 and p.armor == 0 and p.health == hp - 1, [plain, glass, p.armor, p.health, hp])
+
+	# Shared pain: the man beside him is cut too, but not one across the room.
+	ready.call()
+	var g2 = foe.call(home + Vector2(34, 60))
+	var g3 = foe.call(home + Vector2(400, 200))
+	p.take_relic("sharedpain")
+	p._swing_arc = 40.0
+	await _step(1)
+	var h2: int = g2.health
+	p.swing_dir = Vector2.RIGHT
+	p._swing_reach = 50.0
+	p._resolve_blow(2, 0.0, false, {})
+	_check("Shared pain: the nearest man is cut too, a far one isn't", g2.health == h2 - 1 and g3.health == 30, [h2, g2.health, g3.health])
+	g2.queue_free()
+	g3.queue_free()
+
+	# Second boot: one kick, one charge, two boots.
+	ready.call()
+	await _step(30)
+	ready.call()
+	p.take_relic("echo")
+	g.global_position = home + Vector2(34, 0)
+	var kicks := [0]
+	var kick_hp: int = g.health
+	p.kick_damage = 1
+	p.charges = 1
+	p.use_secondary()
+	for i in 60:
+		await physics_frame
+		g.global_position = home + Vector2(34, 0)
+	kicks[0] = kick_hp - int(g.health)
+	_check("Second boot: a kick is followed by one more, free", kicks[0] == 2, kicks)
+	p.kick_damage = 0
+
+	# Boulder: blows don't move you; you roll shorter and you're heavy.
+	ready.call()
+	p.take_relic("boulder")
+	p.take_damage(1, home + Vector2(-20, 0))
+	var stood: bool = p.hurt_velocity == Vector2.ZERO
+	_check("Boulder: a blow doesn't move you, and you're heavy on your feet", stood and p.is_heavy() and p.roll_scale() < 0.8, [p.hurt_velocity, p.roll_scale()])
+
+	# Burst plate: the piece goes, and so does the man who knocked it off.
+	ready.call()
+	await _step(60)
+	ready.call()
+	p.sprite.set_all_gear({"hands": 0})
+	p.equip("torso", 1)
+	p.armor = p.armor_max
+	p.take_relic("burstplate")
+	g.set_physics_process(true)
+	g.global_position = home + Vector2(50, 0)
+	g._set_state(g.State.ALERT)
+	await _step(1)
+	p.take_damage(1, g.global_position, 0.0)
+	_check("Burst plate: your jerkin's knocked off and he's thrown back", not p.gear().has("torso") and g.knock_velocity.x > 60.0, [p.gear(), g.knock_velocity])
+	await _step(40)
+
+	# Cold blood: dodge his swing at the last moment and he freezes.
+	ready.call()
+	p.take_relic("coldblood")
+	g.frozen_t = 0.0
+	g.global_position = home + Vector2(40, 0)
+	g._set_state(g.State.LUNGE)
+	var due: bool = g.attack_imminent()
+	p.start_dodge(Vector2.LEFT)
+	_check("Cold blood: a perfect dodge freezes him solid", due and g.frozen_t > 1.0, [due, g.frozen_t])
+	await _step(40)
+
+	# Come back swinging: a fall costs nothing.
+	ready.call()
+	p.take_relic("backdrop")
+	hp = p.health
+	p._fall("pit")
+	var free: bool = p.health == hp
+	p.falls_kill = true
+	p._fall("pit")
+	_check("Come back swinging: falls are free (but not over a Sheer drop)", free and p.is_dead, [free, p.is_dead])
+	p.falls_kill = false
+	await _step(20)
+	g.queue_free()
+	await _free_enemies()
+	await _step(4)
+
+	# Run through: a thrown crate goes through one man into the next.
+	ready.call()
+	p.aim = Vector2.DOWN
+	var a = foe.call(home + Vector2(0, 80))
+	var b = foe.call(home + Vector2(0, 160))
+	p.take_relic("runthrough")
+	p.held_thing = "crate"
+	await _step(2)
+	p.throw_held()
+	await _step(60)
+	_check("Run through: a thrown crate goes through one man and into the next", a.health < 30 and b.health < 30, [a.health, b.health])
+	a.queue_free()
+	b.queue_free()
+
+	# Cinder step: fire behind your roll, not under you.
+	ready.call()
+	p.take_relic("cinderstep")
+	var field = get_first_node_in_group("fire_field")
+	p.start_dodge(Vector2.RIGHT)
+	await _step(16)
+	_check("Cinder step: your roll leaves fire where it began, and none under you", field.is_burning(home + Vector2(4, 0)) and not field.is_burning(p.global_position) and p.burn_time <= 0.0,
+		[field.is_burning(home + Vector2(4, 0)), p.global_position - home, p.burn_time])
+	field.clear()
+
+	# Storm wall: slammed into a wall, he brings the lightning down.
+	ready.call()
+	p.take_relic("stormwall")
+	var w = load("res://scripts/Wall.gd").new()
+	w.size = Vector2(40, 200)
+	w.position = home + Vector2(260, 0)
+	scene.add_child(w)
+	var s1 = _guard(home + Vector2(190, 0))
+	s1.max_health = 30
+	s1.health = 30
+	await _step(2)
+	s1._set_state(s1.State.ALERT)
+	s1.apply_knockback(Vector2(900, 0), 0.4)
+	await _step(50)
+	_check("Storm wall: slam a man into a wall and lightning strikes him", s1.health < 30, s1.health)
+	w.queue_free()
+	p.relics.clear()
+	p.god = true
+	await _free_enemies()
+
+## Every run its own: a few of the racks stocked, a band on each floor, and a relic to choose
+## when a boss falls.
+func _varied_runs() -> void:
+	MainScript.use_test_room = false
+	MainScript.varied_runs = true
+	await _combat_scene()
+	await _step(4)
+	var RunDraw = load("res://scripts/RunDraw.gd")
+	var p = scene.player
+	p.god = true
+	scene.wave_break = 1e9
+	var on_sale := func(kind: String) -> Array:
+		return get_nodes_in_group("rack").filter(func(r): return r.kind == kind).map(func(r): return r.item)
+	var w1: Array = on_sale.call("weapon")
+	var classes := {}
+	for w in w1:
+		classes[Arsenal.weapon_class(w)] = true
+	_check("a floor stocks three weapons, one of each class, and two throwables", w1.size() == 3 and classes.size() == 3 and on_sale.call("item").size() == 2
+		and get_nodes_in_group("rack").any(func(r): return r.kind == "heal"), [w1, on_sale.call("item")])
+	p.give_weapon("sword")
+	scene._load_floor(1)
+	await _step(10)
+	scene.wave_break = 1e9
+	var w2: Array = on_sale.call("weapon")
+	_check("the next floor stocks others, and not what you carry", w2.size() == 3 and not w2.has("sword") and w2.filter(func(w): return w1.has(w)).size() <= 1, [w1, w2])
+
+	# A map built from sections (FloorBuilder.gd) is stocked the same way.
+	var had = SaveData.value("procedural_floors", false)
+	SaveData.store("procedural_floors", true)
+	scene._load_floor(0)
+	await _step(6)
+	_check("a generated map stocks three weapons and two throwables too", on_sale.call("weapon").size() == 3 and on_sale.call("item").size() == 2, [on_sale.call("weapon"), on_sale.call("item")])
+	SaveData.store("procedural_floors", had)
+	scene._load_floor(1)
+	await _step(6)
+	scene.wave_break = 1e9
+
+	# Two runs, two draws; four floors, four bands.
+	var draws := {}
+	var bands_ok := true
+	for i in 12:
+		var d = RunDraw.new()
+		var got := []
+		for f in 4:
+			var bd: String = d.band(f)
+			bands_ok = bands_ok and not got.has(bd) and int(RunDraw.BANDS[bd].from) <= f
+			got.append(bd)
+		d.band(9)   # Deep into the heat.
+		draws[str(got)] = true
+	_check("each floor has a band of its own, and runs draw differently", bands_ok and draws.size() >= 5, [bands_ok, draws.size()])
+
+	# A band changes who comes, not how much.
+	var weigh := func(r: Array) -> float:
+		var t := 0.0
+		for sc in r:
+			t += float(scene.RESERVE_WEIGHT.get(RunDraw.type_of(sc), 1.0))
+		return t
+	var fair := true
+	var felt := true
+	var why := []
+	for n in [6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 24, 33]:
+		var base: Array = scene._wave_roster(n)
+		for bid in RunDraw.BANDS:
+			var r: Array = RunDraw.shape(base, bid, n, scene.RESERVE_WEIGHT)
+			var who: Array = RunDraw.BANDS[bid].who
+			var count := func(x: Array) -> int: return x.filter(func(sc): return who.has(RunDraw.type_of(sc))).size()
+			if absf(weigh.call(r) - weigh.call(base)) > 1.0:
+				fair = false
+				why.append([n, bid, weigh.call(base), weigh.call(r)])
+			if count.call(r) <= count.call(base) or float(count.call(r)) > r.size() * 0.55:
+				felt = false
+				why.append([n, bid, count.call(base), count.call(r), r.size()])
+	_check("a band's waves weigh the same as before", fair, why)
+	_check("...but there are more of its own, and never only them", felt, why)
+	_check("the first two waves and the boss waves are left alone", RunDraw.shape(scene._wave_roster(2), "pack", 2, scene.RESERVE_WEIGHT) == scene._wave_roster(2)
+		and RunDraw.shape(scene._wave_roster(10), "pack", 10, scene.RESERVE_WEIGHT) == scene._wave_roster(10))
+
+	# A boss falls: three relics, the fight waits, you take one, then the trees open.
+	scene.debug_start_wave(10)
+	await _step(10)
+	for e in get_nodes_in_group("enemy"):
+		if not e.is_in_group("boss"):
+			e._die("blade")
+	for e in get_nodes_in_group("boss"):
+		e._die("blade")
+	var choice: Node = null
+	for i in 400:
+		await physics_frame
+		choice = get_first_node_in_group("relic_choice")
+		if choice != null:
+			break
+	_check("a boss falls: three relics to choose from, and the fight waits", choice != null and choice.offered.size() == 3 and paused and not scene.drafting, choice)
+	if choice != null:
+		var want: String = choice.offered[1]
+		choice.pick(want)
+		var early: bool = p.relics.is_empty()
+		choice._opened -= 1000
+		choice.pick(want)
+		await _step(5)
+		_check("...a last swing can't choose for you; then you take one, and the trees open", early and p.relics.has(want) and p.relics.size() == 1 and not paused and scene.drafting,
+			[early, p.relics.keys(), paused, scene.drafting])
+	if scene.drafting:
+		scene.toggle_trees()
+
+	# Coin instead.
+	scene.relics_due = 1
+	for i in 200:
+		await physics_frame
+		choice = get_first_node_in_group("relic_choice")
+		if choice != null:
+			break
+	var purse: int = scene.purse
+	choice._opened -= 1000
+	choice.pick("")
+	await _step(3)
+	_check("...or take coin instead", scene.purse == purse + load("res://scripts/Relics.gd").COIN and p.relics.size() == 1, [purse, scene.purse])
+	if scene.drafting:
+		scene.toggle_trees()
+
+	# Frost foot, by the reservoir: roll at the water and cross it.
+	p.relics = {"frostfoot": true}
+	var hz: Node2D = null
+	for h in get_nodes_in_group("hazard"):
+		if h.kill_cause() == "water" and h.size.x > 150.0 and h.size.y > 150.0:
+			hz = h
+			break
+	var edge: Vector2 = hz.global_position
+	while Fx.hazard_at(p, edge) != "" or Fx.inside_hazard_rim(p, edge) != "":
+		edge.y -= 4.0
+	p.global_position = edge + Vector2(0, -20)
+	p.velocity = Vector2.ZERO
+	var falls: int = p.falls
+	await _step(2)
+	p.dodge_cd = 0.0
+	p.start_dodge(Vector2.DOWN)
+	await _step(16)
+	_check("Frost foot: roll at the water and it freezes; you're standing on it", hz.inside_rim(p.global_position) and p.falls == falls and Fx.frozen_at(p, p.global_position),
+		[p.global_position - edge, p.falls - falls])
+
+	# The Pit Master's relic waits for the tally and the joined-up floors.
+	p.relics.clear()
+	scene.relics_due = 0
+	scene.debug_start_wave(20)
+	await _step(10)
+	for e in get_nodes_in_group("boss"):
+		e._die("blade")
+	var tally: Node = null
+	var too_soon := false
+	for i in 900:
+		await physics_frame
+		too_soon = too_soon or (tally != null and is_instance_valid(tally) and get_first_node_in_group("relic_choice") != null)
+		if tally == null:
+			tally = get_first_node_in_group("run_summary")
+		if scene.free_play:
+			break
+	await _step(100)
+	too_soon = too_soon or get_first_node_in_group("relic_choice") != null
+	var told: bool = tally != null
+	if told:
+		tally.fight_on()
+	for i in 200:
+		await physics_frame
+		choice = get_first_node_in_group("relic_choice")
+		if choice != null:
+			break
+	_check("the Pit Master's relic waits for the tally, then you choose it in free play", told and not too_soon and choice != null and scene.free_play, [told, too_soon, choice, scene.free_play])
+	_check("...and all four floors are stocked for free play, a few weapons each", on_sale.call("weapon").size() == 12, on_sale.call("weapon"))
+	if choice != null:
+		choice._opened -= 1000
+		choice.pick(choice.offered[0])
+	await _step(3)
+	MainScript.varied_runs = false
+	MainScript.use_test_room = true
+	p.relics.clear()
+	paused = false

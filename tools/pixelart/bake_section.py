@@ -67,7 +67,7 @@ def room_zones(sec, X, Y, seed):
         z.append((cells, "rock_cut", "stone", {"seed": seed + 1}))
         z.append((_noisy(cells, X, Y, 26, seed + 2, 0.42), "earth_straw", "straw", {"seed": seed + 3, "straw_amount": 0.9}))
     elif base == "barracks":
-        z.append((_rect((40, 40, w - 40, h - 40)), "timber_walkway", "wood", {"seed": seed + 1, "rotten": 0.0, "under": "void"}))
+        z.append((_rect((40, 40, w - 40, h - 40)), "timber_walkway", "wood", {"seed": seed + 1, "rotten": 0.0, "under": "void", "board": 7}))
     elif base == "kennels":
         z.append((_rect((0, 0, w, h)), "earth_straw", "straw", {"seed": seed + 1, "straw_amount": 1.0}))
     elif base in ("oubliette", "chain_bridge"):
@@ -89,7 +89,7 @@ def room_zones(sec, X, Y, seed):
         cx, cy = w / 2, h / 2
         z.append((_disc(cx, cy, 150), "bronze_inlay", "iron", {"seed": seed + 8, "square": (cx - 150, cy - 150, cx + 150, cy + 150)}))
     elif base == "treadwheel":
-        z.append((_rect((90, 110, w - 90, h - 110)), "timber_walkway", "wood", {"seed": seed + 9, "rotten": 0.05, "under": "void", "vertical": True}))
+        z.append((_rect((90, 110, w - 90, h - 110)), "timber_walkway", "wood", {"seed": seed + 9, "rotten": 0.05, "under": "void", "vertical": True, "board": 7}))
     return z
 
 
@@ -124,8 +124,8 @@ def border_course(h, w, seed):
     for along, fixed, horiz in ((w, 0, True), (w, h - SEAM, True), (h, 0, False), (h, w - SEAM, False)):
         p = SEAM
         while p < along - SEAM:
-            L = min(r.choice([r.randint(48, 70), r.randint(70, 110)]), along - SEAM - p)
-            if along - SEAM - (p + L) < 24:
+            L = min(r.choice([r.randint(30, 44), r.randint(40, 60)]), along - SEAM - p)
+            if along - SEAM - (p + L) < 18:
                 L = along - SEAM - p          # no sliver at the end
             if horiz:
                 slab(p, fixed, p + L, fixed + SEAM)
@@ -143,7 +143,7 @@ def bake(sec, floor="cells", out_dir=OUT, seed=None):
     alb = np.zeros((h, w, 3), np.float32)
     hgt = np.zeros((h, w), np.float32)
     mat = np.zeros((h, w), np.uint8)
-    zones = [(lambda X, Y: X >= -1e9, "dressed_slabs", "stone", {"seed": seed})] + room_zones(sec, XX, YY, seed)
+    zones = [(lambda X, Y: X >= -1e9, "dressed_slabs", "stone", {"seed": seed, "scale": 0.42, "worn": 0.8})] + room_zones(sec, XX, YY, seed)
     for mask_fn, gen, material, kw in zones:
         mask = mask_fn(XX, YY)
         ys, xs = np.nonzero(mask)

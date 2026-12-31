@@ -31,7 +31,7 @@ signal died
 ## right stick and the on-screen prompts to pad buttons. Static so menus and the HUD can ask.
 static var using_pad := false
 ## Gamepad aim assist: aim within this angle of a guard snaps most of the way onto him.
-const ASSIST_ANGLE := 20.0
+const ASSIST_ANGLE := 30.0
 const ASSIST_RANGE := 360.0
 ## Debug panel: nothing hurts you.
 var god := false
@@ -135,6 +135,71 @@ var _smash := {}
 var combo_step := 0
 ## Combat branch: the weapon in hand, and upgrades taken (id -> times taken).
 var weapon := "rusty"
+
+## --- Origins: who you were before the Drop (picked on the menu, before a run) -------------
+## The Brawler: no weapons ever (the racks sell him throwables), bare fists that knock men off
+## their feet, more health, a harder kick; kick while holding a man to SUPLEX him (he's hurt and
+## everyone round him floored); a man held up in front of you takes the blows meant for you;
+## a man you throw floors whoever he hits; 6 throws a man before NO GRIP, not 4. His own tree,
+## GRAPPLE, stands in for CROWD.
+const ORIGINS := {
+	"fighter": {"name": "Pit Fighter", "icon": "sword", "chips": [["sword", "Any weapon"], ["boot", "Kick"], ["hands", "Grab"]]},
+	"brawler": {"name": "Brawler", "icon": "fist", "chips": [["fist", "Fists only"], ["heart", "+2"], ["hands", "Suplex"], ["shield", "Human shield"]]},
+}
+static var chosen_origin := "fighter"   # Set by the menu; read when a run starts.
+var origin_id := "fighter"
+const SUPLEX_RING := 75.0
+
+func is_brawler() -> bool:
+	return origin_id == "brawler"
+
+## At the start of a run (after Main's weak start): the chosen origin's kit.
+func apply_origin(id: String) -> void:
+	origin_id = id if ORIGINS.has(id) else "fighter"
+	if is_brawler():
+		owned = ["fists"]
+		weapon = "fists"
+		max_health += 2
+		health = max_health
+		kick_force *= 1.15
+		health_changed.emit(health, max_health)
+
+## Throws a man takes before he's wise to it (Enemy.thrown: NO GRIP).
+func max_throws() -> int:
+	return (6 + 2 * int(upgrades.get("grapplers", 0))) if is_brawler() else 4
+
+## How much longer than usual you can hold a man before he struggles free.
+func grip_mult() -> float:
+	if upgrades.has("ironclinch"):
+		return 1000.0
+	return (1.25 if is_brawler() else 1.0) + 0.4 * int(upgrades.get("grip", 0))
+
+func throw_mult() -> float:
+	return (1.4 if upgrades.has("heave") else 1.0) * pow(1.06, int(upgrades.get("grapplemastery", 0)))
+
+## Kick while holding a man (the Brawler): slam him down at your feet. He's hurt, and everyone
+## close is knocked off their feet.
+func suplex() -> void:
+	var e := held
+	if e == null or not is_instance_valid(e):
+		return
+	held = null
+	var pile := upgrades.has("piledriver")
+	_swing("heave", 0.3, "heave")
+	Sfx.play(self, "slam", Vector2.INF, -2.0, 0.9)
+	Fx.popup(self, global_position + Vector2(0, -50), "PILEDRIVER!" if pile else "SUPLEX!", Color(1.0, 0.8, 0.45))
+	var at: Vector2 = e.global_position
+	var ring := SUPLEX_RING * (1.4 if pile else 1.0)
+	Fx.ring(self, at, ring, Color(0.9, 0.8, 0.6, 0.8))
+	e.suplexed(self, 3 if pile else 2)
+	for o in get_tree().get_nodes_in_group("enemy"):
+		if o == e or o.is_dying() or not o.has_method("unsettle"):
+			continue
+		if o.global_position.distance_to(at) <= ring:
+			o.unsettle(99.0, (o.global_position - at).normalized())
+	add_shake(7.0)
+	kick_camera(aim, 6.0)
+	Fx.hitstop(self, STOP_HEAVY, 0.05)
 var upgrades := {}
 ## Capstones you may take: one per boss beaten (UpgradeTree.capstone_slots; Main sets it).
 var capstone_slots := 0
@@ -222,7 +287,7 @@ const HEAVY_RECOVERY := 0.2
 const WHIFF_RECOVERY := 0.06
 ## How much a blow unsettles (see Enemy.gd, footing): a light cut 1, a chain's end 2, a full
 ## heavy 4, times the weapon's weight.
-const FOOT_MULT := {"maul": 2.0, "skillet": 1.5, "flail": 1.5, "pike": 1.2}
+const FOOT_MULT := {"maul": 2.0, "skillet": 1.5, "flail": 1.5, "pike": 1.2, "fists": 1.6}
 const KICK_FOOT := 1.0
 var _press_t := -1.0
 var _charge := 0.0
@@ -265,6 +330,60 @@ const GEAR_NAMES := {
 	"head": {1: "hood", 2: "Gaolwarden helm", 3: "imperial bronze helm"},
 	"back": {1: "tattered cloak", 2: "Gaolwarden cloak", 3: "Rift-teal mantle"},
 }
+## Relics taken this run (Relics.gd): each bends a rule.
+var relics := {}
+const Relics = preload("res://scripts/Relics.gd")
+const IceField = preload("res://scripts/IceField.gd")
+const BURST_REACH := 110.0        # Burst plate, Come back swinging: how far they reach.
+const ECHO_DELAY := 0.32          # Second boot: the free kick follows this long after.
+const COLD_FREEZE := 1.6          # Cold blood: how long he's frozen.
+const PAIN_REACH := 85.0          # Shared pain: how near the next man must be.
+const BOULDER_ROLL := 0.75
+var _echo_t := 0.0
+var _echoing := false
+var _dodge_from := Vector2.ZERO
+
+func has_relic(id: String) -> bool:
+	return relics.has(id)
+
+func take_relic(id: String) -> void:
+	relics[id] = true
+	Fx.popup(self, global_position + Vector2(0, -70), String(Relics.ALL[id].name).to_upper(), Relics.ALL[id].tint)
+	Fx.ring(self, global_position, 60.0, Relics.ALL[id].tint)
+	if id == "glassedge":
+		_restore_armour()   # (Nothing left in it.)
+
+## Everyone within `reach` is thrown back off his feet.
+func _burst(reach: float, color: Color) -> void:
+	Fx.ring(self, global_position, reach, color)
+	Sfx.play(self, "slam")
+	add_shake(6.0)
+	for e in get_tree().get_nodes_in_group("enemy"):
+		var d: Vector2 = e.global_position - global_position
+		if not e.is_dying() and d.length() <= reach:
+			e.apply_knockback((d.normalized() if d.length() > 1.0 else aim) * 340.0, 0.9)
+
+## Frost foot: water ahead of a roll freezes before you get there.
+func _freeze_ahead() -> void:
+	for d: float in [30.0, 70.0, 110.0]:
+		var at := global_position + dodge_dir * d
+		if Fx.hazard_at(self, at) == "water" or Fx.inside_hazard_rim(self, at) == "water":
+			# One patch, long enough that the roll ends on it with ice to spare.
+			IceField.ensure(self).add_patch(at + dodge_dir * 60.0, 95.0)
+			Fx.frost_burst(self, at + dodge_dir * 40.0, 70.0)
+			return
+
+## Cinder step: a line of fire from where the roll began, stopping short of where you are.
+func _cinder_trail() -> void:
+	var field := get_tree().get_first_node_in_group("fire_field")
+	var line := global_position - _dodge_from
+	if field == null or line.length() < 50.0:
+		return
+	var d := 0.0
+	while d <= line.length() - 44.0:
+		field.ignite_at(_dodge_from + line.normalized() * d, field.FUEL.spark)
+		d += 14.0
+
 ## Armour points left, all told: on your pieces, then your skin (bonus_armor: upgrades).
 var armor: int:
 	get: return _bonus_left + _hits_left()
@@ -391,6 +510,9 @@ func _physics_process(delta: float) -> void:
 
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if using_pad:
+		# The guard a blow would find right now (the ring), with the stick at rest.
+		pad_lock = _pad_target(float(wstats().get("reach", SLASH_RANGE)) + 60.0) if _pad_stick_idle() else null
+		overlay.queue_redraw()
 		# Twin-stick: the right stick aims; with it at rest you face where you're walking.
 		var stick := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down")
 		if stick.length() > 0.3:
@@ -404,6 +526,12 @@ func _physics_process(delta: float) -> void:
 	if god:
 		health = max_health
 		invuln = maxf(invuln, 0.2)
+	if _echo_t > 0.0:
+		_echo_t -= delta
+		if _echo_t <= 0.0 and not is_dead and not knocked and not is_holding():
+			_echoing = true   # Second boot: the free kick (which has no echo of its own).
+			_shove()
+			_echoing = false
 	if dodge_time > 0.0:
 		dodge_time -= delta
 		velocity = dodge_dir * DODGE_SPEED * roll_scale()
@@ -500,6 +628,8 @@ func _physics_process(delta: float) -> void:
 				_kick_hold = -1.0
 				use_secondary()
 				_kick_power = 1.0
+		elif Input.is_action_just_pressed("secondary") and not menu_open and held != null and is_brawler():
+			suplex()
 		elif Input.is_action_just_pressed("secondary") and not menu_open and not is_holding():
 			use_secondary()
 	move_and_slide()
@@ -612,7 +742,7 @@ func equip(slot: String, tier: int) -> int:
 			s0.shed = false
 		shed.erase(slot)
 	var pts := piece_armour(slot, tier)
-	if pts > 0:
+	if pts > 0 and not has_relic("glassedge"):
 		piece_hits[slot] = pts
 	else:
 		piece_hits.erase(slot)
@@ -635,11 +765,11 @@ func heavy_count() -> int:
 
 ## Heavy enough that rotten boards give under you (RottenPlank.gd).
 func is_heavy() -> bool:
-	return heavy_count() >= HEAVY_BOARDS
+	return heavy_count() >= HEAVY_BOARDS or has_relic("boulder")
 
 ## How far a roll takes you, by the weight you wear (1: no heavy pieces).
 func roll_scale() -> float:
-	return maxf(1.0 - HEAVY_ROLL * heavy_count(), 0.5)
+	return maxf(1.0 - HEAVY_ROLL * heavy_count(), 0.5) * (BOULDER_ROLL if has_relic("boulder") else 1.0)
 
 func _hits_left() -> int:
 	var n := 0
@@ -678,6 +808,9 @@ func _restore_armour() -> void:
 			if pts > 0:
 				piece_hits[slot] = pts
 	_bonus_left = bonus_armor
+	if has_relic("glassedge"):
+		piece_hits.clear()   # Your armour soaks nothing.
+		_bonus_left = 0
 
 ## A blow of `amount` on your armour: the piece with the most left takes it (it dents, or it's
 ## knocked off, flying away from `from_dir`), then the next, then your skin. Returns what gets
@@ -723,6 +856,8 @@ func _knock_off(slot: String, from_dir: Vector2) -> void:
 	get_parent().add_child.call_deferred(g)
 	Sfx.play(self, "clang", Vector2.INF, 0.0, 1.1)
 	Fx.sparks(self, global_position + Vector2(0, -18), dir, "steel")
+	if has_relic("burstplate"):
+		_burst(BURST_REACH, Color(1.0, 0.8, 0.5, 0.9))
 
 ## A piece knocked off you landed somewhere it can't be got back (a pit, the water).
 func lose_shed(g: Node) -> void:
@@ -837,6 +972,9 @@ func kick_camera(dir: Vector2, px: float) -> void:
 func use_primary() -> void:
 	if primary_cd > 0.0 or is_dead or shocked > 0.0:
 		return
+	var wk: String = Arsenal.WEAPONS[weapon].kind
+	if wk != "crossbow" and wk != "bow" and wk != "sling" and wk != "throw":
+		_pad_face_target(float(wstats().get("reach", SLASH_RANGE)) + 60.0)
 	match Arsenal.WEAPONS[weapon].kind:
 		"crossbow": _fire_crossbow()
 		"bow": _loose_arrow()
@@ -920,6 +1058,41 @@ func cycle_weapon(step: int) -> void:
 		switch_slot(posmod(owned.find(weapon) + step, owned.size()))
 
 ## (Whether you're on a pad or the mouse and keyboard is noticed by Pad.gd, menus included.)
+
+## On a pad with the right stick at rest, a blow or a kick goes to a guard: the nearest in front
+## of you (a wide cone), else one right beside you. The stick, when held, aims exactly as pushed.
+const PAD_CONE := 55.0      # Half-angle, degrees.
+const PAD_CLOSE := 70.0     # Beside you: any direction.
+var pad_lock: Node2D = null # The guard your next blow would go to (shown with a ring).
+
+func _pad_target(reach: float) -> Node2D:
+	var best: Node2D = null
+	var best_d := INF
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if e.is_dying():
+			continue
+		var to: Vector2 = e.global_position - global_position
+		var dist := to.length()
+		if dist > reach:
+			continue
+		var ahead := absf(aim.angle_to(to)) <= deg_to_rad(PAD_CONE)
+		if not ahead and dist > PAD_CLOSE:
+			continue
+		var score := dist + (0.0 if ahead else 60.0)   # In front wins over beside you.
+		if score < best_d:
+			best_d = score
+			best = e
+	return best
+
+func _pad_stick_idle() -> bool:
+	return Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down").length() <= 0.3
+
+func _pad_face_target(reach: float) -> void:
+	if not using_pad or not _pad_stick_idle():
+		return
+	var t := _pad_target(reach)
+	if t != null:
+		aim = (t.global_position - global_position).normalized()
 
 ## A little help on a stick: bend the aim onto a guard who's nearly in line.
 func _assist(dir: Vector2) -> Vector2:
@@ -1074,6 +1247,7 @@ func _throw_item() -> void:
 func use_secondary() -> void:
 	if charges <= 0 or is_dead:
 		return
+	_pad_face_target(SHOVE_RANGE + 70.0)
 	if charges >= secondary_max_charges:
 		charge_cd = _secondary_cooldown()
 	charges -= 1
@@ -1121,6 +1295,9 @@ func _swing(kind: String, dur: float = SWING_FX_TIME, anim: String = "") -> void
 func start_dodge(dir: Vector2) -> void:
 	dodge_dir = dir
 	dodge_time = DODGE_TIME
+	_dodge_from = global_position
+	if has_relic("frostfoot"):
+		_freeze_ahead()
 	dodge_cd = dodge_cooldown + DODGE_TIME
 	if upgrades.has("doubledodge"):
 		# The first dodge leaves a second one ready straight after; the second costs the cooldown.
@@ -1147,6 +1324,8 @@ func start_dodge(dir: Vector2) -> void:
 	for e in get_tree().get_nodes_in_group("enemy"):
 		if e.has_method("attack_imminent") and e.attack_imminent() and global_position.distance_to(e.global_position) <= PERFECT_DODGE_REACH:
 			crit_ready = true
+			if has_relic("coldblood") and e.has_method("freeze"):
+				e.freeze(COLD_FREEZE)
 			Fx.popup(self, global_position + Vector2(0, -44), "PERFECT DODGE", Color(0.7, 0.95, 1.0))
 			Sfx.ui(self, "slowmo", -4.0)
 			Fx.hitstop(self, 0.5, 0.35)
@@ -1167,10 +1346,14 @@ func _end_dodge() -> void:
 		_walk_vel = dodge_dir * SPEED   # A roll on the ice carries you on, sliding.
 	if upgrades.has("shadowstep") and not knocked:
 		collision_mask = L.PLAYER_MASK
+	if has_relic("cinderstep") and not knocked:
+		_cinder_trail()
 	if upgrades.has("rollkick"):
 		_shove()   # A free kick out of the roll: no charge spent.
 
 func _shove() -> void:
+	if has_relic("echo") and not _echoing:
+		_echo_t = ECHO_DELAY
 	_swing("shove", 0.22, "kick")
 	Sfx.play(self, "kick")
 	# A scuff of dust where the planted foot pushes off.
@@ -1250,7 +1433,8 @@ func _find_grab() -> Node:
 	var pools := [get_tree().get_nodes_in_group("enemy"), get_tree().get_nodes_in_group("grabbable"), get_tree().get_nodes_in_group("crate")]
 	for pool: Array in pools:
 		for n in pool:
-			if n.is_in_group("enemy") and not (n.has_method("grabbable") and n.grabbable()):
+			if n.is_in_group("enemy") and not (n.has_method("grabbable") and (n.grabbable() \
+					or (upgrades.has("titangrip") and n.has_method("titan_grabbable") and n.titan_grabbable()))):
 				continue
 			if n.is_in_group("crate") and n.is_dying():
 				continue
@@ -1275,12 +1459,41 @@ func _grip_refused() -> void:
 			Sfx.play(self, "hit_blunt", Vector2.INF, -10.0, 1.3)
 			return
 
+## The Brawler's human shield: a blow from in front of you lands on the man you're holding up.
+func _shielded_by_held(from_pos: Vector2) -> bool:
+	if not is_brawler() or held == null or not is_instance_valid(held) or held.is_dying():
+		return false
+	var to := from_pos - global_position
+	return to.length() < 1.0 or absf(aim.angle_to(to)) <= deg_to_rad(75.0)
+
+## Headbutt (GRAPPLE): reach for a man still on his feet and knock him off them.
+var _headbutt_cd := 0.0
+func _headbutt() -> bool:
+	if not upgrades.has("headbutt") or Time.get_ticks_msec() / 1000.0 < _headbutt_cd:
+		return false
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if e.is_dying() or not e.has_method("unsettle") or float(e.get("footing_max")) <= 0.0:
+			continue
+		if _in_arc(e, GRAB_REACH, 120.0):
+			_headbutt_cd = Time.get_ticks_msec() / 1000.0 + 1.5
+			_swing("shove", 0.18, "grab")
+			e.take_damage(1, "blade", false)
+			if not e.is_dying():
+				e.unsettle(99.0, aim)
+			Fx.popup(e, e.global_position + Vector2(0, -40), "HEADBUTT", Color(1.0, 0.75, 0.5))
+			Sfx.play(self, "hit_blunt", Vector2.INF, -2.0, 0.85)
+			add_shake(3.0)
+			return true
+	return false
+
 ## Grab what's in front of you. True if you took hold of something.
 func try_grab() -> bool:
 	if is_holding() or is_dead:
 		return false
 	var t := _find_grab()
 	if t == null:
+		if _headbutt():
+			return false
 		_grip_refused()
 		return false
 	_swing("grab", 0.2, "grab")
@@ -1309,7 +1522,7 @@ func throw_held() -> void:
 	if held != null:
 		var e := held
 		held = null
-		e.thrown(aim * THROW_FORCE)
+		e.thrown(aim * THROW_FORCE * throw_mult())
 		add_shake(3.0)
 		kick_camera(aim, 5.0)
 	else:
@@ -1318,6 +1531,7 @@ func throw_held() -> void:
 		t.look = held_look
 		t.dir = aim
 		t.position = global_position + aim * 16.0
+		t.through = has_relic("runthrough")
 		get_parent().add_child(t)
 		held_thing = ""
 		held_look = ""
@@ -1341,13 +1555,42 @@ func drop_held() -> void:
 # --- Committed attacks ---------------------------------------------------------------
 
 ## Tap for light blows in rhythm, hold for a heavy one (see TAP_TIME).
+## On a pad a light blow goes the moment you pull the trigger (no waiting to see if it's a hold),
+## and heavy blows have a button of their own (RB, "heavy"): hold to wind up, let go to strike.
+func _pad_melee_input(delta: float) -> void:
+	if Input.is_action_just_pressed("primary"):
+		_cancel_attack_input()
+		press_light()
+	if Input.is_action_just_pressed("heavy"):
+		_press_t = 0.0
+		_charge = 0.0
+	elif _press_t >= 0.0 and Input.is_action_pressed("heavy"):
+		_press_t += delta
+		if primary_cd <= 0.0 and not is_dead and shocked <= 0.0:
+			var was := _charge
+			_charge = minf(_charge + delta, HEAVY_CHARGE)
+			if was < HEAVY_CHARGE and _charge >= HEAVY_CHARGE:
+				Fx.ring(self, global_position, 30.0, Color(1.0, 0.95, 0.8, 0.9))
+				Sfx.play(self, "ui", Vector2.INF, -8.0, 1.8)
+	elif _press_t >= 0.0:
+		var charged := _charge
+		_cancel_attack_input()
+		heavy_blow(maxf(charged, 0.05) / HEAVY_CHARGE)   # A quick tap: a light-wound heavy.
+	if _queued and primary_cd <= 0.0:
+		_queued = false
+		_light_now()
+
 func _melee_input(delta: float) -> void:
+	if using_pad:
+		_pad_melee_input(delta)
+		return
+	var tap := TAP_TIME
 	if Input.is_action_just_pressed("primary"):
 		_press_t = 0.0
 		_charge = 0.0
 	elif _press_t >= 0.0 and Input.is_action_pressed("primary"):
 		_press_t += delta
-		if _press_t >= TAP_TIME and primary_cd <= 0.0 and not is_dead and shocked <= 0.0:
+		if _press_t >= tap and primary_cd <= 0.0 and not is_dead and shocked <= 0.0:
 			var was := _charge
 			_charge = minf(_charge + delta, HEAVY_CHARGE)
 			if was < HEAVY_CHARGE and _charge >= HEAVY_CHARGE:
@@ -1359,7 +1602,7 @@ func _melee_input(delta: float) -> void:
 		_cancel_attack_input()
 		if charged > 0.0:
 			heavy_blow(charged / HEAVY_CHARGE)
-		elif held < TAP_TIME or primary_cd <= 0.0:
+		elif held < tap or primary_cd <= 0.0:
 			press_light()
 	if _queued and primary_cd <= 0.0:
 		_queued = false
@@ -1485,7 +1728,7 @@ func _slash() -> void:
 	var chain_end := hits >= 2 and step == hits - 1
 	st = st.duplicate()
 	st["sloppy"] = _swing_sloppy
-	st["foot"] = (2.0 if chain_end else 1.0) * float(FOOT_MULT.get(weapon, 1.0))
+	st["foot"] = (2.0 if chain_end else 1.0) * float(FOOT_MULT.get(weapon, 1.0)) * (1.0 + 0.5 * int(upgrades.get("knuckles", 0)) if weapon == "fists" else 1.0)
 	if chain_end and st.get("finisher_breaks", false):
 		st["foot"] = 99.0   # Sword: a clean chain's last cut takes his footing.
 	_swing_sloppy = false
@@ -1560,6 +1803,8 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 				_mark(e)
 				parried = true
 				parry_at = e.global_position
+				if has_relic("backhand"):
+					e.apply_knockback(dir * kick_force, kick_stun)
 				continue
 			# A shield stops blows from the front, unless you're swinging something heavy enough.
 			# The flail's chain goes round it.
@@ -1574,7 +1819,10 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 						e.blocked_blow()
 					continue
 			_mark(e)
-			e.take_damage(dmg * (2 if last_stand() else 1), "blade")
+			var cut := dmg * (2 if last_stand() else 1) * (2 if has_relic("glassedge") else 1)
+			e.take_damage(cut, "blade")
+			if has_relic("sharedpain") and e.is_in_group("enemy"):
+				_share_pain(e)
 			_impact_sound(e, finisher)
 			Fx.sparks(e, e.global_position + Vector2(0, -14), dir, "blunt" if blunt else "steel")
 			if e.is_dying():
@@ -1636,6 +1884,20 @@ func _resolve_blow(dmg: int, knock: float, finisher: bool, st: Dictionary) -> vo
 		add_shake(6.0 if finisher else 2.0)
 		kick_camera(dir, (6.0 if weighty else 3.0) + (2.0 if killed else 0.0))
 		Fx.hitstop(self, (STOP_HEAVY if weighty else STOP_LIGHT) + (STOP_KILL if killed else 0.0), 0.05)
+
+## Shared pain: the man nearest the one you cut is cut too.
+func _share_pain(from: Node2D) -> void:
+	var near: Node2D = null
+	var best := PAIN_REACH
+	for o in get_tree().get_nodes_in_group("enemy"):
+		var d: float = o.global_position.distance_to(from.global_position)
+		if o != from and not o.is_dying() and d <= best:
+			best = d
+			near = o
+	if near != null:
+		_mark(near)
+		near.take_damage(1, "blade", false)
+		Fx.sparks(near, near.global_position + Vector2(0, -14), (near.global_position - from.global_position).normalized(), "steel")
 
 ## Pike: how far behind him (along `dir`) a drop, water or fire starts; -1 if none close.
 func _edge_behind(e: Node2D, dir: Vector2) -> float:
@@ -1883,6 +2145,11 @@ func _light_arrow(delta: float) -> void:
 func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 	if is_dead or invuln > 0.0 or dodge_time > 0.0 or god:
 		return
+	if _shielded_by_held(from_pos):
+		held.take_damage(amount, "friendly", false)
+		Fx.popup(held, held.global_position + Vector2(0, -40), "SHIELD", Color(0.85, 0.85, 0.75))
+		Sfx.play(self, "hit_blunt", Vector2.INF, -4.0, 0.8)
+		return
 	amount += extra_hurt
 	if armor > 0:
 		amount = _soak(amount, global_position - from_pos)
@@ -1897,7 +2164,7 @@ func take_damage(amount: int, from_pos: Vector2, knock: float = 320.0) -> void:
 	grace_t = HIT_GRACE
 	Sfx.play(self, "hit_blunt")
 	Sfx.play(self, "player_hurt")
-	hurt_velocity = (global_position - from_pos).normalized() * knock
+	hurt_velocity = (global_position - from_pos).normalized() * (0.0 if has_relic("boulder") else knock)
 	knocked = true
 	collision_mask = L.PLAYER_KNOCK_MASK
 	add_shake(6.0)
@@ -1913,7 +2180,8 @@ func _fall(cause: String) -> void:
 	knocked = false
 	hurt_velocity = Vector2.ZERO
 	collision_mask = L.PLAYER_MASK
-	var dmg := 0 if god else (health if falls_kill else (WATER_FALL_DAMAGE if cause == "water" else PIT_FALL_DAMAGE))
+	var spared := has_relic("backdrop") and not falls_kill
+	var dmg := 0 if god or spared else (health if falls_kill else (WATER_FALL_DAMAGE if cause == "water" else PIT_FALL_DAMAGE))
 	Fx.popup(self, global_position + Vector2(0, -24), {"pit": "FELL!", "water": "SPLASH!", "fire": "SEARED!"}.get(cause, "FELL!"), Color(1.0, 0.5, 0.4))
 	Sfx.play(self, "splash" if cause == "water" else ("quench" if cause == "fire" else "body_fall"))
 	Sfx.play(self, "player_hurt")
@@ -1928,6 +2196,8 @@ func _fall(cause: String) -> void:
 	if camera != null:
 		camera.reset_smoothing()
 	invuln = FALL_INVULN
+	if spared:
+		_burst.call_deferred(BURST_REACH, Color(0.8, 0.65, 1.0, 0.9))
 	if cause == "fire" and not god:
 		ignite.call_deferred()   # Out of the mould, still burning: roll or find water.
 	if health <= 0:
@@ -1991,6 +2261,15 @@ func _draw_overlay() -> void:
 		Icons.draw(o, "hands", at, 0.8)
 	if held_thing != "":
 		Thrown.draw_thing(o, held_thing, Vector2(0, HOLD_OVER.get(held_thing, -40.0)), 0.0, 1.0, held_look)
+	# On a pad: where your next cut goes (a chevron on the floor), and the guard it would find.
+	if using_pad and not menu_open:
+		var foot := Vector2(0, 6)
+		var tip := foot + aim * 46.0
+		var side := aim.orthogonal() * 7.0
+		o.draw_polyline(PackedVector2Array([tip - aim * 8.0 + side, tip, tip - aim * 8.0 - side]), Color(1.0, 0.9, 0.6, 0.75), 2.5)
+		if is_instance_valid(pad_lock) and not pad_lock.is_dying():
+			var lp: Vector2 = pad_lock.global_position - global_position + Vector2(0, 4)
+			o.draw_arc(lp, float(pad_lock.get("radius")) + 8.0, 0.0, TAU, 24, Color(1.0, 0.9, 0.6, 0.55), 2.0)
 	var hand := Vector2(0, -9)   # Weapons are held at chest height.
 	var alpha := 1.0
 	# Where the weapon points right now, and how far it's pushed out (the pike's lunge).
@@ -2106,6 +2385,15 @@ const STEEL := Color(0.82, 0.84, 0.9)
 func _draw_weapon(o: CanvasItem, hand: Vector2, wd: Vector2, ext: float, alpha: float) -> void:
 	var side := wd.orthogonal()
 	match weapon:
+		"fists":
+			# Two taped fists up in a guard; the lead one shoots out with a punch.
+			# (The overlay is drawn unlit: muted tones, or they glow against the shaded body.)
+			var skin := Color(0.5, 0.37, 0.29, alpha)
+			var tape := Color(0.62, 0.58, 0.5, alpha)
+			for k in [-1.0, 1.0]:
+				var f: Vector2 = hand + wd * (RADIUS * 0.55 + (maxf(ext, 0.0) * 0.6 if k > 0.0 else 0.0)) + side * k * 4.0
+				o.draw_circle(f, 2.6, skin)
+				o.draw_arc(f, 2.6, 0.0, TAU, 10, tape, 1.0)
 		"maul":
 			o.draw_line(hand + wd * 2.0, hand + wd * (RADIUS + 12.0 + ext), Color(WOOD, alpha), 3.0)
 			var head := hand + wd * (RADIUS + 12.0 + ext)

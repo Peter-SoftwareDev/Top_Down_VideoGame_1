@@ -3,6 +3,9 @@ extends CanvasLayer
 const Player = preload("res://scripts/Player.gd")
 const Icons = preload("res://scripts/Icons.gd")
 const Controls = preload("res://scripts/Controls.gd")
+const RunDraw = preload("res://scripts/RunDraw.gd")
+const Relics = preload("res://scripts/Relics.gd")
+const UpgradeTree = preload("res://scripts/UpgradeTree.gd")
 const WaveMods = preload("res://scripts/WaveMods.gd")
 const Arsenal = preload("res://scripts/Arsenal.gd")
 ## Health, loadout, cooldowns, room status, kill tally and controls.
@@ -347,11 +350,14 @@ func _draw_wave_box(vp: Vector2, light: Color) -> void:
 	Icons.draw(canvas, "skull", Vector2(x0 + 20, y - 5), 0.9)
 	_text(Vector2(x0 + 36, y + 2), "%d" % maxi(main.wave_alive, 0), 20, light)
 	_text(Vector2(x0 + 76, y), "WAVE %d" % main.wave, 13, Color(0.7, 0.68, 0.62))
+	if main.band() != "":   # Who holds this floor.
+		var bd: Dictionary = RunDraw.BANDS[main.band()]
+		Icons.draw(canvas, bd.icon, Vector2(x0 + 146, y - 5), 0.8, bd.tint)
 	if main.chain > 1:
 		var mult := minf(1.0 + main.CHAIN_STEP * (main.chain - 1), main.CHAIN_MAX)
-		_text(Vector2(x0 + 150, y + 1), "CHAIN %d  x%.2f" % [main.chain, mult], 13, Color(1.0, 0.75, 0.3))
+		_text(Vector2(x0 + 164, y + 1), "CHAIN %d  x%.2f" % [main.chain, mult], 13, Color(1.0, 0.75, 0.3))
 		if main.chain_timer > 0.0:
-			canvas.draw_rect(Rect2(x0 + 150, y + 5, 100.0 * main.chain_timer / (main.CHAIN_TIME + main.chain_bonus), 3), Color(1.0, 0.75, 0.3))
+			canvas.draw_rect(Rect2(x0 + 164, y + 5, 92.0 * main.chain_timer / (main.CHAIN_TIME + main.chain_bonus), 3), Color(1.0, 0.75, 0.3))
 	y += 26.0
 	Icons.draw(canvas, "coin", Vector2(x0 + 20, y - 5), 0.9)
 	_text(Vector2(x0 + 36, y + 2), "%d" % main.purse, 20, Color(1.0, 0.85, 0.4))
@@ -389,7 +395,7 @@ func _draw_controls_strip(vp: Vector2) -> void:
 	var pad: bool = Player.using_pad
 	var y := vp.y - 22.0
 	var x := 12.0
-	var pairs := [["LMB", "RT", "weapon"], ["RMB", "LT", "boot"], ["Space", "A", "roll"], ["Q", "B", "hands"], ["F", "X", "coin"], ["Tab", "Back", "tree"], ["R", "Y", "flag"]]
+	var pairs := [["LMB", "RT", "weapon"], ["RMB", "LT", "boot"], ["Space", "A", "roll"], ["Q", "B", "hands"], ["F", "X", "coin"], ["Tab", "View", "tree"], ["R", "Y", "flag"]]
 	for pr in pairs:
 		# Measure the button first, so each pair sits in its own box with a gap between.
 		var font := ThemeDB.fallback_font
@@ -524,6 +530,7 @@ func _draw_hud() -> void:
 	_draw_offscreen_threats(vp)
 	_draw_hurt_flash(vp)
 	_draw_vitals()
+	_draw_relics()
 	_draw_combat_hud(vp, Color(0.95, 0.92, 0.85))
 
 ## Top left, in pictures: hearts for health, shields for armour, then each action as its icon,
@@ -598,6 +605,15 @@ func _draw_vitals() -> void:
 			for i in player.secondary_max_charges:
 				canvas.draw_rect(Rect2(x + 74 - i * 9, y - 6, 6, 6), Color(0.9, 0.85, 0.6) if i < player.charges else Color(0.3, 0.3, 0.28))
 
+## The relics you carry, as pictures under your vitals.
+func _draw_relics() -> void:
+	var x := 28.0
+	for id: String in player.relics:
+		var d: Dictionary = Relics.ALL[id]
+		canvas.draw_circle(Vector2(x, 122), 14.0, Color(0, 0, 0, 0.5))
+		UpgradeTree._draw_symbol(canvas, d.sym, Vector2(x, 122), 0.9, d.tint)
+		x += 34.0
+
 func _draw_message(vp: Vector2, light: Color) -> void:
 	if message != "":
 		var parts := message.split("\n")
@@ -625,7 +641,7 @@ func _draw_break(vp: Vector2) -> void:
 		Icons.draw(canvas, "cage", Vector2(cx - 60, top + 26), 1.6)
 		_text(Vector2(cx - 30, top + 34), "DOWN", 22, Color(1.0, 0.88, 0.6))
 		Icons.control(canvas, "F", "X", pad, Vector2(cx + 70, top + 26), 24.0)
-		Icons.control(canvas, "Tab", "Back", pad, Vector2(cx - 30, top + 56), 18.0)
+		Icons.control(canvas, "Tab", "View", pad, Vector2(cx - 30, top + 56), 18.0)
 		Icons.draw(canvas, "tree", Vector2(cx - 2, top + 56), 0.8)
 		return
 	var n := ceili(maxf(main.wave_break, 0.0))
@@ -635,7 +651,7 @@ func _draw_break(vp: Vector2) -> void:
 	Icons.draw(canvas, "skull", Vector2(cx + 50, top + 22), 1.0)
 	_text(Vector2(cx + 66, top + 30), "%d" % (main.wave + 1), 18, Color(0.9, 0.86, 0.78))
 	var x := cx - 120.0
-	for pr in [["R", "Y", "flag"], ["Tab", "Back", "tree"], ["F", "X", "coin"]]:
+	for pr in [["R", "Y", "flag"], ["Tab", "View", "tree"], ["F", "X", "coin"]]:
 		var kw := Icons.control(canvas, pr[0], pr[1], pad, Vector2(x + 12, top + 58), 18.0)
 		Icons.draw(canvas, pr[2], Vector2(x + kw + 16, top + 58), 0.8)
 		x += kw + 52.0

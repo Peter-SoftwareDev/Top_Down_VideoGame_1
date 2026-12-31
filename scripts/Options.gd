@@ -15,7 +15,7 @@ const FloorBuilder = preload("res://scripts/FloorBuilder.gd")
 signal closed
 
 const GOLD := Color(0.75, 0.62, 0.35)
-const PAD_NAMES := {0: "A", 1: "B", 2: "X", 3: "Y", 4: "Back", 6: "Start", 9: "LB", 10: "RB",
+const PAD_NAMES := {0: "A", 1: "B", 2: "X", 3: "Y", 4: "View", 6: "Start", 9: "LB", 10: "RB",
 	11: "D-pad up", 12: "D-pad down", 13: "D-pad left", 14: "D-pad right"}
 
 var _waiting := ""            # The action waiting for a new key, or "".
@@ -72,7 +72,7 @@ func _ready() -> void:
 		grid.add_child(b)
 		grid.add_child(_label(_pad_label(action), 14, Color(0.7, 0.68, 0.62)))
 	# The fixed ones: aiming, weapons, pause.
-	for fixed in [["bow", "Aim", "Mouse", "Right stick"], ["sword", "Switch weapon", "1-9, wheel", "LB / RB, D-pad left / right"],
+	for fixed in [["bow", "Aim", "Mouse", "Right stick"], ["sword", "Heavy blow", "Hold attack", "RB (hold)"], ["sword", "Switch weapon", "1-9, wheel", "D-pad left / right"],
 			["", "Pause", "Esc", "Start  (B: back)"]]:
 		grid.add_child(_icon(fixed[0]))
 		grid.add_child(_label(fixed[1], 15, Color(0.88, 0.86, 0.8), HORIZONTAL_ALIGNMENT_LEFT))
@@ -217,6 +217,8 @@ static func _pad_label(action: String) -> String:
 				JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y:
 					if not parts.has("Left stick"):
 						parts.append("Left stick")
+	for axis in load("res://scripts/Pad.gd").trigger_binds.get(action, []):   # (Driven by Pad.gd.)
+		parts.append("LT" if axis == JOY_AXIS_TRIGGER_LEFT else "RT")
 	return " / ".join(parts) if not parts.is_empty() else "-"
 
 func _icon(name: String) -> Control:

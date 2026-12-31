@@ -10,6 +10,8 @@ extends "res://tests/run_tests.gd"
 ##   none, light (cloth and leather in every slot), mid (mail, a Gaolwarden helm, foot-wraps),
 ##   heavy (bronze and iron everywhere). PICKUP=1 grabs back pieces knocked off it when nobody's
 ##   close. Each wave then also reports the damage that got through and what the armour did.
+## VARY=1 plays a varied run (RunDraw.gd, Relics.gd): scarce racks, warbands, and a relic taken
+## at random when one's offered. Without it every run is the same, for comparing versions.
 ## ECON=1 plays one run straight through (FROM=1 TO=25 by default: every floor, the bosses, then
 ## free play) and shops at every break as a fair player would (see _econ_shop), printing an
 ## "ECON" line per wave: time, hits, damage, coin earned, spent, what's still worth buying.
@@ -73,6 +75,8 @@ func _run() -> void:
 	for r0 in runs:
 		var r := r0 + seed_off
 		seed(1000 + r)
+		if "varied_runs" in MainScript:
+			MainScript.varied_runs = OS.get_environment("VARY") == "1"
 		MainScript.use_test_room = false
 		await _combat_scene()
 		MainScript.use_test_room = true
@@ -120,6 +124,9 @@ func _run() -> void:
 		hits.append(p.health)
 		hits.append(0)   # [2]: hits taken while on fire
 		hits.append(0)   # [3]: hits taken within 1.5 s of the one before (pinned)
+		if OS.get_environment("LATE") == "1":
+			await _late_kit(p)
+			ec.vh = _vmax(p, base_max)
 		for w in range(from, to + 1):
 			var w_choice := ""
 			if econ:
@@ -147,6 +154,8 @@ func _run() -> void:
 				t += 1.0 / 60.0
 				t_game[0] += 1.0 / 60.0
 				hits[1] = p.health
+				if OS.get_environment("WHY") == "1":
+					_watch_boss(t)
 				if scene.drafting:
 					scene.toggle_trees()   # The upgrade menu blocks attacks: close it.
 				if p.health < 20:
@@ -290,6 +299,40 @@ func _run() -> void:
 			float(row[5]) / row[2], float(row[6]) / row[2], float(row[7]) / row[2], float(row[8]) / row[2]])
 	quit(0)
 
+## LATE=1: start as the ECON runs stood after wave 30 (every tree step, first side of each fork, a
+## few masteries, both blades mastered, tier 2 armour), in the joined-up fortress. For tuning the
+## late waves without playing the thirty before them: LATE=1 ECON=1 FROM=31 TO=35.
+func _late_kit(p: Node) -> void:
+	scene._connect_world()
+	await _step(20)
+	scene.relics_due = 0
+	p.bosses_beaten = 4
+	p.capstone_slots = 4
+	for tr: Dictionary in UT.TREES:
+		for step: Dictionary in tr.nodes:
+			var o: Dictionary = step.fork[0] if step.has("fork") else step
+			for k in (2 if o.get("repeat", false) else UT.ranks_of(o)):
+				scene._on_upgrade_bought(String(o.id))
+	for wid: String in ["sword", "pike"]:
+		p.give_weapon(wid, true)
+		p.levels[wid] = 6
+		p.forks[wid] = "a"
+		p.forks2[wid] = "keen"
+		p.mastery[wid] = 999
+	for slot: String in ["head", "torso", "hands", "feet", "back"]:
+		p.equip(slot, 2)
+	p.armor = p.armor_max
+
+## WHY=1: every big bite out of a boss (a tenth of his health or more), and when.
+var _boss_hp := {}
+func _watch_boss(t: float) -> void:
+	for b in get_nodes_in_group("boss"):
+		var id: int = b.get_instance_id()
+		var was: int = _boss_hp.get(id, b.max_health)
+		if was - int(b.health) >= maxi(b.max_health / 10, 1):
+			print("BOT   %.0f s: %s down to %d of %d (%s)" % [t, b.boss_name, b.health, b.max_health, b.status_text() if b.status_text() != "" else "worn down"])
+			_boss_hp[id] = int(b.health)
+
 # --- ECON: a fair player's shopping -----------------------------------------------------------
 
 const UT := preload("res://scripts/UpgradeTree.gd")
@@ -337,6 +380,14 @@ func _econ_break(p: Node, ec: Dictionary, w: int, base_max: int, t: float, nhits
 				break
 			await physics_frame
 		await _step(10)
+	var pick := get_first_node_in_group("relic_choice")
+	if pick != null:
+		pick._opened -= 1000
+		var id: String = pick.offered[randi() % pick.offered.size()]
+		pick.pick(id)
+		print("RELIC|%d|%d|%s" % [r, w, id])
+		await _step(3)
+		ec.last = scene.purse
 	ec.total = int(ec.total) + int(ec.earned)
 	var before: int = scene.purse
 	var bought := _econ_shop(p, ec, base_max)
@@ -375,8 +426,18 @@ func _econ_shop(p: Node, ec: Dictionary, base_max: int) -> Array:
 					if did == "" and pr >= 0 and pr <= scene.purse and tree.buy(id):
 						did = id
 		if did == "":
-			for item: String in ["sword", "pike"]:
-				if did != "" or p.owns(item) or (item == "pike" and not p.owns("sword")):
+			var wanted := ["sword", "pike"]
+			if OS.get_environment("VARY") == "1":
+				# Whatever's stocked: a proper sidearm first, then a two-hander.
+				wanted = []
+				for c: String in ["sidearm", "heavy"]:
+					if p.owned.any(func(o: String) -> bool: return o != "rusty" and Arsenal.weapon_class(o) == c):
+						continue
+					for rk in get_nodes_in_group("rack"):
+						if rk.kind == "weapon" and Arsenal.weapon_class(rk.item) == c:
+							wanted.append(rk.item)
+			for item: String in wanted:
+				if did != "" or p.owns(item) or (item == "pike" and not p.owns("sword") and OS.get_environment("VARY") != "1"):
 					continue
 				for rk in get_nodes_in_group("rack"):
 					if rk.kind == "weapon" and rk.item == item and rk.blocked_reason(p) == "" and rk.buy(p):

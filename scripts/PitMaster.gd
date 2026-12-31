@@ -49,7 +49,7 @@ func _ready() -> void:
 	lunge_damage = 2
 	lunge_knock = 440.0
 	recover_time = 0.5
-	bounty = 0   # The run is over: the victory pays in score (Main.VICTORY_BONUS).
+	bounty = 1000   # For the fights after him (the victory itself pays in score: Main.VICTORY_BONUS).
 	fall_share = 1.0 / ACTS
 	cds = {"hurl": 1.5, "swing": 5.0, "hounds": 3.0}
 	super._ready()
@@ -105,7 +105,7 @@ func _break_poise(amount: float) -> void:
 	if poise <= 0.0:
 		poise = 0.0
 		Sfx.ui(self, "crowd_ooh", -4.0)
-		stagger(STAGGER_TIME, "POISE BROKEN!")
+		stagger(STAGGER_TIME, "POISE BROKEN!", false)   # Spammable: steady holds it off.
 
 func shock(stun: float, dmg: int = 1) -> void:
 	if invulnerable or move == "climb" or state == State.DYING:
